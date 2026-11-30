@@ -117,11 +117,12 @@ const make = Effect.gen(function* () {
   // Shared with the Companion patcher, beside storage: the tools can always be downloaded again.
   const toolchain = new ToolchainRepository(resolve(dirname(config.storageDir), 'tools'));
 
+  // A lost response to the final PUT can arrive again after the build owns the file.
+  const receipts = new Map<string, { owner: string; finalOffset: number; size: number }>();
+
   let activity: ZwiftAndroidActivity | null = null;
   let abort: AbortController | null = null;
   let upload: Upload | undefined;
-  // A lost response to the final PUT can arrive again after the build owns the file.
-  const receipts = new Map<string, { owner: string; finalOffset: number; size: number }>();
   let writing = false;
   let stagingReady = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
