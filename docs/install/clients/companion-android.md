@@ -50,3 +50,21 @@ If you replace an older build that used the official app ID, upload it again. Ri
 The server downloads and verifies APKEditor and, if needed, Java for the first rebuild. It can reuse Java 11 or later from `PATH`. An existing Zluggish APK only needs its certificate replaced. Keep the `tools/` directory mounted across container updates to reuse the tools. The example Compose file does this.
 
 Save `storage/companion/signer.pem` separately. [Server backups](../../maintenance/backup-and-restore.md) skip the Companion directory, including the signing key and APKs. If the server signs the app with a new key, riders must uninstall the previous copy before installing the new one.
+
+### Memory for a rebuild
+
+Rebuilding Companion needs a Java heap of at least 512 MB. Java and Zluggish use about 768 MB more on top of that. Unless something sets the heap, Java gives it a quarter of the container's memory limit, so a 1 GB container gets a 256 MB heap and the rebuild runs out of memory.
+
+The Companion page warns before a rebuild if the heap looks too small. If a build runs out of memory, the page says so and shows what Java had. Either of these gives Java enough memory:
+
+- Raise the container's memory limit to 2 GB or more.
+- Set the heap with `JDK_JAVA_OPTIONS`, and give the container at least 768 MB more than the heap:
+
+  ```yaml
+  services:
+    zluggish:
+      environment:
+        JDK_JAVA_OPTIONS: '-Xmx512m'
+  ```
+
+Restart Zluggish after the change, then select **Build again**.

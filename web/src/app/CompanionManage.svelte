@@ -5,6 +5,7 @@
   import type { Api } from '../lib/api';
   import type { CompanionAdminStatus, CompanionStep } from './companion';
   import { companionAdminStatus, megabytes } from './companion';
+  import JavaMemory from './JavaMemory.svelte';
   import JobProgress from './JobProgress.svelte';
   import ReleaseNotice from './ReleaseNotice.svelte';
 
@@ -98,6 +99,7 @@
         step: 'upload' as CompanionStep,
         progress: upload.size ? upload.sent / upload.size : 0,
         message: null,
+        outOfMemory: null,
         startedAt: upload.startedAt,
         finishedAt: null,
       };
@@ -283,6 +285,8 @@
   }
 
   const busy = $derived(!!upload || admin?.activity?.state === 'running');
+  /** A job that just ran out of memory, which shows what Java had in place of the warning. */
+  const ranOutOfMemory = $derived(job?.state === 'failed' && !!job.outOfMemory);
   /** Whether a job ran during this visit. An earlier job is not shown: the app's details already cover it. */
   let watched = $state(false);
 
@@ -386,6 +390,10 @@
       </dl>
     {/if}
 
+    {#if admin.toolchain.memory?.risk && !busy && !ranOutOfMemory}
+      <JavaMemory memory={admin.toolchain.memory} />
+    {/if}
+
     {#if !busy && !admin.pending}
       <ReleaseNotice
         {api}
@@ -411,6 +419,8 @@
             >{t('stop')}</button
           >
           <p class="hint">{t('companion_build_build_background_hint')}</p>
+        {:else if ranOutOfMemory && admin.toolchain.memory}
+          <JavaMemory memory={admin.toolchain.memory} failed rebuildable={!!admin.original} />
         {:else if admin.pending}
           {#if admin.toolchain.supported}
             <p class="ask">

@@ -8,8 +8,8 @@ import type { CertificateMaterial } from '#src/repositories/certificate.reposito
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
-import type { ToolchainState } from '#src/repositories/toolchain.repository';
-import { ToolchainRepository } from '#src/repositories/toolchain.repository';
+import type { JavaMemory, MemoryFailure, ToolchainState } from '#src/repositories/toolchain.repository';
+import { ToolchainProcessError, ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { BuildLog } from '#src/repositories/build-log.repository';
 import { TlsService } from '#src/services/tls.service';
 import { Context, Effect, Layer, Schema } from 'effect';
@@ -43,6 +43,8 @@ export interface CompanionActivity {
   readonly step: CompanionStep;
   readonly progress: number | null;
   readonly message: string | null;
+  /** Set when a failed job ran out of memory, so the page can show what Java had and how to give it more. */
+  readonly outOfMemory: MemoryFailure | null;
   readonly startedAt: string;
   readonly finishedAt: string | null;
 }
@@ -101,6 +103,8 @@ interface Job {
   readonly plan: Plan;
   readonly kind: 'patch' | 'rebuild' | 'download';
 }
+
+const mebibytes = (bytes: number | null) => (bytes === null ? null : Math.round(bytes / 1024 ** 2));
 
 /** The steps a job takes: a certificate swap needs no Java, a rebuild decodes and builds the app. */
 function stepsFor(plan: Plan): Array<CompanionStep> {
@@ -300,6 +304,7 @@ const make = Effect.gen(function* () {
       step,
       progress: null,
       message: null,
+      outOfMemory: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
     };
@@ -315,7 +320,7 @@ const make = Effect.gen(function* () {
     activity = { ...activity, step, progress };
   }
 
-  function finish(failure?: string) {
+  function finish(failure?: string, outOfMemory: MemoryFailure | null = null) {
     if (!activity) {
       return;
     }
@@ -325,6 +330,7 @@ const make = Effect.gen(function* () {
       state: failure === undefined ? 'done' : 'failed',
       progress: null,
       message: failure ?? null,
+      outOfMemory,
       finishedAt: new Date().toISOString(),
     };
     abort = null;
@@ -336,6 +342,18 @@ const make = Effect.gen(function* () {
 
     rekeyAfter = false;
     void rekeyPublished();
+  }
+
+  /** What Java has to work with, so a build that runs out of memory can be traced from the log alone. */
+  function logMemory(memory: JavaMemory | null) {
+    job.info('memory', 'Memory for the Java tools', {
+      heapMiB: mebibytes(memory?.heapBytes ?? null),
+      heapSetBy: memory?.heapSetBy ?? null,
+      limitMiB: mebibytes(memory?.limitBytes ?? null),
+      totalMiB: mebibytes(memory?.totalBytes ?? null),
+      availableMiB: mebibytes(process.availableMemory()),
+      risk: memory?.risk ?? null,
+    });
   }
 
   /** Sign `input` into place as the published app, with the certificate entries replaced. */
@@ -468,6 +486,7 @@ const make = Effect.gen(function* () {
       step: 'decode',
       progress: null,
       message: null,
+      outOfMemory: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
     };
@@ -544,6 +563,7 @@ const make = Effect.gen(function* () {
         javaCommand: tools.java?.command ?? null,
         editor: tools.editor,
       });
+      logMemory(tools.memory);
 
       if (!tools.java || !tools.editor) {
         throw new Error(t('companion_toolchain_missing'));
@@ -599,10 +619,17 @@ const make = Effect.gen(function* () {
       await publish(output, fingerprint, 'rebuild');
       finish();
     } catch (error) {
+      const outOfMemory = error instanceof ToolchainProcessError ? error.memory : null;
       log.warn('companion.patch_failed', 'Patching the Zwift Companion app failed', {
         error: error instanceof Error ? error : String(error),
+        outOfMemory,
       });
-      finish(error instanceof Error ? error.message : String(error));
+
+      if (outOfMemory) {
+        const tools = await toolchain.state();
+        logMemory(tools.memory);
+      }
+      finish(error instanceof Error ? error.message : String(error), outOfMemory);
     } finally {
       await apk.removeTree(workspace);
     }

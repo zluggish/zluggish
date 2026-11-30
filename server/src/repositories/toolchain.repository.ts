@@ -2,8 +2,8 @@ import { t } from '#src/i18n/index';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { arch, platform } from 'node:os';
+import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { arch, platform, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -54,6 +54,44 @@ const editor = {
 /** The oldest Java that runs APKEditor reliably. */
 const minimumJava = 11;
 
+const mebibyte = 1024 ** 2;
+
+/** The heap a Companion rebuild needs. With 256 MB, Companion 3.91 ran out of memory while APKEditor assembled its
+code; 512 MB was enough. */
+const javaHeapNeeded = 512 * mebibyte;
+
+/** Memory used outside the heap during that rebuild: Java itself took about 980 MB with a 512 MB heap, and the
+Zluggish server runs in the same container. */
+const javaHeadroom = 768 * mebibyte;
+
+/** The share of memory Java takes for its heap when nothing sets it (its default MaxRAMPercentage). */
+const defaultHeapShare = 0.25;
+
+/** Options Java reads from the environment, in the order the launcher applies them. */
+const optionVariables = ['JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS'] as const;
+
+/** How much memory Java gets for a rebuild, and whether that is likely to be enough. */
+export interface JavaMemory {
+  /** The largest heap Java will use, as Java reports it, or as it would size it before it is installed. */
+  readonly heapBytes: number;
+  /** True when Java is not installed yet and the heap is worked out from the memory limit. */
+  readonly estimated: boolean;
+  /** The environment variable that sets the heap, or null when Java sizes it from the memory it sees. */
+  readonly heapSetBy: (typeof optionVariables)[number] | null;
+  /** The container's memory limit, or null when the server runs without one. */
+  readonly limitBytes: number | null;
+  readonly totalBytes: number;
+  readonly neededBytes: number;
+  readonly headroomBytes: number;
+  /** `heap`: the heap is smaller than a rebuild needs. `limit`: the heap is large enough, but Java and the server
+  together may use more memory than the container, or the machine, has, and the system would stop Java. */
+  readonly risk: 'heap' | 'limit' | null;
+}
+
+/** Why a Java tool failed, when it was memory: `heap` when Java ran out of heap, `killed` when the system stopped it
+and the memory controller counted an out-of-memory kill. */
+export type MemoryFailure = 'heap' | 'killed';
+
 export interface JavaRuntime {
   readonly source: 'managed' | 'system';
   readonly command: string;
@@ -62,6 +100,8 @@ export interface JavaRuntime {
 
 export interface ToolchainState {
   readonly java: JavaRuntime | null;
+  /** Null when the heap cannot be told, as when an option sets it in a form this does not read. */
+  readonly memory: JavaMemory | null;
   readonly editor: boolean;
   readonly downloadBytes: number;
   /** False when no runtime is published for this system and none is installed. */
@@ -73,18 +113,48 @@ export type ToolchainProgress = (step: 'runtime' | 'editor', fraction: number | 
 export class ToolchainProcessError extends Error {
   readonly #stderr: string;
 
-  constructor(message: string, stderr: string) {
+  readonly #memory: MemoryFailure | null;
+
+  constructor(message: string, stderr: string, memory: MemoryFailure | null = null) {
     super(message);
     this.#stderr = stderr;
+    this.#memory = memory;
   }
 
   get stderr() {
     return this.#stderr;
   }
+
+  /** Set when the tool failed for lack of memory. The message then says so, and the stack trace stays in stderr. */
+  get memory() {
+    return this.#memory;
+  }
 }
 
-/** Runs a command and keeps stderr for logging if it fails. */
-function execute(command: string, args: ReadonlyArray<string>, options: { cwd?: string; signal?: AbortSignal } = {}) {
+/** How many processes the memory controller has killed in this cgroup, or null outside one. cgroup v2 keeps the count
+in memory.events, v1 in memory.oom_control. */
+async function outOfMemoryKills(): Promise<number | null> {
+  for (const file of ['/sys/fs/cgroup/memory.events', '/sys/fs/cgroup/memory/memory.oom_control']) {
+    const text = await readFile(file, 'utf8').catch(() => null);
+    const count = text && /^oom_kill (\d+)$/m.exec(text)?.[1];
+
+    if (count) {
+      return Number(count);
+    }
+  }
+
+  return null;
+}
+
+/** Runs a command and keeps stderr for logging if it fails. `keep` is how much of the output to return. */
+async function execute(
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { cwd?: string; signal?: AbortSignal; keep?: number } = {},
+) {
+  const killsBefore = platform() === 'linux' ? await outOfMemoryKills() : null;
+  const keepBytes = options.keep ?? 16_384;
+
   return new Promise<string>((done, fail) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
@@ -97,7 +167,7 @@ function execute(command: string, args: ReadonlyArray<string>, options: { cwd?: 
     let stderr = '';
 
     const keep = (chunk: string) => {
-      output = (output + chunk).slice(-16_384);
+      output = (output + chunk).slice(-keepBytes);
     };
 
     child.stdout.setEncoding('utf8').on('data', keep);
@@ -106,28 +176,100 @@ function execute(command: string, args: ReadonlyArray<string>, options: { cwd?: 
       keep(chunk);
     });
     child.on('error', fail);
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (code === 0) {
         done(output);
-      } else {
+
+        return;
+      }
+
+      void (async () => {
+        const tail = output.trim().split('\n').slice(-8).join('\n');
+
+        if (stderr.includes('java.lang.OutOfMemoryError')) {
+          fail(new ToolchainProcessError(t('toolchain_java_heap_exhausted'), stderr, 'heap'));
+
+          return;
+        }
+
+        // A SIGKILL the job did not send is often the kernel's out-of-memory killer. Say so only when the memory
+        // controller counted a kill while the tool ran.
+        if (signal === 'SIGKILL' && !options.signal?.aborted && killsBefore !== null) {
+          const killsAfter = await outOfMemoryKills();
+
+          if (killsAfter !== null && killsAfter > killsBefore) {
+            fail(new ToolchainProcessError(t('toolchain_java_memory_killed'), stderr, 'killed'));
+
+            return;
+          }
+        }
+
         fail(
           new ToolchainProcessError(
-            t('toolchain_process_exit_error', {
-              value1: command,
-              value2: code,
-              value3: output.trim().split('\n').slice(-8).join('\n'),
-            }),
+            signal
+              ? t('toolchain_process_signal_error', { value1: command, value2: signal, value3: tail })
+              : t('toolchain_process_exit_error', { value1: command, value2: code, value3: tail }),
             stderr,
           ),
         );
-      }
+      })();
     });
   });
+}
+
+/** The memory limit of this process's container, or null without one. Node reports no limit as 0 or as the largest
+64-bit number, and a limit above the machine's memory has no effect. */
+function containerLimit(total: number) {
+  const limit = process.constrainedMemory();
+
+  return limit > 0 && limit < total ? limit : null;
+}
+
+const units = new Map([
+  ['', 1],
+  ['k', 1024],
+  ['m', mebibyte],
+  ['g', 1024 * mebibyte],
+  ['t', 1024 ** 4],
+]);
+
+/** The option in the environment that sizes Java's heap, if any. `bytes` is null when it sizes the heap some way
+other than -Xmx, as with -XX:MaxRAMPercentage. */
+function heapOption(): { variable: (typeof optionVariables)[number]; bytes: number | null } | null {
+  let found: { variable: (typeof optionVariables)[number]; bytes: number | null } | null = null;
+
+  for (const variable of optionVariables) {
+    const value = process.env[variable] ?? '';
+
+    for (const match of value.matchAll(/(?:^|\s)-Xmx(\d+)([kmgt]?)(?=\s|$)/gi)) {
+      found = { variable, bytes: Number(match[1]) * (units.get((match[2] ?? '').toLowerCase()) ?? 1) };
+    }
+
+    if (/-XX:(MaxHeapSize|MaxRAM|MaxRAMPercentage|MaxRAMFraction)=/.test(value)) {
+      found = { variable, bytes: null };
+    }
+  }
+
+  return found;
+}
+
+/** Whether a heap is enough for a rebuild, and whether Java and the server fit beside it in `memory`: the
+container's limit, or the machine's memory without one. */
+function assess(heapBytes: number, memory: number): JavaMemory['risk'] {
+  if (heapBytes < javaHeapNeeded) {
+    return 'heap';
+  }
+
+  return heapBytes + javaHeadroom > memory ? 'limit' : null;
 }
 
 /** The Java runtime and the APK tools that a Play Store Companion app needs, downloaded when a rebuild needs them. */
 export class ToolchainRepository {
   private system: Promise<JavaRuntime | null> | null = null;
+
+  /** The heap each Java reports, by command and memory limit. Java sizes its heap once, at startup, so the answer
+  holds until the limit changes. */
+  private readonly heaps = new Map<string, Promise<{ bytes: number; set: boolean } | null>>();
 
   constructor(
     readonly folder: string,
@@ -200,12 +342,64 @@ export class ToolchainRepository {
     return info?.isFile() ?? false;
   }
 
+  /** The heap Java will use, read from Java itself: `{command line}` marks a heap that an option sets. */
+  private heap(command: string, limit: number | null) {
+    const key = `${command}\0${limit ?? ''}`;
+    let heap = this.heaps.get(key);
+
+    if (!heap) {
+      heap = execute(command, ['-XX:+PrintFlagsFinal', '-version'], { keep: 4_000_000 })
+        .then((output) => {
+          const match = /^\s*\S+\s+MaxHeapSize\s+=\s+(\d+)\s+\{[^}]*\}\s+\{([^}]*)\}/m.exec(output);
+
+          return match ? { bytes: Number(match[1]), set: match[2] === 'command line' } : null;
+        })
+        .catch(() => null);
+      this.heaps.set(key, heap);
+    }
+
+    return heap;
+  }
+
+  /** How much memory a rebuild gets. Without Java installed, the heap is what Java would choose from the same
+  environment. */
+  async memory(java: JavaRuntime | null = null): Promise<JavaMemory | null> {
+    const totalBytes = totalmem();
+    const limitBytes = containerLimit(totalBytes);
+    const option = heapOption();
+    let heap: { bytes: number; set: boolean } | null;
+
+    if (java) {
+      heap = await this.heap(java.command, limitBytes);
+    } else if (option?.bytes === null) {
+      heap = null;
+    } else {
+      heap = { bytes: option?.bytes ?? Math.floor((limitBytes ?? totalBytes) * defaultHeapShare), set: !!option };
+    }
+
+    if (!heap) {
+      return null;
+    }
+
+    return {
+      heapBytes: heap.bytes,
+      estimated: !java,
+      heapSetBy: heap.set ? (option?.variable ?? null) : null,
+      limitBytes,
+      totalBytes,
+      neededBytes: javaHeapNeeded,
+      headroomBytes: javaHeadroom,
+      risk: assess(heap.bytes, limitBytes ?? totalBytes),
+    };
+  }
+
   async state(): Promise<ToolchainState> {
     const java = await this.java();
     const hasEditor = await this.exists(this.editorPath);
 
     return {
       java,
+      memory: await this.memory(java),
       editor: hasEditor,
       downloadBytes: (java ? 0 : (this.runtime?.bytes ?? 0)) + (hasEditor ? 0 : editor.bytes),
       supported: !!java || !!this.runtime,
