@@ -10,7 +10,7 @@ You need a computer to run Zluggish and a device to run Zwift. They can be the s
 ## Server
 
 - Docker with Docker Compose on Linux, Windows or macOS.
-- Free disk space for your storage and backups. Plan for at least 10 GB of free build space if you [publish Zwift for Android](clients/android.md#publish-zwift-for-android), plus room for its download.
+- System requirements are generally low, however if you plan to do [automatic patching of Android clients (recommended)](clients/android.md#publish-zwift-for-android), you will need at least 10 GB of free disk space as well as 2 GB of free system memory.
 
 ## Zwift client
 
