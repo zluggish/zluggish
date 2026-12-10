@@ -332,6 +332,46 @@ await test('zfile uploads cannot create internal import journals through either 
   assert.doesNotThrow(() => f.effects.runSync(ImportsService.use((service) => service.recover())));
 });
 
+await test('zfile uploads cannot write into server-managed ghost and activity folders', async (t) => {
+  const f = await mediumFixture(t);
+  const rider = f.profiles.folder(f.rider.player_id);
+
+  for (const folder of [
+    'ghosts',
+    'Ghosts',
+    'GHOSTS',
+    'ghosts.',
+    'ghosts ',
+    'ghosts::$INDEX_ALLOCATION',
+    'activities',
+  ]) {
+    for (const companion of [false, true]) {
+      const response = await f.request('/api/zfiles', {
+        method: 'POST',
+        ...(companion
+          ? {
+              headers: { Source: 'zwift-companion', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ folder, name: 'planted.bin', content: 'EgASABIA' }),
+            }
+          : binary(ZFileProtoSchema, { folder, filename: 'planted.bin', file: Buffer.from([0x12, 0, 0x12, 0]) })),
+      });
+
+      assert.equal(response.status, 400, folder);
+    }
+  }
+
+  for (const folder of ['ghosts', 'activities']) {
+    assert.equal(existsSync(resolve(rider, folder, 'planted.bin')), false);
+  }
+  assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile').get()?.n, 0);
+
+  const allowed = await f.request('/api/zfiles', {
+    method: 'POST',
+    ...binary(ZFileProtoSchema, { folder: 'ghostsx', filename: 'notes.txt', file: Buffer.from('ok') }),
+  });
+  assert.equal(allowed.status, 200);
+});
+
 await test('bike upgrade unlocks include extra frames, preserve settings and leave saved progress unchanged', async (t) => {
   const f = await mediumFixture(t);
   const id = f.rider.player_id;
