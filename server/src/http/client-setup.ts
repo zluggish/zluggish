@@ -1,8 +1,6 @@
 import { t } from '#src/i18n/index';
-import { legacyCertificateThumbprint } from '#src/services/tls.service';
+import { legacyCertificateThumbprint, zwiftHostNames } from '#src/services/tls.service';
 import type { CertificateStatus } from '#src/services/tls.service';
-
-export const zwiftHostNames = ['us-or-rly101.zwift.com', 'secure.zwift.com', 'cdn.zwift.com', 'launcher.zwift.com'];
 
 // The first line identifies the old shared certificate in Zwift's PEM bundle.
 const legacyCertificateBody = 'MIIEQTCCAymgAwIBAgIUVPfyk0BzcKB2eYhXZ+W9WZRY5HEwDQYJKoZIhvcNAQEL';

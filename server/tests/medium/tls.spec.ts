@@ -149,6 +149,8 @@ await test('riders download the certificate and setup scripts, and only administ
   assert.equal(await responseStatus(createWebApp(f).request('http://local:8080/api/tls')), 401);
   const before = await json(web.request('/api/tls'));
   assert.equal(before.mode, 'managed');
+  const hostNames: Array<string> = before.zwiftHostNames;
+  assert.ok(hostNames.includes('secure.zwift.com'));
 
   const operation = crypto.randomUUID();
   assert.equal(await responseStatus(web.request('/api/manage/server/certificate', 'POST', { operation })), 403);
@@ -183,11 +185,13 @@ await test('riders download the certificate and setup scripts, and only administ
   const bat = await windows.text();
   assert.ok(bat.includes(`$Thumbprint = '${next.certificate.thumbprint}'`));
   assert.ok(bat.includes("$ServerAddress = '192.168.1.20'"));
+  assert.ok(bat.includes(`$ZwiftHosts = ${hostNames.map((name) => `'${name}'`).join(', ')}`));
   assert.doesNotMatch(bat, /WARNING/);
 
   const linux = await text(web.request('/api/tls/setup/linux?address=fd00::20'));
   assert.ok(linux.startsWith('#!/bin/sh'));
   assert.ok(linux.includes("SERVER_ADDRESS='fd00::20'"));
+  assert.ok(linux.includes(`ZWIFT_HOSTS='${hostNames.join(' ')}'`));
   assert.equal(await responseStatus(web.request("/api/tls/setup/linux?address=1.2.3.4'; rm -rf /")), 400);
   const macos = await web.request('/api/tls/setup/macos?address=192.168.1.20');
   assert.match(macos.headers.get('Content-Disposition')!, /filename="zluggish-zwift-[\da-f]{8}\.sh"/);

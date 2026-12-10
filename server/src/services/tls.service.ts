@@ -38,8 +38,16 @@ export interface TlsStatus {
   readonly certificate: CertificateStatus | null;
   /** The address a client's hosts file points the Zwift names at, unless the rider picks another. */
   readonly serverAddress: string;
+  readonly zwiftHostNames: ReadonlyArray<string>;
   readonly lifetimeYears: number;
 }
+
+export const zwiftHostNames: ReadonlyArray<string> = [
+  'us-or-rly101.zwift.com',
+  'secure.zwift.com',
+  'cdn.zwift.com',
+  'launcher.zwift.com',
+];
 
 /** Identifies the old shared Zwift certificate, whose private key is public. */
 export const legacyCertificateThumbprint = '9FF8BF63AAB8B21B6A45BAEC612A6DB6531CDE88';
@@ -114,6 +122,7 @@ const make = Effect.gen(function* () {
         key: current.key,
       },
       serverAddress: config.server.advertisedIp,
+      zwiftHostNames,
       lifetimeYears: config.tls.lifetimeYears,
     };
   }
