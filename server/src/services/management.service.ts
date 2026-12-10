@@ -95,6 +95,9 @@ const make = Effect.gen(function* () {
 
   let passwordWork = 0;
 
+  /** Accounts with a password change in flight. */
+  const changingPassword = new Set<number>();
+
   function account(player: number) {
     const user = context.accounts.get(player);
 
@@ -314,6 +317,12 @@ const make = Effect.gen(function* () {
     const user = Effect.runSync(sessions.require(id));
     const identity = context.accounts.identityOf(user);
 
+    // One change per account at a time, so one rider cannot hold every shared password slot.
+    if (changingPassword.has(user.player_id)) {
+      throw new ApplicationError({ status: 409, message: t('management_retry_later') });
+    }
+    changingPassword.add(user.player_id);
+
     const hash = await passwordTask(async () => {
       if (user.role !== 'administrator' && !(await context.accounts.verify(user, current ?? ''))) {
         throw new ApplicationError({ status: 403, message: t('password_incorrect') });
@@ -328,7 +337,7 @@ const make = Effect.gen(function* () {
       }
 
       return repositories.cryptoRepository.hashPassword(password);
-    });
+    }).finally(() => changingPassword.delete(user.player_id));
 
     store.transaction(() => {
       if (!Effect.runSync(sessions.current(id, identity))) {

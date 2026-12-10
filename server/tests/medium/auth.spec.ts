@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { responseStatus } from '#tests/support/html';
 
 const tokenPath = '/auth/realms/zwift/protocol/openid-connect/token';
 const tokenSchema = Schema.Struct({ access_token: Schema.String, refresh_token: Schema.String });
@@ -152,6 +154,55 @@ await test('setting a password revokes all of that rider’s sessions and refres
   });
 
   assert.equal(refresh.status, 401);
+});
+
+await test('one rider’s parallel password changes leave password slots for other users’ sign-ins', async (t) => {
+  const f = await mediumFixture(t);
+  const management = f.effects.runSync(ManagementService);
+  const crypto = f.accounts.repositories.cryptoRepository;
+  const verify = crypto.verifyPassword.bind(crypto);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  t.after(() => release());
+  let waiting = 0;
+
+  // Wrong current passwords stay in flight until released, like a slow password check.
+  t.mock.method(crypto, 'verifyPassword', async (hash: string | null, password: string) => {
+    if (password === 'wrong') {
+      waiting++;
+      await held;
+    }
+
+    return verify(hash, password);
+  });
+
+  const web = mediumWeb(f, f.rider);
+  let settled = 0;
+
+  const changes = Array.from({ length: 8 }, async () => {
+    try {
+      return await responseStatus(
+        web.request('/api/me/password', 'POST', { current_password: 'wrong', password: 'secret' }),
+      );
+    } finally {
+      settled++;
+    }
+  });
+
+  // Every change has either been answered or is holding a password slot.
+  while (settled + waiting < 8) {
+    await setImmediate();
+  }
+
+  assert.equal(waiting, 1);
+  const other = await f.effects.runPromise(management.signIn(f.other.username, 'test-password'));
+  assert.equal(other.player_id, f.other.player_id);
+
+  release();
+  const statuses = await Promise.all(changes);
+  assert.deepEqual(
+    statuses.toSorted((a, b) => a - b),
+    [403, 409, 409, 409, 409, 409, 409, 409],
+  );
 });
 
 await test('an administrator changes their own password without the current one', async (t) => {
