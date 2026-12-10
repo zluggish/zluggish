@@ -11,6 +11,10 @@ description: Change a password, or recover access when nobody can sign in.
 - To set the password of a different user, an administrator goes to **Manage → Users**.
 - If an administrator gave you a one-time password, sign in to the web app with it and choose your own password. Zwift accepts only the password that you choose.
 
+## Too many password attempts
+
+The web app allows 10 sign-in attempts per user per minute, from any number of devices. Changing your password and confirming your password to manage the server have a separate limit of 10 attempts per minute. The game has its own limit. After the limit, the web app shows **Too many password attempts** until one minute after the first attempt. Wrong passwords that someone else enters for your user count toward the limit. Web app sessions that are already open keep working.
+
 ## Recover access with the CLI
 
 Use this procedure if nobody can sign in.

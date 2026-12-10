@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PasswordLimits } from '#src/http/password-limits';
+import { AttemptBudget, PasswordLimits } from '#src/http/password-limits';
 
 await test('password limits share account budgets across peers and expire without extending lockout', () => {
   let now = 0;
@@ -56,4 +56,30 @@ await test('full tracking tables fail closed and expired entries free capacity',
   assert.equal(limits.acquire('new-peer', 5000), null);
   now = 60_000;
   assert.ok(limits.acquire('new-peer', 5000));
+});
+
+await test('attempt budgets refuse an exhausted key until its window ends, without extending it', () => {
+  let now = 0;
+  const budget = new AttemptBudget<string>(10, () => now);
+  for (let i = 0; i < 10; i++) {
+    assert.equal(budget.take('rider'), true);
+  }
+  assert.equal(budget.take('rider'), false);
+  assert.equal(budget.take('other'), true);
+  now = 59_999;
+  assert.equal(budget.take('rider'), false);
+  now = 60_000;
+  assert.equal(budget.take('rider'), true);
+});
+
+await test('full attempt budgets fail closed for new keys until entries expire', () => {
+  let now = 0;
+  const budget = new AttemptBudget<number>(10, () => now);
+  for (let i = 0; i < 4096; i++) {
+    assert.equal(budget.take(i), true);
+  }
+  assert.equal(budget.take(5000), false);
+  assert.equal(budget.take(1), true);
+  now = 60_000;
+  assert.equal(budget.take(5000), true);
 });

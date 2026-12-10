@@ -28,7 +28,8 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { Effect, Schema } from 'effect';
 import { fieldErrors, NumberFromInput, satisfies, Strict } from '#src/schema';
 import { ApplicationError, UnreadableCredentialsError } from '#src/errors';
-import { credentials, password, newUser } from '#src/dtos/management.dto';
+import { credentials, password, newUser, normalizeLoginName } from '#src/dtos/management.dto';
+import { AttemptBudget } from '#src/http/password-limits';
 import type { HttpRuntime } from '#src/http/runtime';
 import { climbDetails, climbFacts, readClimbProfiles, readClimbSegments, readClimbs } from '#src/http/climbs';
 import { peerAddress } from '#src/http/routes/accounts';
@@ -69,6 +70,11 @@ export function createWebApp(runtime: HttpRuntime) {
   const durability = runtime.effects.runSync(DurabilityService);
   const sessions = runtime.effects.runSync(WebSessionsService);
   const attempts = new Map<string, { count: number; until: number }>();
+  // Password checks per account, from any number of addresses, as on the game listener. Signing in and checking the
+  // password of a signed-in account use separate budgets: guesses at sign-in cannot stop a signed-in owner from
+  // changing their password, and guesses through a borrowed session cannot stop the owner from signing in.
+  const signInAttempts = new AttemptBudget<string>();
+  const sessionAttempts = new AttemptBudget<number>();
   const cookie = 'zluggish_web_session';
   const csrfCookie = 'zluggish_web_csrf';
   const { publicUrl } = runtime.config.network.web;
@@ -219,6 +225,19 @@ export function createWebApp(runtime: HttpRuntime) {
     await next();
   });
 
+  const passwordRateLimited = (c: Context<WebEnv>) => {
+    c.header('Retry-After', '60');
+
+    return c.json({ message: t('accounts_password_rate_limit') }, 429);
+  };
+
+  /** The account behind the caller's web session, if it is still valid. */
+  const sessionUser = (c: Context<WebEnv>) => {
+    const session = sessions.sessions.get(c.get('sessionId'));
+
+    return session ? accounts.identity(session.identity) : null;
+  };
+
   function login(c: Context<WebEnv>, user: NonNullable<ReturnType<typeof accounts.get>>, confirmed = false) {
     runtime.effects.runSync(sessions.end(c.get('sessionId')));
     accounts.recordLogin(user.player_id);
@@ -280,6 +299,11 @@ export function createWebApp(runtime: HttpRuntime) {
       const managementService = yield* ManagementService;
 
       const input = Schema.decodeUnknownSync(credentials)(yield* Effect.promise(() => c.req.json()));
+
+      // Keyed by login name whether or not the account exists, so the limit does not reveal which names exist.
+      if (!signInAttempts.take(normalizeLoginName(input.username))) {
+        return passwordRateLimited(c);
+      }
       const live = unchanged(c);
       const user = yield* managementService.signIn(input.username, input.password);
 
@@ -319,6 +343,11 @@ export function createWebApp(runtime: HttpRuntime) {
       const webSessionsService = yield* WebSessionsService;
 
       const input = Schema.decodeUnknownSync(Strict({ password }))(yield* Effect.promise(() => c.req.json()));
+      const user = sessionUser(c);
+
+      if (user && !sessionAttempts.take(user.player_id)) {
+        return passwordRateLimited(c);
+      }
       yield* managementService.confirm(c.get('sessionId'), input.password);
 
       return c.json({ confirmedUntil: (yield* webSessionsService.session(c.get('sessionId'))).confirmedUntil });
@@ -334,6 +363,12 @@ export function createWebApp(runtime: HttpRuntime) {
         yield* Effect.promise(() => c.req.json()),
       );
 
+      const user = sessionUser(c);
+
+      // Administrators are not asked for their current password, so only other riders spend attempts.
+      if (user && user.role !== 'administrator' && !sessionAttempts.take(user.player_id)) {
+        return passwordRateLimited(c);
+      }
       yield* managementService.changeOwnPassword(c.get('sessionId'), input.current_password, input.password);
       yield* webSessionsService.end(c.get('sessionId'));
 
