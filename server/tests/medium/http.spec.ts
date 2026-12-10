@@ -67,6 +67,47 @@ await test('variant responses that echo request names cannot run as a document i
   );
 });
 
+await test('machine variant endpoint answers each repeated name once', async () => {
+  const request = toBinary(
+    FeatureRequestSchema,
+    create(FeatureRequestSchema, {
+      params: [{ param: Array.from({ length: 1000 }, () => 'enabled') }, { param: ['missing', 'enabled', 'missing'] }],
+    }),
+  );
+
+  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+    method: 'POST',
+    body: request,
+  });
+
+  assert.equal(response.status, 200);
+
+  const decoded = fromBinary(FeatureResponseSchema, new Uint8Array(await response.arrayBuffer()));
+
+  assert.deepEqual(
+    decoded.variants.map((variant) => variant.name),
+    ['enabled', 'missing'],
+  );
+});
+
+await test('machine variant endpoint rejects oversized requests', async () => {
+  const request = toBinary(
+    FeatureRequestSchema,
+    create(FeatureRequestSchema, {
+      params: [{ param: Array.from({ length: 8000 }, (_, index) => `flag_${index}`) }],
+    }),
+  );
+
+  assert.ok(request.length > 64 * 1024);
+
+  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+    method: 'POST',
+    body: request,
+  });
+
+  assert.equal(response.status, 413);
+});
+
 await test('malformed binary input fails without a stack trace', async () => {
   const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',

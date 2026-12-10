@@ -276,6 +276,11 @@ await test('per-rider variants override the base set and unknown names stay expl
   );
   const response8 = await f.app.request('/experimentation/v1/variant', { method: 'POST' });
   assert.equal(response8.status, 401);
+  const oversized = await client.request('/experimentation/v1/variant', {
+    method: 'POST',
+    body: new Uint8Array(64 * 1024 + 1),
+  });
+  assert.equal(oversized.status, 413);
 });
 
 await test('launcher assets are served safely and game assets redirect to the CDN', async (t) => {
