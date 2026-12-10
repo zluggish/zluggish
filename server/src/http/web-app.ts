@@ -143,6 +143,17 @@ export function createWebApp(runtime: HttpRuntime) {
   /** The Companion app upload: raw APK bytes, streamed to disk. */
   const companionUpload = (c: Context<WebEnv>) => c.req.method === 'PUT' && c.req.path === '/api/manage/companion/app';
 
+  /** Checks, once a streamed upload's bytes are in, that its session still belongs to an administrator. */
+  const stillAdministrator = (c: Context<WebEnv>) => {
+    const id = c.get('sessionId');
+    const identity = sessions.sessions.get(id)?.identity;
+
+    return () =>
+      !!identity &&
+      runtime.effects.runSync(sessions.current(id, identity)) &&
+      runtime.effects.runSync(sessions.user(id))?.role === 'administrator';
+  };
+
   /** One piece of a Zwift for Android upload: raw bytes, streamed to disk and counted there. */
   const androidChunk = (c: Context<WebEnv>) =>
     c.req.method === 'PUT' && /^\/api\/manage\/zwift-android\/uploads\/[^/]+$/.test(c.req.path);
@@ -272,6 +283,17 @@ export function createWebApp(runtime: HttpRuntime) {
 
     if (signedIn?.password_change_required && !passwordChangeRoutes.has(`${c.req.method} ${c.req.path}`)) {
       throw new ApplicationError({ status: 403, message: t('password_change_required') });
+    }
+
+    // A body can take as long as the client likes to arrive. Read it first, then check that the session survived
+    // it, so a write held open across a password change, disable or sign-out is refused. The streamed app
+    // uploads check again once their bytes are in.
+    if (session && signedIn && !['GET', 'HEAD'].includes(c.req.method) && !companionUpload(c) && !androidChunk(c)) {
+      await c.req.arrayBuffer();
+
+      if (!runtime.effects.runSync(sessions.current(c.get('sessionId'), session.identity))) {
+        throw new ApplicationError({ status: 401, message: t('sign_in_again') });
+      }
     }
 
     await next();
@@ -624,7 +646,9 @@ export function createWebApp(runtime: HttpRuntime) {
       }
 
       return c.json(
-        yield* Effect.promise(() => android.chunk(c.get('sessionId'), c.req.param('id'), Number(offset), body)),
+        yield* Effect.promise(() =>
+          android.chunk(c.get('sessionId'), c.req.param('id'), Number(offset), body, stillAdministrator(c)),
+        ),
       );
     }),
   );
@@ -1176,7 +1200,7 @@ export function createWebApp(runtime: HttpRuntime) {
       // The file's name, shown beside the saved upload. Only the last path segment, as browsers send.
       const name = (c.req.query('name') ?? '').split(/[\\/]/).pop()?.slice(0, 255) || 'upload';
 
-      return c.json(yield* companion.upload(body, name), 202);
+      return c.json(yield* companion.upload(body, name, stillAdministrator(c)), 202);
     }),
   );
   appRoutes.post('/api/manage/companion/download', (c) =>

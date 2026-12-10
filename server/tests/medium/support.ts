@@ -11,6 +11,7 @@ import type { JsonValue } from '#src/dtos/management.dto';
 import { activityFolder } from '#src/activity-storage';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function mediumFixture(
   t: TestContext,
@@ -116,12 +117,7 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
     WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(rider))),
   );
 
-  const request = (
-    path: string,
-    method = 'GET',
-    data?: FormData | Uint8Array<ArrayBuffer> | Record<string, JsonValue>,
-    csrf = session.csrf,
-  ) => {
+  const headersFor = (data: unknown, csrf = session.csrf) => {
     const headers = new Headers({
       Cookie: `zluggish_web_session=${id}`,
       Origin: f.config.network.web.publicUrl ?? 'http://local:8080',
@@ -135,16 +131,60 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
       headers.set('Content-Type', 'application/json');
     }
 
-    return app.request(`http://local:8080${path}`, {
+    return headers;
+  };
+
+  const request = (
+    path: string,
+    method = 'GET',
+    data?: FormData | Uint8Array<ArrayBuffer> | Record<string, JsonValue>,
+    csrf = session.csrf,
+  ) =>
+    app.request(`http://local:8080${path}`, {
       method,
-      headers,
+      headers: headersFor(data, csrf),
       ...(data && {
         body: data instanceof FormData || data instanceof Uint8Array ? data : JSON.stringify(data),
       }),
     });
+
+  /** A request whose body stops after its first byte until `release`, like a slow upload. `reading` settles once
+  the server has started on the body and the request has had time to reach the point where it waits for the rest.
+  */
+  const hold = (path: string, method: string, data: Uint8Array<ArrayBuffer> | Record<string, JsonValue>) => {
+    const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(JSON.stringify(data));
+    const { promise: reading, resolve: started } = Promise.withResolvers<void>();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    let sent = false;
+
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(bytes.subarray(0, 1));
+
+          return;
+        }
+        started();
+        await released;
+        controller.enqueue(bytes.subarray(1));
+        controller.close();
+      },
+    });
+    // A browser states the length up front, so the body limit leaves reading the body to the handler.
+    const headers = headersFor(data);
+    headers.set('Content-Length', String(bytes.length));
+    // Node needs half duplex to send a streamed body.
+    const init = { method, headers, body, duplex: 'half' };
+
+    return {
+      response: app.request(`http://local:8080${path}`, init),
+      reading: reading.then(() => sleep(50)),
+      release: () => release(),
+    };
   };
 
-  return { app, request };
+  return { app, request, hold };
 }
 
 /** The folder of an activity in the new layout; assigns its name like the server does. */

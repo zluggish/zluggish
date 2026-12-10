@@ -295,3 +295,47 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
   assert.match(skipped.activity.message ?? '', /too old/);
   assert.match(logged(), /WARN.*android\.download_unverified/);
 });
+
+await test('an Android upload chunk that finishes after its administrator is disabled is not kept', async (t) => {
+  const fixture = runtimeFixture(t);
+  await fixture.effects.runPromise(fixture.effects.runSync(TlsService).start());
+  const management = fixture.effects.runSync(ManagementService);
+  const owner = await fixture.effects.runPromise(
+    management.setup({
+      mode: 'new',
+      key: fixture.effects.runSync(management.issueSetupKey())!,
+      username: 'owner',
+      first_name: 'First',
+      last_name: 'Rider',
+      password: 'test-password',
+    }),
+  );
+  const second = await fixture.accounts.create('Second Admin', 'test-password', 'second');
+  fixture.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
+  const admin = mediumWeb(fixture, owner);
+  const uploader = mediumWeb(fixture, fixture.accounts.get(second.player_id)!);
+
+  const upload = Buffer.alloc(1000, 1);
+  const begin = await uploader.request('/api/manage/zwift-android/uploads', 'POST', {
+    name: 'zwift.apkm',
+    size: upload.length,
+  });
+  assert.equal(begin.status, 201);
+  const { id } = await begin.json();
+
+  const held = uploader.hold(`/api/manage/zwift-android/uploads/${id}?offset=0`, 'PUT', upload);
+  await held.reading;
+  const disabled = await admin.request(`/api/manage/users/${second.player_id}/disable`, 'POST', {
+    operation: crypto.randomUUID(),
+    revision: fixture.accounts.get(second.player_id)!.revision,
+  });
+  assert.equal(disabled.status, 200);
+  held.release();
+  const refused = await held.response;
+  assert.equal(refused.status, 401);
+
+  const response = await admin.request('/api/manage/zwift-android');
+  const status = await response.json();
+  assert.equal(status.activity, null);
+  assert.equal(status.original, null);
+});

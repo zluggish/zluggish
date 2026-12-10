@@ -17,6 +17,8 @@ import { Simulation } from '#src/world/simulation';
 import { worldTime } from '#src/world/state';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import { ConnectionsService } from '#src/services/connections.service';
+import { AppReleasesService } from '#src/services/app-releases.service';
 import { runtimeFixture } from '#tests/support/runtime';
 import { Schema, Effect } from 'effect';
 import { responseStatus } from '#tests/support/html';
@@ -898,4 +900,61 @@ await test('large upload caps apply only to signed-in callers, so anonymous bodi
   const avatar = await send('/api/me/avatar', 'PUT', 'image/jpeg', signedIn, 1024 * 1024);
   assert.notEqual(avatar.status, 413);
   assert.equal(avatar.pulled, 1024 * 1024);
+});
+
+await test('a web write whose body arrives after a password change or disable is refused and changes nothing', async (t) => {
+  const f = await mediumFixture(t);
+  const garmin = () =>
+    f.effects.runSync(ConnectionsService.use((service) => service.read(f.rider.player_id, 'garmin')));
+  const web = mediumWeb(f, f.rider);
+
+  // A slow body on a session that stays valid still saves.
+  const slow = web.hold('/api/me/connections/garmin', 'PUT', { username: 'athlete', secret: 'first-password' });
+  await slow.reading;
+  slow.release();
+  assert.equal(await responseStatus(slow.response), 200);
+  assert.deepEqual(garmin(), ['athlete', 'first-password']);
+
+  // The rider changes their password while a request on the old session is still sending its body.
+  const held = web.hold('/api/me/connections/garmin', 'PUT', { username: 'someone-else', secret: 'other-password' });
+  await held.reading;
+  const changed = await mediumWeb(f, f.rider).request('/api/me/password', 'POST', {
+    current_password: 'test-password',
+    password: 'new-password',
+  });
+  assert.equal(changed.status, 200);
+  held.release();
+  assert.equal(await responseStatus(held.response), 401);
+  assert.deepEqual(garmin(), ['athlete', 'first-password']);
+
+  // An administrator's held write fails once another administrator disables the account.
+  const service = f.effects.runSync(ManagementService);
+  const owner = await f.effects.runPromise(
+    service.setup({
+      mode: 'new',
+      key: f.effects.runSync(service.issueSetupKey())!,
+      username: 'owner',
+      first_name: 'First',
+      last_name: 'Rider',
+      password: 'test-password',
+    }),
+  );
+  const second = await f.accounts.create('Second Admin', 'test-password', 'second');
+  f.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
+  const admin = mediumWeb(f, f.accounts.get(second.player_id)!);
+  const checks = async () =>
+    Schema.decodeUnknownSync(Schema.Struct({ enabled: Schema.Boolean }))(
+      await f.effects.runPromise(AppReleasesService.use((releases) => releases.status())),
+    ).enabled;
+  const enabled = await checks();
+  const toggle = admin.hold('/api/manage/app-releases/settings', 'PUT', { enabled: !enabled });
+  await toggle.reading;
+  const disabled = await mediumWeb(f, owner).request(`/api/manage/users/${second.player_id}/disable`, 'POST', {
+    operation: crypto.randomUUID(),
+    revision: f.accounts.get(second.player_id)!.revision,
+  });
+  assert.equal(disabled.status, 200);
+  toggle.release();
+  assert.equal(await responseStatus(toggle.response), 401);
+  assert.equal(await checks(), enabled);
 });
