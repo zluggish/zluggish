@@ -114,10 +114,11 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
 
     const response = create(FeatureResponseSchema);
 
-    for (const params of request.params) {
-      for (const param of params.param) {
-        response.variants.push(known.get(param) ?? create(FeatureResponse_ParamsSchema, { name: param }));
-      }
+    // Answer each distinct name once so repeating a name cannot multiply the response.
+    const names = new Set(request.params.flatMap((params) => params.param));
+
+    for (const name of names) {
+      response.variants.push(known.get(name) ?? create(FeatureResponse_ParamsSchema, { name }));
     }
 
     return toBinary(FeatureResponseSchema, response);
@@ -178,12 +179,15 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     'X-Content-Type-Options': 'nosniff',
   };
 
-  app.post('/experimentation/v1/machine-id-variant', async (c) =>
+  // The client asks for a few hundred flag names (about 9 KB), so a small limit leaves ample room.
+  const variantBodyLimit = bodyLimit({ maxSize: 64 * 1024 });
+
+  app.post('/experimentation/v1/machine-id-variant', variantBodyLimit, async (c) =>
     c.body(variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(null)), 200, variantHeaders),
   );
 
   if (runtime) {
-    app.post('/experimentation/v1/variant', async (c) =>
+    app.post('/experimentation/v1/variant', variantBodyLimit, async (c) =>
       c.body(
         variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(authenticated(c))),
         200,
