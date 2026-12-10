@@ -222,6 +222,10 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       ) {
         throw new HTTPException(400);
       }
+      // A deleted rider's folder stays gone.
+      if (!runtime.effects.runSync(AccountsService).get(user.player_id)) {
+        throw new HTTPException(401);
+      }
       yield* filesService.write(resolve(yield* profilesService.folder(user.player_id), 'avatarLarge.jpg'), image, true);
 
       return c.body(null, 200);

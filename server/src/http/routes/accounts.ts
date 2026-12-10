@@ -219,6 +219,18 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         message: t('accounts_session_changed'),
       });
     }
+    const rider = c.get('user');
+
+    // The client decides when the body arrives, so a sign-out or deletion can land while it is read. Read it
+    // here and check the rider again; routes then read the cached body and act only for a current rider. The
+    // buffered copy keeps the body readable for route body limits.
+    if (rider && c.req.raw.body && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+      c.req.raw = new Request(c.req.raw, { method: c.req.method, body: await c.req.arrayBuffer() });
+
+      if (!accounts.identity(accounts.identityOf(rider))) {
+        throw new HTTPException(401);
+      }
+    }
     await next();
   });
 
