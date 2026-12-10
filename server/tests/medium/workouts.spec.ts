@@ -5,7 +5,8 @@ import { ZFilesProtoSchema } from '#src/protocol/generated/zfiles_pb';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { binary, decode, mediumBrowser, mediumFixture, mediumWeb } from '#tests/medium/support';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Schema } from 'effect';
@@ -209,7 +210,7 @@ await test('F07 automatic login deadline cancels provider work without replacing
 await test('F07 TrainingPeaks home refresh publishes zfiles and a failed refresh retains the previous library', async (t) => {
   const f = await mediumFixture(t);
   const browser = await mediumBrowser(f);
-  const folder = resolve(f.config.storageDir, 'bridge');
+  const folder = resolve(f.config.storageDir, '../bridge');
   mkdirSync(folder);
   new AssetFiles().writeDurable(resolve(folder, 'first.zwo'), xml);
   f.settings.save(f.rider.player_id, { 'workouts.trainingpeaks.bridgeFolder': folder });
@@ -377,10 +378,39 @@ await test('Intervals sync preserves interleaved exercise blocks and text events
   assert.ok(contents.includes(`<uniqueId>${entry.workoutId}</uniqueId>`));
 });
 
+await test("a TrainingPeaks export folder inside server storage cannot copy another rider's workouts", async (t) => {
+  const f = await mediumFixture(t);
+  const web = mediumWeb(f, f.rider);
+  const victim = resolve(f.profiles.folder(f.other.player_id), 'customworkouts');
+  new AssetFiles().writeDurable(resolve(victim, 'private.zwo'), xml);
+  // A link outside storage resolves to the same folder; a junction needs no privileges on Windows.
+  const link = resolve(f.config.storageDir, '../linked');
+  symlinkSync(victim, link, 'junction');
+
+  for (const folder of [victim, f.config.storageDir, link]) {
+    const loaded = await web.request('/api/me/settings');
+    const current = await loaded.json();
+    const saved = await web.request('/api/me/settings', 'PATCH', {
+      revision: current.revision,
+      operation: randomUUID(),
+      overrides: { 'workouts.trainingpeaks.bridgeFolder': folder },
+    });
+    assert.equal(saved.status, 200);
+    const synced = await web.request('/api/me/workouts/sync', 'POST', { provider: 'trainingpeaks' });
+    assert.deepEqual(await synced.json(), {
+      message: 'The TrainingPeaks export folder must be outside the server storage folder.',
+    });
+  }
+
+  const list = await decode(await f.request('/api/zfiles/list?folder=customworkouts'), ZFilesProtoSchema);
+  assert.equal(list.zfiles.length, 0);
+  assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile WHERE player_id=?').get(f.rider.player_id)?.n, 0);
+});
+
 await test('TrainingPeaks collisions reject the whole import and preserve existing workouts', async (t) => {
   const f = await mediumFixture(t);
   const web = mediumWeb(f, f.rider);
-  const folder = resolve(f.config.storageDir, 'bridge');
+  const folder = resolve(f.config.storageDir, '../bridge');
   mkdirSync(folder);
   new AssetFiles().writeDurable(resolve(folder, 'Tempo A.zwo'), xml);
   f.settings.save(f.rider.player_id, { 'workouts.trainingpeaks.bridgeFolder': folder });

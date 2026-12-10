@@ -28,4 +28,4 @@ Zluggish can import `.zwo` files that you export from TrainingPeaks into a local
 2. Set **Export folder** to the folder with the `.zwo` files. You can also set the `workouts.trainingpeaks.bridgeFolder` preference.
 3. Select **Import workouts**.
 
-The server must have access to the folder. If you use Docker, the folder must be in the container.
+The server must have access to the folder. If you use Docker, the folder must be in the container. The folder must be outside the Zluggish storage folder, because that folder holds the files of all riders. Zluggish does not import from a folder in storage.
