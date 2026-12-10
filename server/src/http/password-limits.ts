@@ -65,3 +65,33 @@ export class PasswordLimits {
     };
   }
 }
+
+/** Password attempts per key in a fixed one-minute window, across all peers. A refused attempt is not counted, so
+it never extends the window: the key is free again a minute after its first counted attempt. */
+export class AttemptBudget<K> {
+  private readonly entries = new Map<K, { count: number; expires: number }>();
+
+  constructor(
+    private readonly limit = 10,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  take(key: K) {
+    const now = this.now();
+
+    for (const [entryKey, entry] of this.entries) {
+      if (entry.expires <= now) {
+        this.entries.delete(entryKey);
+      }
+    }
+    const entry = this.entries.get(key);
+
+    // Keep live entries when full: evicting them would let rotating names reopen guessing.
+    if ((!entry && this.entries.size >= 4096) || (entry?.count ?? 0) >= this.limit) {
+      return false;
+    }
+    this.entries.set(key, { count: (entry?.count ?? 0) + 1, expires: entry?.expires ?? now + 60_000 });
+
+    return true;
+  }
+}

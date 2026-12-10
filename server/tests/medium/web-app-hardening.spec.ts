@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { create } from '@bufbuild/protobuf';
 import { validateConfig } from '#src/config/index';
 import { packageRoot } from '#src/config/load';
@@ -665,4 +666,115 @@ await test('every climb with Strava segments is a climb of the launcher, with no
   );
   assert.equal(new Set(ids).size, ids.length, 'no segment belongs to two climbs');
   assert.equal(segments['10052']?.watopia, 41_290_767);
+});
+
+/** Stand-in password hashes, so tests that count attempts do not spend seconds in argon2. */
+function fastPasswords(t: TestContext, f: ReturnType<typeof runtimeFixture>) {
+  const crypto = f.accounts.repositories.cryptoRepository;
+  t.mock.method(crypto, 'hashPassword', (password: string) => Promise.resolve(`$argon2id$test$${password}`));
+  t.mock.method(crypto, 'verifyPassword', (hash: string | null, password: string) =>
+    Promise.resolve(!!password && hash === `$argon2id$test$${password}`),
+  );
+}
+
+await test('web password checks are limited per account across source addresses, with separate sign-in budgets', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = runtimeFixture(t);
+  fastPasswords(t, f);
+  const web = createWebApp(f);
+  const rider = await f.accounts.create('Guessed Rider', 'test-password', 'guessed');
+  await f.accounts.create('Other Rider', 'test-password', 'other');
+  const signedIn = mediumWeb(f, rider);
+  const state = await web.request('http://local:8080/api/setup');
+  const { csrf } = await state.json();
+  const cookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+  const signIn = (username: string, password: string, address: string) =>
+    web.request(
+      'http://local:8080/api/session',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://local:8080',
+          Cookie: cookie,
+          'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify({ username, password }),
+      },
+      { incoming: { socket: { remoteAddress: address, remotePort: 12_345, remoteFamily: 'IPv4' } } },
+    );
+
+  // Each address stays under its own limit, but the account's budget is shared, whatever the spelling of the name.
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await responseStatus(signIn(i % 2 ? 'GUESSED' : 'guessed', 'wrong', `192.0.2.${i}`)), 401);
+  }
+  const blocked = await signIn('guessed', 'test-password', '192.0.2.10');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('Retry-After'), '60');
+  assert.equal(await responseStatus(signIn('other', 'test-password', '192.0.2.11')), 200);
+
+  // The owner's open session is unaffected and can still change the password.
+  const changed = await signedIn.request('/api/me/password', 'POST', {
+    current_password: 'test-password',
+    password: 'changed-password',
+  });
+  assert.equal(changed.status, 200);
+
+  // A refused attempt does not extend the window.
+  t.mock.timers.tick(59_000);
+  assert.equal(await responseStatus(signIn('guessed', 'changed-password', '192.0.2.12')), 429);
+  t.mock.timers.tick(1000);
+  assert.equal(await responseStatus(signIn('guessed', 'changed-password', '192.0.2.12')), 200);
+});
+
+await test('a web session cannot keep guessing its account password to change it or confirm', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = runtimeFixture(t);
+  fastPasswords(t, f);
+  const web = createWebApp(f);
+  const rider = await f.accounts.create('Borrowed Rider', 'test-password', 'borrowed');
+  const borrowed = mediumWeb(f, rider);
+  const change = (current: string) =>
+    borrowed.request('/api/me/password', 'POST', { current_password: current, password: 'replaced-password' });
+
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await responseStatus(change('wrong')), 403);
+  }
+  const blocked = await change('test-password');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('Retry-After'), '60');
+  assert.equal(await f.accounts.verify(f.accounts.get(rider.player_id)!, 'test-password'), true);
+
+  // Guesses through the session do not stop the owner from signing in.
+  const state = await web.request('http://local:8080/api/setup');
+  const { csrf } = await state.json();
+  const owner = await web.request('http://local:8080/api/session', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'http://local:8080',
+      Cookie: state.headers.getSetCookie()[0]!.split(';', 1)[0]!,
+      'X-CSRF-Token': csrf,
+    },
+    body: JSON.stringify({ username: 'borrowed', password: 'test-password' }),
+  });
+  assert.equal(owner.status, 200);
+
+  t.mock.timers.tick(60_000);
+  assert.equal(await responseStatus(change('test-password')), 200);
+
+  // Confirming draws from the same budget. Administrators are not asked for a current password, so changing it
+  // spends none.
+  const admin = await f.accounts.create('Admin Rider', 'test-password', 'admin');
+  f.accounts.db.exec(`UPDATE user SET role='administrator' WHERE player_id=${admin.player_id}`);
+  const manager = mediumWeb(f, f.accounts.get(admin.player_id)!);
+
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await responseStatus(manager.request('/api/session/confirm', 'POST', { password: 'wrong' })), 401);
+  }
+  assert.equal(
+    await responseStatus(manager.request('/api/session/confirm', 'POST', { password: 'test-password' })),
+    429,
+  );
+  assert.equal(await responseStatus(manager.request('/api/me/password', 'POST', { password: 'admin-password' })), 200);
 });
