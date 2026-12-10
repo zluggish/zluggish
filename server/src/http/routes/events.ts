@@ -2,7 +2,7 @@ import { EventCatalogService } from '#src/services/event-catalog.service';
 import { effectRoutes } from '#src/http/effect';
 import { EventsService } from '#src/services/events.service';
 import { notificationUpdateSchema } from '#src/dtos/events.dto';
-import { decodeMeetupInput } from '#src/dtos/meetup.dto';
+import { decodeMeetupInput, meetupVisibleTo as visible } from '#src/dtos/meetup.dto';
 import type { Meetup } from '#src/dtos/meetup.dto';
 import { authenticated } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
@@ -35,10 +35,6 @@ function social(event: Meetup, id: number) {
       },
     })),
   };
-}
-
-function visible(event: Meetup, id: number) {
-  return event.organizerProfileId === id || event.invitedProfileIds.includes(id);
 }
 
 const limit = (value: string | undefined) =>

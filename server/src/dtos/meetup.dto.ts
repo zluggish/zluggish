@@ -65,4 +65,12 @@ export type MeetupInput = Types.DeepMutable<typeof inputSchema.Type>;
 
 export const decodeMeetup = decodeOwned(storedSchema);
 
+/** A private meetup is open to its organizer and invitees only. */
+export function meetupVisibleTo(
+  event: { organizerProfileId: number; invitedProfileIds: ReadonlyArray<number> },
+  id: number,
+) {
+  return event.organizerProfileId === id || event.invitedProfileIds.includes(id);
+}
+
 export const decodeMeetupInput = decodeOwned(inputSchema);

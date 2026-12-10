@@ -204,6 +204,27 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
 
     assert.equal(race.f1[0]?.activityData?.elapsedMs, 90_000n);
     assert.equal(race.f1[0]?.playerId, BigInt(f.rider.player_id));
+
+    const summaryPath = `/api/race-results/summary?event_subgroup_id=${id}`;
+    const outsiderPost = await f.request(
+      '/api/race-results',
+      {
+        method: 'POST',
+        ...binary(RaceResultEntrySaveRequestSchema, {
+          eventSubgroupId: BigInt(id),
+          activityData: { worldTime: finish - 1000n, elapsedMs: 1n },
+        }),
+      },
+      outsider,
+    );
+    assert.equal(outsiderPost.status, 403);
+    const outsiderSummary = await f.request(summaryPath, {}, outsider);
+    assert.equal(outsiderSummary.status, 403);
+    const invited = await decode(await f.request(summaryPath, {}, f.other), RaceResultSummarySchema);
+    assert.equal(invited.total, 1);
+    const unchanged = await decode(await f.request(summaryPath), RaceResultSummarySchema);
+    assert.equal(unchanged.total, 1);
+    assert.equal(unchanged.f1[0]?.playerId, BigInt(f.rider.player_id));
     const response8 = await f.request(base, { method: 'DELETE' });
     assert.equal(response8.status, 200);
     const response9 = await f.request(base);

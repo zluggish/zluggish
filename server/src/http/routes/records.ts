@@ -4,7 +4,8 @@ import { DocumentsService } from '#src/services/documents.service';
 import { RecordDataService } from '#src/services/record-data.service';
 import { effectRoutes } from '#src/http/effect';
 import { RecordsService } from '#src/services/records.service';
-import { routeCompletionStatsSchema, meetupStartSchema } from '#src/dtos/records.dto';
+import { routeCompletionStatsSchema, meetupAccessSchema } from '#src/dtos/records.dto';
+import { meetupVisibleTo } from '#src/dtos/meetup.dto';
 import { parseProtobuf } from '#src/http/protobuf';
 import { authenticated } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
@@ -52,6 +53,28 @@ function resultJSON(result: SegmentResult, count: number) {
     numberOfResults: count,
   };
 }
+
+/** The private meetup behind a subgroup, if any. Riders who are neither organizer nor invitee get 403. */
+const meetupFor = (id: bigint, player: number) =>
+  Effect.gen(function* () {
+    const recordsService = yield* RecordsService;
+
+    const row = yield* recordsService.findPrivateEvent(id);
+
+    if (!row) {
+      return;
+    }
+
+    const meetup = Schema.decodeUnknownSync(meetupAccessSchema)(
+      JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json)),
+    );
+
+    if (!meetupVisibleTo(meetup, player)) {
+      throw new HTTPException(403);
+    }
+
+    return meetup;
+  });
 
 export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -430,40 +453,45 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       return c.body(null, 202);
     }),
   );
-  app.post('/api/race-results', async (c) => {
-    const user = authenticated(c);
+  appRoutes.post('/api/race-results', (c) =>
+    Effect.gen(function* () {
+      const user = authenticated(c);
 
-    const result = parseProtobuf(RaceResultEntrySaveRequestSchema, new Uint8Array(await c.req.arrayBuffer()));
+      const result = parseProtobuf(
+        RaceResultEntrySaveRequestSchema,
+        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
+      );
 
-    for (const [id, race] of races) {
-      if (Date.now() - race.touched > 3_600_000) {
-        races.delete(id);
+      yield* meetupFor(result.eventSubgroupId, user.player_id);
+
+      for (const [id, race] of races) {
+        if (Date.now() - race.touched > 3_600_000) {
+          races.delete(id);
+        }
       }
-    }
 
-    const race = races.get(result.eventSubgroupId) ?? {
-      touched: 0,
-      riders: new Map(),
-    };
+      const race = races.get(result.eventSubgroupId) ?? {
+        touched: 0,
+        riders: new Map(),
+      };
 
-    race.touched = Date.now();
-    race.riders.set(user.player_id, result);
-    races.set(result.eventSubgroupId, race);
+      race.touched = Date.now();
+      race.riders.set(user.player_id, result);
+      races.set(result.eventSubgroupId, race);
 
-    return c.body(null, 202);
-  });
+      return c.body(null, 202);
+    }),
+  );
   appRoutes.get('/api/race-results/summary', (c) =>
     Effect.gen(function* () {
       const filesService = yield* FilesService;
 
       const profilesService = yield* ProfilesService;
 
-      const recordsService = yield* RecordsService;
-
-      authenticated(c);
+      const user = authenticated(c);
       const id = BigInt(c.req.query('event_subgroup_id') ?? '0');
 
-      const meetup = yield* recordsService.findPrivateEvent(id);
+      const meetup = yield* meetupFor(id, user.player_id);
 
       const sorted = [...(races.get(id)?.riders ?? [])].sort(([, a], [, b]) =>
         Number((a.activityData?.worldTime ?? 0n) - (b.activityData?.worldTime ?? 0n)),
@@ -500,11 +528,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
             entry.activityData.time = entry.activityData.worldTime + 1_414_016_074_397n;
 
             if (meetup) {
-              const { eventStart } = Schema.decodeUnknownSync(meetupStartSchema)(
-                JSON.parse(Schema.decodeUnknownSync(Schema.String)(meetup.json)),
-              );
-
-              entry.activityData.elapsedMs = entry.activityData.time - BigInt(Date.parse(eventStart));
+              entry.activityData.elapsedMs = entry.activityData.time - BigInt(Date.parse(meetup.eventStart));
             }
 
             entry.time = entry.activityData.time;
