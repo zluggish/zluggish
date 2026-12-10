@@ -166,32 +166,35 @@ await test('a restore ends every session issued before it, including one for a r
   };
   const effects = makeAppRuntime(restored);
   Object.assign(restored, { effects });
-  t.after(async () => {
+
+  // Closed in the test, not in an after hook: the fixture's own cleanup removes storage first, and Windows
+  // cannot remove a folder while this database is still open.
+  try {
+    assert.equal(accounts.get(later.player_id), null);
+    const next = await accounts.create('Different Rider', 'test-password');
+    assert.equal(next.player_id, later.player_id);
+    assert.equal(next.auth_version, later.auth_version);
+
+    assert.deepEqual(await revoked(restored), [401, 401, 401]);
+    assert.deepEqual(await vanished(restored), [401, 401, 401]);
+    const cookie = await createWebApp(restored).request('http://local:8080/api/companion', {
+      headers: { Cookie: `zluggish_web_session=${signedOut.id}` },
+    });
+    assert.equal(cookie.status, 401);
+
+    const fresh = restored.sessions.tokens(next, f.tokens).access_token;
+    const app = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, restored);
+    assert.equal(
+      await responseStatus(app.request('/api/profiles/me', { headers: { Authorization: `Bearer ${fresh}` } })),
+      200,
+    );
+    assert.equal(await responseStatus(mediumWeb(restored, f.other).request('/api/companion')), 200);
+    assert.equal(existsSync(resolve(f.config.storageDir, StorageFile.SecretKey)), true);
+    assert.notDeepEqual(restored.sessions.secret, f.sessions.secret);
+  } finally {
     await effects.dispose();
     accounts.close();
-  });
-
-  assert.equal(accounts.get(later.player_id), null);
-  const next = await accounts.create('Different Rider', 'test-password');
-  assert.equal(next.player_id, later.player_id);
-  assert.equal(next.auth_version, later.auth_version);
-
-  assert.deepEqual(await revoked(restored), [401, 401, 401]);
-  assert.deepEqual(await vanished(restored), [401, 401, 401]);
-  const cookie = await createWebApp(restored).request('http://local:8080/api/companion', {
-    headers: { Cookie: `zluggish_web_session=${signedOut.id}` },
-  });
-  assert.equal(cookie.status, 401);
-
-  const fresh = restored.sessions.tokens(next, f.tokens).access_token;
-  const app = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, restored);
-  assert.equal(
-    await responseStatus(app.request('/api/profiles/me', { headers: { Authorization: `Bearer ${fresh}` } })),
-    200,
-  );
-  assert.equal(await responseStatus(mediumWeb(restored, f.other).request('/api/companion')), 200);
-  assert.equal(existsSync(resolve(f.config.storageDir, StorageFile.SecretKey)), true);
-  assert.notDeepEqual(restored.sessions.secret, f.sessions.secret);
+  }
 });
 
 await test('a restore without the credentials key stops with a clear error', async (t) => {
