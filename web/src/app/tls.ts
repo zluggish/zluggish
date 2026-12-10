@@ -15,6 +15,7 @@ export const tlsStatus = z.object({
     })
     .nullable(),
   serverAddress: z.string(),
+  zwiftHostNames: z.array(z.string()),
   lifetimeYears: z.number(),
 });
 

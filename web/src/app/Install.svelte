@@ -81,10 +81,8 @@
     });
   }
 
-  const zwiftHosts = ['us-or-rly101.zwift.com', 'secure.zwift.com', 'cdn.zwift.com', 'launcher.zwift.com'];
-
   const target = $derived(looksLikeIp(address.trim()) ? address.trim() : (status?.serverAddress ?? ''));
-  const hostsLine = $derived(`${target} ${zwiftHosts.join(' ')}`);
+  const hostsLine = $derived(`${target} ${status?.zwiftHostNames.join(' ') ?? ''}`);
 
   const script = $derived(
     `/api/tls/setup/${platform?.id ?? 'windows'}?${new URLSearchParams({ address: redirect ? address.trim() : '' })}`,
