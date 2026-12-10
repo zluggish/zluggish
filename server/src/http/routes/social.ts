@@ -19,6 +19,7 @@ import { PlaybackDataSchema, PlaybackMetadataSchema } from '#src/protocol/genera
 import { PlayerProfileSchema, PlayerProfilesSchema } from '#src/protocol/generated/profile_pb';
 import { SocialPlayerActionSchema } from '#src/protocol/generated/tcp-node-msgs_pb';
 import {
+  PlayerLeftWorldSchema,
   RideOnSchema,
   ServerToClientSchema,
   WA_TYPE,
@@ -32,6 +33,14 @@ import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
 import { NumberFromInput } from '#src/schema';
+
+// Control messages the server sends to a game client. Riders may not relay them to each other.
+const serverOnlyAttributes = new Set<WA_TYPE>([
+  WA_TYPE.WAT_RELOGIN,
+  WA_TYPE.WAT_KICKED,
+  WA_TYPE.WAT_WTIME,
+  WA_TYPE.WAT_RTIME,
+]);
 
 export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -297,43 +306,76 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       }
       const update = parseProtobuf(WorldAttributeSchema, bytes);
 
+      if (serverOnlyAttributes.has(update.waType)) {
+        throw new HTTPException(403);
+      }
       update.worldTimeExpire = worldTime() + 60_000n;
       update.waF12 = 1n;
       update.timestamp = BigInt(Date.now()) * 1000n;
       let recipients: Array<bigint> | undefined;
 
-      if (update.waType === WA_TYPE.WAT_SPA) {
-        const action = parseProtobuf(SocialPlayerActionSchema, update.payload);
-        action.playerId = id;
-        const profile = yield* profilesService.get(user.player_id);
-        action.firstName = profile.firstName;
-        action.lastName = profile.lastName;
-        update.payload = toBinary(SocialPlayerActionSchema, action);
+      switch (update.waType) {
+        case WA_TYPE.WAT_SPA: {
+          const action = parseProtobuf(SocialPlayerActionSchema, update.payload);
+          action.playerId = id;
+          const profile = yield* profilesService.get(user.player_id);
+          action.firstName = profile.firstName;
+          action.lastName = profile.lastName;
+          update.payload = toBinary(SocialPlayerActionSchema, action);
 
-        if (action.message.startsWith('.')) {
-          const reply = runtime.world.simulation?.command(id, action.message.slice(1)) ?? t('simulation_unavailable');
+          if (action.message.startsWith('.')) {
+            const reply = runtime.world.simulation?.command(id, action.message.slice(1)) ?? t('simulation_unavailable');
 
-          yield* socialService.sendMessage(reply, [id]);
+            yield* socialService.sendMessage(reply, [id]);
 
-          return c.body(null, 201);
+            return c.body(null, 201);
+          }
+
+          for (const bridge of runtime.bridges ?? []) {
+            bridge.send(action.message, `${profile.firstName} ${profile.lastName}`);
+          }
+          const state = runtime.world.online.get(id);
+          recipients = [...runtime.world.online].flatMap(([peerId, peer]) =>
+            state &&
+            course(state) === course(peer) &&
+            Math.hypot(state.x - peer.x, state.z - peer.z, state.yAltitude - peer.yAltitude) <= 100_000
+              ? peerId
+              : [],
+          );
+          break;
         }
-
-        for (const bridge of runtime.bridges ?? []) {
-          bridge.send(action.message, `${profile.firstName} ${profile.lastName}`);
+        case WA_TYPE.WAT_RIDE_ON: {
+          const rideOn = parseProtobuf(RideOnSchema, update.payload);
+          const profile = yield* profilesService.get(user.player_id);
+          rideOn.playerId = id;
+          rideOn.firstName = profile.firstName;
+          rideOn.lastName = profile.lastName;
+          rideOn.countryCode = profile.countryCode;
+          update.payload = toBinary(RideOnSchema, rideOn);
+          break;
         }
-        const state = runtime.world.online.get(id);
-        recipients = [...runtime.world.online].flatMap(([peerId, peer]) =>
-          state &&
-          course(state) === course(peer) &&
-          Math.hypot(state.x - peer.x, state.z - peer.z, state.yAltitude - peer.yAltitude) <= 100_000
-            ? peerId
-            : [],
-        );
-      } else if (update.waType === WA_TYPE.WAT_B_ACT) {
-        const reply = runtime.world.simulation?.gesture(id, update.payload);
+        case WA_TYPE.WAT_LEAVE: {
+          const left = parseProtobuf(PlayerLeftWorldSchema, update.payload);
+          left.playerId = id;
+          update.payload = toBinary(PlayerLeftWorldSchema, left);
+          break;
+        }
+        case WA_TYPE.WAT_B_ACT: {
+          // A gesture payload starts with the acting rider's ID.
+          if (update.payload.length >= 8) {
+            const payload = Buffer.from(update.payload);
+            payload.writeBigUInt64LE(id);
+            update.payload = payload;
+          }
+          const reply = runtime.world.simulation?.gesture(id, update.payload);
 
-        if (reply) {
-          yield* socialService.sendMessage(reply, [id]);
+          if (reply) {
+            yield* socialService.sendMessage(reply, [id]);
+          }
+          break;
+        }
+        default: {
+          break;
         }
       }
 

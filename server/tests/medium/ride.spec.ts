@@ -10,7 +10,9 @@ import { LoginRequestSchema } from '#src/protocol/generated/login_pb';
 import { StreaksSchema } from '#src/protocol/generated/profile_pb';
 import {
   ClientToServerSchema,
+  PlayerLeftWorldSchema,
   PlayerStateSchema,
+  RideOnSchema,
   ServerToClientSchema,
   WA_TYPE,
   WorldAttributeSchema,
@@ -233,7 +235,7 @@ await test('world attribute ingress bounds raw and rewritten updates while prese
     f.app.request('/relay/worlds/attributes', {
       method: 'POST',
       headers: { Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}` },
-      body: toBinary(WorldAttributeSchema, create(WorldAttributeSchema, { payload })),
+      body: toBinary(WorldAttributeSchema, create(WorldAttributeSchema, { waType: WA_TYPE.WAT_NONE, payload })),
     });
 
   const oversized = await post(Buffer.alloc(65_536));
@@ -246,6 +248,57 @@ await test('world attribute ingress bounds raw and rewritten updates while prese
   const ordinary = await post(Buffer.from('ordinary update'));
   assert.equal(ordinary.status, 201);
   assert.equal(Buffer.from(f.world.updates.get(player)![0]!.payload).toString(), 'ordinary update');
+});
+
+await test('world attribute ingress refuses server control types and stamps the sender into actor fields', async (t) => {
+  const f = runtimeFixture(t);
+  const user = await f.accounts.create('Sending Rider', 'test-password');
+  const other = await f.accounts.create('Third Person', 'test-password');
+  const player = BigInt(user.player_id);
+  const third = BigInt(other.player_id);
+  f.world.login(player, Buffer.alloc(16, 1));
+  f.world.online.set(player, create(PlayerStateSchema));
+  const post = (waType: WA_TYPE, payload = new Uint8Array()) =>
+    f.app.request('/relay/worlds/attributes', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}` },
+      body: toBinary(WorldAttributeSchema, create(WorldAttributeSchema, { waType, payload })),
+    });
+  const queued = () => f.world.updates.get(player) ?? [];
+
+  for (const waType of [WA_TYPE.WAT_KICKED, WA_TYPE.WAT_RELOGIN, WA_TYPE.WAT_WTIME, WA_TYPE.WAT_RTIME]) {
+    const refused = await post(waType, Buffer.alloc(8, 0xff));
+    assert.equal(refused.status, 403);
+  }
+  assert.equal(queued().length, 0);
+
+  const forgedRideOn = create(RideOnSchema, {
+    playerId: third,
+    toPlayerId: player,
+    firstName: 'Forged',
+    lastName: 'Name',
+    countryCode: 0,
+  });
+  const rideOnResponse = await post(WA_TYPE.WAT_RIDE_ON, toBinary(RideOnSchema, forgedRideOn));
+  assert.equal(rideOnResponse.status, 201);
+  const rideOn = fromBinary(RideOnSchema, queued().at(-1)!.payload);
+  assert.equal(rideOn.playerId, player);
+  assert.equal(rideOn.toPlayerId, player);
+  assert.equal(`${rideOn.firstName} ${rideOn.lastName}`, 'Sending Rider');
+
+  const gesture = Buffer.alloc(16);
+  gesture.writeBigUInt64LE(third);
+  gesture.writeUInt32LE(1, 8);
+  const gestureResponse = await post(WA_TYPE.WAT_B_ACT, gesture);
+  assert.equal(gestureResponse.status, 201);
+  const stamped = Buffer.from(queued().at(-1)!.payload);
+  assert.equal(stamped.readBigUInt64LE(), player);
+  assert.equal(stamped.readUInt32LE(8), 1);
+
+  const left = toBinary(PlayerLeftWorldSchema, create(PlayerLeftWorldSchema, { playerId: third }));
+  const leaveResponse = await post(WA_TYPE.WAT_LEAVE, left);
+  assert.equal(leaveResponse.status, 201);
+  assert.equal(fromBinary(PlayerLeftWorldSchema, queued().at(-1)!.payload).playerId, player);
 });
 
 await test('nonce history survives database reopen, key changes and service restart; legacy recovery fails closed', async (t) => {
