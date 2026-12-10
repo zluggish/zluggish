@@ -616,6 +616,7 @@
   "enable_zwift_click_authentication": "Enable Zwift Click authentication",
   "error": "Error",
   "errors_fit_queue_full": "FIT processing queue is full",
+  "errors_fit_too_large": "FIT activity is too large to process",
   "etc_hosts": "/etc/hosts",
   "events": "Events",
   "events_empty": "No private events. Users create them in the Companion app.",

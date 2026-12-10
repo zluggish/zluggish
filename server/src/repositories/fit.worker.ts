@@ -1,4 +1,5 @@
 import { t } from '#src/i18n/index';
+import { FitTooLargeError } from '#src/errors';
 import { FitDecoder } from '#src/repositories/fit-decoder.repository';
 import { parentPort } from 'node:worker_threads';
 import { Schema } from 'effect';
@@ -18,7 +19,12 @@ parentPort?.on('message', (message) => {
   try {
     const result = task === 'chart' ? decoder.chart(bytes) : decoder.powerBests(bytes);
     parentPort?.postMessage({ id, result, duration: performance.now() - start });
-  } catch {
-    parentPort?.postMessage({ id, error: t('invalid_fit_activity'), duration: performance.now() - start });
+  } catch (error) {
+    parentPort?.postMessage({
+      id,
+      error: t('invalid_fit_activity'),
+      tooLarge: error instanceof FitTooLargeError,
+      duration: performance.now() - start,
+    });
   }
 });

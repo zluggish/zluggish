@@ -1,6 +1,7 @@
 import { t } from '#src/i18n/index';
 import { decodeOwned } from '#src/schema';
-import { FitQueueFullError } from '#src/errors';
+import { FitQueueFullError, FitTooLargeError } from '#src/errors';
+import { fitLimits } from '#src/repositories/fit-decoder.repository';
 import type { ActivityChart, PowerBests } from '#src/repositories/fit-decoder.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 import { Worker } from 'node:worker_threads';
@@ -16,6 +17,7 @@ const response = Schema.Struct({
   id: Schema.Finite,
   duration: Schema.Finite,
   error: Schema.optional(Schema.String),
+  tooLarge: Schema.optional(Schema.Boolean),
   result: Schema.optional(Schema.Json),
 });
 
@@ -60,6 +62,11 @@ export class FitRepository {
   }
 
   private run(task: Task, bytes: Uint8Array): Promise<Json> {
+    // Refuse a file too large for any real ride before it reaches the shared worker.
+    if (bytes.byteLength > fitLimits.bytes) {
+      return Promise.reject(new FitTooLargeError());
+    }
+
     if (this.pending.size >= this.limit) {
       metrics.record(Metric.QueueRejected, 1);
 
@@ -105,6 +112,8 @@ export class FitRepository {
 
       if (parsed.error === undefined) {
         pending.resolve(parsed.result ?? null);
+      } else if (parsed.tooLarge) {
+        pending.reject(new FitTooLargeError());
       } else {
         pending.reject(new Error(parsed.error));
       }

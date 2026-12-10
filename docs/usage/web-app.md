@@ -24,6 +24,8 @@ On a local network, open the web app at `http://<server-address>:8080` using the
 
 A web app sign-in lasts 24 hours. Each account keeps at most 20 web app sign-ins at once. A 21st sign-in ends the oldest one.
 
+Zluggish builds a ride's charts and power curve from its FIT file. It skips both for a FIT file larger than 8 MiB or with more than 250,000 messages, far beyond a day-long ride. Zluggish still saves that ride and its FIT file, offers the file for download and uploads it to your integrations.
+
 ## Administrator pages
 
 Open **Manage** in the sidebar.

@@ -6,7 +6,9 @@ import { createGameApp } from '#src/http/app';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { PlayerProfileSchema, StreaksSchema } from '#src/protocol/generated/profile_pb';
 import { GhostSchema, PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
+import { FitTooLargeError } from '#src/errors';
 import { AssetFiles } from '#src/repositories/files.repository';
+import { FitDecoder, fitLimits } from '#src/repositories/fit-decoder.repository';
 import { LoggingRepository } from '#src/repositories/logging.repository';
 import { AccountsService } from '#src/services/auth.service';
 import { FitService } from '#src/services/fit.service';
@@ -16,7 +18,7 @@ import { UploadsService } from '#src/services/uploads.service';
 import { Simulation } from '#src/world/simulation';
 import { binary, decode, mediumFixture, mediumWeb } from '#tests/medium/support';
 import { create, toBinary } from '@bufbuild/protobuf';
-import { Encoder, Profile } from '@garmin/fitsdk';
+import { CrcCalculator, Encoder, Profile } from '@garmin/fitsdk';
 import type { FileIdMesg, RecordMesg } from '@garmin/fitsdk';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
@@ -346,6 +348,85 @@ await test('charts keep records without optional sensors and power curves includ
     f.effects.runSync(ActivitiesService.use((service) => service.savePowerCurve(f.rider.player_id, bytes)));
     assert.equal(f.accounts.db.prepare('SELECT power FROM power_curve ORDER BY id DESC LIMIT 1').get()?.power, best);
   }
+});
+
+/** A FIT file with one definition of a global message number and `count` empty data messages. */
+function emptyMessagesFit(mesgNum: number, count: number) {
+  const data = new Uint8Array(6 + count);
+  data.set([0x40, 0, 0, mesgNum & 0xff, mesgNum >> 8, 0]);
+  const file = new Uint8Array(14 + data.length + 2);
+  const view = new DataView(file.buffer);
+  file.set([14, 0x20]);
+  view.setUint16(2, 2100, true);
+  view.setUint32(4, data.length, true);
+  file.set(new TextEncoder().encode('.FIT'), 8);
+  file.set(data, 14);
+  view.setUint16(14 + data.length, CrcCalculator.calculateCRC(file, 0, 14 + data.length), true);
+
+  return file;
+}
+
+await test('charts and power curves refuse FIT files larger than any real ride', async () => {
+  const ride = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
+  // Messages that the FIT profile does not define count toward the limit too.
+  const sparse = await FitService.chart(emptyMessagesFit(0xff_00, 1000));
+  assert.deepEqual(sparse.timeInSec, []);
+  const crowded = emptyMessagesFit(0xff_00, fitLimits.records);
+  await assert.rejects(FitService.chart(crowded), FitTooLargeError);
+  await assert.rejects(FitService.powerBests(crowded), FitTooLargeError);
+  assert.throws(() => FitService.activityChart(crowded), FitTooLargeError);
+
+  const oversized = new Uint8Array(fitLimits.bytes + 1);
+  oversized.set(ride);
+  await assert.rejects(FitService.chart(oversized), FitTooLargeError);
+  assert.throws(() => new FitDecoder({ ...fitLimits, values: 100 }).chart(ride), FitTooLargeError);
+
+  // The worker still serves the next rider.
+  const curve = await FitService.powerBests(ride);
+  assert.deepEqual(curve.bests, [{ time: 5, power: 200 }]);
+});
+
+await test('a ride with an oversized FIT file is kept and its chart and power curve fail once', async (t) => {
+  const f = await mediumFixture(t);
+  const base = `/api/profiles/${f.rider.player_id}/activities`;
+  const fit = emptyMessagesFit(Schema.decodeUnknownSync(Schema.Finite)(Profile.MesgNum.RECORD), fitLimits.records);
+
+  const data = {
+    playerId: BigInt(f.rider.player_id),
+    courseId: 6n,
+    name: 'Crowded',
+    startDate: new Date().toISOString(),
+    distanceInMeters: 3000,
+    fitFilename: 'ride.fit',
+    fit,
+  };
+
+  const created = await f.request(base, { method: 'POST', ...binary(ActivitySchema, data) });
+  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await created.json());
+  const finished = await f.request(`${base}/${id}?upload-to-strava=true`, {
+    method: 'PUT',
+    ...binary(ActivitySchema, data),
+  });
+  assert.equal(finished.status, 200);
+  await f.effects.runPromise(JobsService.use((service) => service.drain()));
+
+  const jobs = f.accounts.repositories.jobsRepository;
+
+  for (const type of ['chart', 'power_curve'] as const) {
+    assert.deepEqual(
+      jobs.list(type).map((job) => [job.state, job.attempts, job.last_error]),
+      [['failed', 1, 'fit_too_large']],
+    );
+  }
+  assert.deepEqual(
+    Buffer.from(
+      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
+        f.accounts.db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
+      ),
+    ),
+    Buffer.from(fit),
+  );
+  assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM power_curve').get()?.n, 0);
 });
 
 await test('ghost recordings apply migrated equipment and randomized body overrides without changing identity', async (t) => {
