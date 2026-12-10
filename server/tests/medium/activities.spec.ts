@@ -344,6 +344,58 @@ await test('private activities stay out of other riders feeds, lists, details an
   );
 });
 
+await test('profile statistics count hidden rides and calories only for their owner', async (t) => {
+  const f = await mediumFixture(t);
+  const base = `/api/profiles/${f.rider.player_id}`;
+
+  for (const [index, values] of [
+    {},
+    { fitnessPrivacy: FitnessPrivacy.HIDE_SENSITIVE_DATA },
+    { privacy: ActivityPrivacyType.PRIVATE },
+    { privateActivity: true },
+    { privacy: ActivityPrivacyType.FRIENDS },
+  ].entries()) {
+    const scale = 2 ** index;
+    const response = await f.request(`${base}/activities`, {
+      method: 'POST',
+      ...binary(ActivitySchema, {
+        ...values,
+        playerId: BigInt(f.rider.player_id),
+        courseId: 6n,
+        name: 'Statistics test',
+        startDate: '2026-04-07T17:00:00.000Z',
+        endDate: '2026-04-07T18:00:00.000Z',
+        distanceInMeters: 1000 * scale,
+        calories: 100 * scale,
+        totalElevation: 10 * scale,
+      }),
+    });
+
+    assert.equal(response.status, 200);
+  }
+
+  const totals = Schema.Struct({
+    distanceRiddenInMeters: Schema.NullOr(Schema.Finite),
+    caloriesBurned: Schema.NullOr(Schema.Finite),
+    heightClimbedInMeters: Schema.NullOr(Schema.Finite),
+  });
+
+  const statistics = async (response: Response) => {
+    assert.equal(response.status, 200);
+
+    return Schema.decodeUnknownSync(totals)(await response.json());
+  };
+
+  const publicTotals = { distanceRiddenInMeters: 3000, caloriesBurned: 100, heightClimbedInMeters: 30 };
+  assert.deepEqual(await statistics(await f.app.request(`${base}/statistics`)), publicTotals);
+  assert.deepEqual(await statistics(await f.request(`${base}/statistics`, {}, f.other)), publicTotals);
+  assert.deepEqual(await statistics(await f.request(`${base}/statistics`)), {
+    distanceRiddenInMeters: 31_000,
+    caloriesBurned: 3100,
+    heightClimbedInMeters: 310,
+  });
+});
+
 for (const discard of [false, true]) {
   await test(`activity deletion removes dependent data and rejects old chart links: discard=${discard}`, async (t) => {
     const f = await mediumFixture(t);

@@ -169,7 +169,11 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const socialService = yield* SocialService;
 
-      const row = yield* socialService.findActivity(c.req.param('id'), c.req.query('startDateTime') ?? '1970-01-01');
+      const row = yield* socialService.findActivity(
+        c.req.param('id'),
+        c.req.query('startDateTime') ?? '1970-01-01',
+        c.get('user')?.player_id ?? null,
+      );
 
       return c.json(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)))(row));
     }),

@@ -1,6 +1,7 @@
 import { integer } from '#src/db/values';
 import type { IntegerInput } from '#src/db/values';
 import { query, SqliteExecutor } from '#src/db/query';
+import { FitnessPrivacy } from '#src/protocol/generated/activity_pb';
 import { sql } from 'kysely';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -22,7 +23,11 @@ export class SocialRepository {
     );
   }
 
-  findActivity(player: IntegerInput, since: string) {
+  /** Ride totals for player; viewers other than the owner see only public rides and no hidden calories. */
+  findActivity(player: IntegerInput, since: string, viewer: number | null) {
+    const owner = sql<number>`player_id = ${viewer}`;
+    const caloriesShown = sql`${owner} or coalesce(fitness_privacy, 0) != ${FitnessPrivacy.HIDE_SENSITIVE_DATA}`;
+
     return this.executor.get(
       query
         .selectFrom('activity')
@@ -31,11 +36,17 @@ export class SocialRepository {
             'timeRiddenInMinutes',
           ),
           sql<number | null>`sum(distanceInMeters)`.as('distanceRiddenInMeters'),
-          sql<number | null>`sum(calories)`.as('caloriesBurned'),
+          sql<number | null>`sum(case when ${caloriesShown} then calories end)`.as('caloriesBurned'),
           sql<number | null>`sum(total_elevation)`.as('heightClimbedInMeters'),
         ])
         .where('player_id', '=', integer(player))
-        .where(sql<number>`julianday(start_date)`, '>=', sql<number>`julianday(${since})`),
+        .where(sql<number>`julianday(start_date)`, '>=', sql<number>`julianday(${since})`)
+        .where(({ eb, or, and }) =>
+          or([
+            eb(owner, '=', 1),
+            and([eb(sql<number>`coalesce(privateActivity, 0)`, '=', 0), eb(sql<number>`coalesce(privacy, 0)`, '=', 0)]),
+          ]),
+        ),
     );
   }
 
