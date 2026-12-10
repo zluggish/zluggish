@@ -19,6 +19,12 @@ import type { DatabaseSync } from 'node:sqlite';
 /** Folders of the layout before version 11, relative to a rider folder. */
 const Legacy = { Fit: 'fit', Images: 'images', Media: 'medias', Charts: 'activities' } as const;
 
+/** Activity ids before version 11 are SQLite row ids, at most one past an imported
+zwift-offline id, which zwift-offline picks below 2^31. A larger number in a legacy file
+name or a media row was not handed out by a server: riders could choose these numbers.
+*/
+const LegacyActivityIdCeiling = 2 ** 32 - 1;
+
 const columnRow = Schema.Struct({
   name: Schema.String,
   type: Schema.String,
@@ -77,9 +83,16 @@ function riders(storage: string) {
 
 /** Rebuild activity with AUTOINCREMENT, so a deleted activity's id is never handed out again,
 and add storage_dir. The sequence starts above every id the database or the legacy export
-names still mention.
+names still mention, ignoring numbers above LegacyActivityIdCeiling.
 */
 function rebuildActivityTable(db: DatabaseSync, storage: string) {
+  // Image and video rows for an activity no server could have created: their files go to orphaned.
+  for (const table of ['activity_image', 'activity_media']) {
+    db.prepare(`DELETE FROM ${table} WHERE activity_id > ? AND activity_id NOT IN (SELECT id FROM activity)`).run(
+      LegacyActivityIdCeiling,
+    );
+  }
+
   const columns = db
     .prepare('PRAGMA table_info(activity)')
     .all()
@@ -134,10 +147,10 @@ function rebuildActivityTable(db: DatabaseSync, storage: string) {
       resolve(activitiesFolder(folder), ActivityStorage.Orphaned),
     ]) {
       for (const entry of entries(directory)) {
-        const id = /^(\d+) - /.exec(entry.name)?.[1];
+        const id = Number(/^(\d+) - /.exec(entry.name)?.[1]);
 
-        if (id !== undefined) {
-          mentioned.push(Number(id));
+        if (id <= LegacyActivityIdCeiling) {
+          mentioned.push(id);
         }
       }
     }
