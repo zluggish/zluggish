@@ -156,3 +156,17 @@ ALTER TABLE user ADD COLUMN password_change_required INTEGER NOT NULL DEFAULT 0 
 export const lastLoginSQL = `
 ALTER TABLE user ADD COLUMN last_login INTEGER;
 `;
+
+// Version 17: relay nonce history gets one row per rider and relay key, so a reservation
+// rewrites only the current key's history. Existing ledgers move over entry by entry.
+export const relayNonceSQL = `
+CREATE TABLE relay_nonce (
+ player_id INTEGER NOT NULL REFERENCES user(player_id) ON DELETE CASCADE, key_digest TEXT NOT NULL,
+ history TEXT NOT NULL, PRIMARY KEY (player_id, key_digest)
+);
+INSERT INTO relay_nonce (player_id, key_digest, history)
+SELECT document.player_id, entry.key, entry.value
+FROM rider_document document, json_each(CAST(document.data AS TEXT)) entry
+WHERE document.name='relay-nonce-history';
+DELETE FROM rider_document WHERE name='relay-nonce-history';
+`;

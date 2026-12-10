@@ -1015,6 +1015,7 @@
   "regenerating_power_curves": "Regenerating power curves.",
   "registration_unavailable": "Registration is not available",
   "regroup": ".regroup",
+  "relay_connection_limit": "Refused a relay connection: this relay key reached its connection limit",
   "relay_persistence_failed": "Relay persistence failed",
   "relay_revoked": "Relay revoked",
   "relay_socket_closed": "Relay socket closed",

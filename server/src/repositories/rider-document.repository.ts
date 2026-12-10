@@ -104,6 +104,28 @@ export class RiderDocuments {
     this.executor.run(query.insertInto('rider_import').values({ stage, player_id: player }));
   }
 
+  /** One relay key's nonce history as JSON, or null when the key has none. */
+  relayHistory(player: number, digest: string) {
+    return (
+      this.executor.get(
+        query
+          .selectFrom('relay_nonce')
+          .select('history')
+          .where('player_id', '=', player)
+          .where('key_digest', '=', digest),
+      )?.history ?? null
+    );
+  }
+
+  putRelayHistory(player: number, digest: string, history: string) {
+    this.executor.run(
+      query
+        .insertInto('relay_nonce')
+        .values({ player_id: player, key_digest: digest, history })
+        .onConflict((conflict) => conflict.columns(['player_id', 'key_digest']).doUpdateSet({ history })),
+    );
+  }
+
   remove(player: number, name: RiderDocumentName) {
     return (
       this.executor.run(query.deleteFrom('rider_document').where('player_id', '=', player).where('name', '=', name))

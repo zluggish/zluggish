@@ -10,7 +10,7 @@ import {
   ServerToClientSchema,
 } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { Relay } from '#src/world/state';
-import { expired, worldTime } from '#src/world/state';
+import { expired, RelayLimitError, worldTime } from '#src/world/state';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { createSocket } from 'node:dgram';
 import type { Socket } from 'node:net';
@@ -90,8 +90,12 @@ export function startRideListeners(runtime: Runtime) {
 
         udp.send(packet, address.port, address.address);
       }
-    } catch {
-      world.lifecycle.diagnostic('network.udp_rejected', t('dropped_invalid_datagram'));
+    } catch (error) {
+      if (error instanceof RelayLimitError) {
+        world.lifecycle.diagnostic('network.relay_connection_limit', error.message, true);
+      } else {
+        world.lifecycle.diagnostic('network.udp_rejected', t('dropped_invalid_datagram'));
+      }
       /* Malformed/unordered datagrams must not terminate the ride listener. */
     }
   });
@@ -357,8 +361,12 @@ export function startRideListeners(runtime: Runtime) {
           runtime.effects.runSync(RideCompletionService.use((service) => service.touch(Number(playerId))));
           world.lifecycle.connected(playerId);
         }
-      } catch {
-        world.lifecycle.diagnostic('network.tcp_rejected', t('closed_invalid_relay_stream'));
+      } catch (error) {
+        if (error instanceof RelayLimitError) {
+          world.lifecycle.diagnostic('network.relay_connection_limit', error.message, true);
+        } else {
+          world.lifecycle.diagnostic('network.tcp_rejected', t('closed_invalid_relay_stream'));
+        }
         socket.destroy();
       }
     });

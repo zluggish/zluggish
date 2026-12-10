@@ -1,4 +1,4 @@
-import { Relay, World, fresh, expired, worldTime } from '#src/world/state';
+import { RELAY_CONNECTION_LIMIT, Relay, RelayLimitError, World, fresh, expired, worldTime } from '#src/world/state';
 import { PlayerStateSchema, ServerToClientSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
@@ -59,6 +59,27 @@ await test('relay rejects TCP replay and preserves UDP nonce history across swit
   assert.throws(() => restarted.acceptUdp(7, 7, 43), /Replayed/);
   restarted.acceptUdp(7, 7, 44);
   assert.equal(restarted.nextUdp(), 2);
+});
+
+await test('relay refuses new connection identifiers past the per-key limit and keeps known ones', () => {
+  let saves = 0;
+  const history = {
+    tcp: Array.from({ length: RELAY_CONNECTION_LIMIT }, (_, index) => index),
+    udp: Array.from({ length: RELAY_CONNECTION_LIMIT }, (_, index): [number, number, number] => [index, 0, 0]),
+  };
+  const relay = new Relay(Buffer.alloc(16));
+  relay.protect(history, () => saves++);
+  assert.throws(() => relay.acceptTcp(RELAY_CONNECTION_LIMIT, true), RelayLimitError);
+  assert.throws(() => relay.acceptUdp(RELAY_CONNECTION_LIMIT, RELAY_CONNECTION_LIMIT, 0), RelayLimitError);
+  assert.equal(saves, 0);
+  assert.equal(history.tcp.length, RELAY_CONNECTION_LIMIT);
+  assert.equal(history.udp.length, RELAY_CONNECTION_LIMIT);
+  // Known identifiers keep working, and replay protection still applies to them.
+  assert.throws(() => relay.acceptTcp(3, true), /Reused/);
+  assert.throws(() => relay.acceptUdp(3, 3, 0), /Replayed/);
+  relay.acceptUdp(3, 3, 1);
+  assert.equal(relay.nextUdp(), 0);
+  assert.equal(saves, 2);
 });
 
 await test('relay fails closed after persistence failure and before counter wrap', () => {
