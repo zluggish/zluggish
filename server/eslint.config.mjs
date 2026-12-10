@@ -1,4 +1,3 @@
-// Adapted from immich-app/immich server/eslint.config.mjs.
 import { fileURLToPath } from 'node:url';
 import js from '@eslint/js';
 import stylistic from '@stylistic/eslint-plugin';
