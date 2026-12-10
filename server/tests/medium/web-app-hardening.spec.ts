@@ -778,3 +778,69 @@ await test('a web session cannot keep guessing its account password to change it
   );
   assert.equal(await responseStatus(manager.request('/api/me/password', 'POST', { password: 'admin-password' })), 200);
 });
+
+await test('large upload caps apply only to signed-in callers, so anonymous bodies are refused before they are read', async (t) => {
+  const f = runtimeFixture(t);
+  const web = createWebApp(f);
+  const rider = await f.accounts.create('Upload Rider', 'test-password', 'uploader');
+  const { id, session } = f.effects.runSync(
+    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(rider))),
+  );
+
+  // A body without Content-Length, as with chunked transfer encoding, that counts what the server reads.
+  const send = async (
+    path: string,
+    method: string,
+    contentType: string,
+    headers: Record<string, string>,
+    size = 4 * 1024 * 1024,
+  ) => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= size) {
+          controller.close();
+
+          return;
+        }
+        pulled += 16 * 1024;
+        controller.enqueue(new Uint8Array(16 * 1024));
+      },
+    });
+    const response = await web.request(`http://local:8080${path}`, {
+      method,
+      headers: { 'Content-Type': contentType, Origin: 'http://local:8080', ...headers },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    await response.arrayBuffer();
+
+    return { status: response.status, pulled };
+  };
+
+  // A self-chosen CSRF pair passes the double-submit check but is not a session.
+  const forged = 'a'.repeat(43);
+  const anonymous = { Cookie: `zluggish_web_csrf=${forged}`, 'X-CSRF-Token': forged };
+  const signedIn = { Cookie: `zluggish_web_session=${id}`, 'X-CSRF-Token': session.csrf };
+
+  for (const [path, method, contentType] of [
+    ['/api/manage/companion/app?name=x.apk', 'PUT', 'application/octet-stream'],
+    ['/api/manage/zwift-android/uploads/x?offset=0', 'PUT', 'application/octet-stream'],
+    ['/api/me/import', 'POST', 'multipart/form-data; boundary=x'],
+    ['/api/me/avatar', 'PUT', 'image/jpeg'],
+    [`/api/manage/users/${rider.player_id}/avatar`, 'PUT', 'image/jpeg'],
+    ['/api/session', 'POST', 'application/json'],
+  ] as const) {
+    for (const headers of [{}, anonymous]) {
+      const { status, pulled } = await send(path, method, contentType, headers);
+
+      assert.ok([401, 403, 413].includes(status), `${method} ${path} refused, got ${status}`);
+      assert.ok(pulled <= 128 * 1024, `${method} ${path} read ${pulled} bytes before refusing`);
+    }
+  }
+
+  // A signed-in rider's avatar may still be larger than the default cap.
+  const avatar = await send('/api/me/avatar', 'PUT', 'image/jpeg', signedIn, 1024 * 1024);
+  assert.notEqual(avatar.status, 413);
+  assert.equal(avatar.pulled, 1024 * 1024);
+});
