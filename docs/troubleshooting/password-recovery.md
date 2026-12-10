@@ -13,7 +13,7 @@ description: Change a password, or recover access when nobody can sign in.
 
 ## Too many password attempts
 
-The web app allows 10 sign-in attempts per user per minute, from any number of devices. Changing your password and confirming your password to manage the server have a separate limit of 10 attempts per minute. The game has its own limit. After the limit, the web app shows **Too many password attempts** until one minute after the first attempt. Wrong passwords that someone else enters for your user count toward the limit. Web app sessions that are already open keep working.
+The web app allows 10 sign-in attempts per user per minute, from any number of devices. Changing your password and confirming your password to manage the server have a separate limit of 10 attempts per minute, and one password change per user runs at a time. The game has its own limit. After the limit, the web app shows **Too many password attempts** until one minute after the first attempt. Wrong passwords that someone else enters for your user count toward the limit. Web app sessions that are already open keep working.
 
 ## Recover access with the CLI
 
