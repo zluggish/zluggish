@@ -540,9 +540,9 @@ const make = Effect.gen(function* () {
         throw new ApplicationError({ status: 409, message: t('management_active_user_delete_blocked') });
       }
 
-      store.removeRider(targetId);
+      const playbacks = store.removeRider(targetId);
       repositories.systemFlagsRepository.retirePlayerId(targetId);
-      repositories.jobsRepository.enqueue('rider_cleanup', { playerId: targetId });
+      repositories.jobsRepository.enqueue('rider_cleanup', { playerId: targetId, playbacks: playbacks.join(',') });
       const after = { player_id: targetId, username: target.username };
       store.record(actor.player_id, input.operation, 'delete', targetId, fingerprint, after);
       removed = true;

@@ -180,3 +180,39 @@ await test('only administrators reach the delete route', async (t) => {
   assert.equal(accepted.status, 200);
   assert.equal(f.accounts.get(rider.player_id), null);
 });
+
+await test('deleting a user removes their playback recordings but keeps other riders’', async (t) => {
+  const { f, service, owner, session, rider } = await administrator(t);
+  const folder = resolve(f.config.storageDir, 'playbacks');
+  mkdirSync(folder, { recursive: true });
+  const playback = (player: number) => {
+    const uuid = crypto.randomUUID();
+    writeFileSync(resolve(folder, `${uuid}.playback`), Uint8Array.from([1, 2, 3]));
+    f.accounts.db
+      .prepare('INSERT INTO playback (player_id, uuid, segment_id, time, world_time, type) VALUES (?, ?, 42, 1, 1, 0)')
+      .run(player, uuid);
+
+    return uuid;
+  };
+  const leaving = [playback(rider.player_id), playback(rider.player_id)];
+  const kept = playback(owner.player_id);
+
+  f.effects.runSync(
+    service.remove(session, rider.player_id, {
+      revision: rider.revision,
+      operation: crypto.randomUUID(),
+      username: rider.username,
+    }),
+  );
+  assert.equal(count(f, 'playback', 'player_id', rider.player_id), 0);
+  f.effects.runSync(ActivitiesService);
+  await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
+
+  for (const uuid of leaving) {
+    assert.equal(existsSync(resolve(folder, `${uuid}.playback`)), false);
+    const gone = await f.app.request(`/player-playback/playbacks/${uuid}.playback`);
+    assert.equal(gone.status, 404);
+  }
+  const other = await f.app.request(`/player-playback/playbacks/${kept}.playback`);
+  assert.equal(other.status, 200);
+});
