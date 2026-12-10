@@ -25,9 +25,6 @@ const tables = new Set([
   'job',
 ]);
 
-/** Several years of history for five riders, and the main reads against it. Every main
-query must search an index; a plain SCAN of a large table fails the test.
-*/
 await test('the main queries use an index on several years of history', async (t) => {
   const f = runtimeFixture(t);
   const db = f.accounts.db;

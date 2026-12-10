@@ -56,7 +56,6 @@ await test('a ghost load does not attach to a session that started during the re
   assert.equal(simulation.ghosts.get(id)?.playbacks.length, 0);
   assert.equal(f.profiles.synthetic.has(id + 10_000_000n), false);
 
-  // The next packet of the new session loads the recordings again.
   f.world.receive(id, { ...state, roadTime: 3000, worldTime: state.worldTime + 2n });
   await simulation.idle();
   assert.equal(simulation.ghosts.get(id)?.loading, 'loaded');
@@ -90,13 +89,11 @@ await test('the profile cache follows each committed save and each invalidation'
   assert.equal(loaded.firstName, 'New');
   assert.equal(f.accounts.get(rider.player_id)?.first_name, 'New');
 
-  // A change outside save() is visible only after invalidation.
   documents.put(rider.player_id, 'profile.bin', encode('Imported'));
   assert.equal(f.profiles.get(rider.player_id).firstName, 'New');
   f.profiles.invalidate(rider.player_id);
   assert.equal(f.profiles.get(rider.player_id).firstName, 'Imported');
 
-  // A save inside a transaction that rolls back leaves no cached value behind.
   f.accounts.db.exec('BEGIN');
   const rolled = f.profiles.get(rider.player_id);
   rolled.firstName = 'Rolled back';

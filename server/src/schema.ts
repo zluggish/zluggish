@@ -2,7 +2,6 @@ import { t } from '#src/i18n/index';
 import { Effect, Option, Predicate, Schema, SchemaGetter, SchemaIssue, SchemaTransformation } from 'effect';
 import type { Types } from 'effect';
 
-/** Decode options that reject undeclared keys at every level, for configuration files. */
 export const strict = { onExcessProperty: 'error', errors: 'all' } as const;
 
 const AnyObject = Schema.Record(Schema.String, Schema.Unknown);
@@ -19,12 +18,10 @@ export function Strict<const Fields extends Schema.Struct.Fields>(fields: Fields
   ).pipe(Schema.decodeTo(Schema.Struct(fields), SchemaTransformation.passthroughSupertype()));
 }
 
-/** A missing or undefined key decodes to `value`, which is then decoded by the schema. */
 export function withDefault<S extends Schema.Constraint>(value: S['Encoded']) {
   return (schema: S) => Schema.withDecodingDefault<S>(Effect.succeed(value))(schema);
 }
 
-/** A missing or undefined key decodes to the value `make` returns at decode time. */
 export function withLazyDefault<S extends Schema.Constraint>(make: () => S['Encoded']) {
   return (schema: S) => Schema.withDecodingDefault<S>(Effect.sync(make))(schema);
 }
@@ -62,14 +59,12 @@ export function FiniteFrom(minimum: number) {
 }
 
 export interface SchemaProblem {
-  /** Dotted path to the failing value; empty at the root. */
   readonly path: string;
   readonly message: string;
 }
 
 const standard = SchemaIssue.makeFormatterStandardSchemaV1();
 
-/** Flatten a decoding failure into one problem per failing value. Inputs are never included. */
 export function schemaProblems(error: Schema.SchemaError): Array<SchemaProblem> {
   return standard(error.issue).issues.map((issue) => ({
     path: (issue.path ?? []).map((key) => String(Predicate.isObject(key) && 'key' in key ? key.key : key)).join('.'),
@@ -104,7 +99,6 @@ export const Lowercase = Schema.String.pipe(
 
 export const NumberFromInput = Schema.Union([Schema.Finite, Schema.NumberFromString.check(Schema.isFinite())]);
 
-/** An ISO 8601 UTC date-time such as `2024-01-01T08:00:00Z`, with optional fractional seconds. */
 export const IsoDateTime = Schema.String.check(
   satisfies(
     (value: string) =>
@@ -113,7 +107,6 @@ export const IsoDateTime = Schema.String.check(
   ),
 );
 
-/** A calendar date such as `2024-02-29`. */
 export const IsoDate = Schema.String.check(
   satisfies((value: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -131,7 +124,6 @@ export function normalized(normalize: (value: string) => string, schema: Schema.
   );
 }
 
-/** Decode into a value the caller owns and may change. */
 export function decodeOwned<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
   const decode = Schema.decodeUnknownSync(schema);
 

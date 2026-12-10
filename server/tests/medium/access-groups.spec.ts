@@ -25,14 +25,12 @@ await test('riders(email) unions every group of an email and keeps riders who be
   f.run(f.service.addEmail(berg, 'anna@example.com'));
   f.run(f.service.addEmail(berg, 'johan@example.com'));
   f.run(f.service.addEmail(lund, 'lisa@example.com'));
-  // Johan rides in both households.
   f.run(f.service.addEmail(lund, 'johan@example.com'));
   f.run(f.service.addRider(berg, f.olle.player_id));
   f.run(f.service.addRider(berg, f.visitor.player_id));
   f.run(f.service.addRider(lund, f.karl.player_id));
   f.run(f.service.addRider(lund, f.visitor.player_id));
 
-  // Anna also sees herself through her username.
   assert.deepEqual(
     f.ids('anna@example.com').toSorted((a, b) => a - b),
     [f.anna.player_id, f.olle.player_id, f.visitor.player_id],
@@ -56,7 +54,6 @@ await test('riders(email) matches emails and usernames without case and hides di
 
   assert.deepEqual(f.ids('  Johan@Example.COM '), [f.olle.player_id]);
   assert.deepEqual(f.ids('ANNA@example.com'), [f.anna.player_id]);
-  // A placeholder username is not an email anybody signs in with.
   assert.deepEqual(f.ids(f.olle.username), []);
 
   f.accounts.db.prepare('UPDATE user SET enabled=0 WHERE player_id IN (?, ?)').run(f.olle.player_id, f.anna.player_id);
@@ -96,7 +93,6 @@ await test('the overview sorts riders into groups, their own email and unreachab
     overview.unreachable.toSorted((a, b) => a - b),
     [f.karl.player_id, f.visitor.player_id],
   );
-  // Anna already has a rider, so only Lisa waits for a group.
   assert.deepEqual(
     overview.seen.map((row) => row.email),
     ['lisa@example.com'],

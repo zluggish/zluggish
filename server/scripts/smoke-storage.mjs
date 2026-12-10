@@ -1,7 +1,4 @@
 import { request as httpsRequest } from 'node:https';
-// Container check of the production build on legacy storage: storage merge, legacy
-// cleanup, backup, restore with the upload pause, server start and clean shutdown.
-// Run: docker run --rm -i --read-only --tmpfs /tmp --entrypoint node zluggish:test --input-type=module < server/scripts/smoke-storage.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -22,7 +19,6 @@ writeFileSync(
   `export default {storageDir:${JSON.stringify(storage)},network:{host:"127.0.0.1",api:{port:25443,useCert:true},cdn:{port:25080},tcp:{port:25025},udp:{port:25024}}}`,
 );
 
-// A version 5 storage directory, as the previous release left it.
 mkdirSync(resolve(storage, '1', 'bookmarks', '6', '0'), { recursive: true });
 const legacy = new DatabaseSync(resolve(storage, 'zluggish.db'));
 legacy.exec(createSchemaSQL);
@@ -43,7 +39,6 @@ function zluggish(...args) {
   return result.stdout;
 }
 
-// The first database open migrates: usage reports the merged database.
 const usage = JSON.parse(zluggish('storage', 'usage'));
 assert.ok(usage.database > 0);
 const db = new DatabaseSync(resolve(storage, 'zluggish.db'), { readOnly: true });
@@ -62,7 +57,6 @@ assert.match(zluggish('storage', 'backup', '--output', backup), /Backup complete
 assert.match(zluggish('storage', 'restore', '--input', backup), /Restore complete/);
 assert.match(zluggish('uploads', 'list'), /Uploads are paused[\s\S]*activity 10 intervals pending/);
 
-// The server starts on the restored storage, keeps the pause, and stops cleanly.
 const server = spawn(process.execPath, ['dist/src/main.js', '--config', config], { stdio: ['ignore', 'pipe', 'pipe'] });
 let output = '';
 server.stdout.on('data', (bytes) => (output += bytes));
@@ -94,14 +88,12 @@ try {
   if (server.exitCode === null) server.kill('SIGKILL');
 }
 
-// Shutdown truncates the WAL; offline commands still see every row.
 const wal = resolve(storage, 'zluggish.db-wal');
 assert.ok(!existsSync(wal) || statSync(wal).size === 0, 'the WAL is truncated at shutdown');
 assert.match(zluggish('uploads', 'list'), /activity 10 intervals pending/);
 assert.ok(readFileSync(resolve(storage, 'storage-migration.json'), 'utf8').includes('"published"'));
 console.log('Storage smoke: migration, legacy cleanup, backup, restore, pause and shutdown passed');
 
-// Exercise the local self-signed game listener without changing global TLS verification.
 function gameFetch(url, init = {}) {
   return new Promise((resolve, reject) => {
     const request = httpsRequest(url, { ...init, rejectUnauthorized: false }, (response) => {

@@ -9,11 +9,9 @@ const make = Effect.gen(function* () {
   const chats = yield* ChatService;
   const settings = () => context.config.integrations.matrix;
 
-  /** The Matrix side of the chat bridge over a transport. */
   const bridge = Effect.fn('MatrixService.bridge')(function* (transport: MatrixTransport) {
     const chat = yield* chats.open(
       {
-        // A Matrix message has no per-message username, so the sender leads the text.
         deliver: (content, sender) =>
           transport.send((sender === 'Server' ? content : `${sender}: ${content}`).slice(0, 2000)),
         presence: (count) => transport.presence(count),

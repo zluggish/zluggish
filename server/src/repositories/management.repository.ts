@@ -52,7 +52,6 @@ export class ManagementRepository {
     }
   }
 
-  /** When each rider last signed in and last started an activity, for the user list. */
   recency() {
     const rows = this.executor.all(
       query.selectFrom('user').select((eb) => [
@@ -75,7 +74,6 @@ export class ManagementRepository {
     );
   }
 
-  /** What deleting a rider removes, for the confirmation the administrator reads first. */
   footprint(player: number) {
     const row = this.executor.get(
       query
@@ -99,10 +97,6 @@ export class ManagementRepository {
     };
   }
 
-  /** Every row that belongs to a rider. Documents, bookmarks and access group membership
-  follow the account through their foreign keys. The rider folder and the returned playback
-  recordings, which live in the shared playbacks folder, are removed by a job.
-  */
   removeRider(player: number) {
     const playbacks = this.executor
       .all(query.selectFrom('playback').select('uuid').where('player_id', '=', player))

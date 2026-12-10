@@ -77,9 +77,6 @@ const make = Effect.gen(function* () {
   return { loadAchievements, backfillRoutes };
 });
 
-/** Per rider, missing file bootstraps saved-game unlocks; membership only grows through
-threshold/report events. Import replaces this state externally; reads may backfill routes.
-*/
 export class AchievementService extends Context.Service<AchievementService, Effect.Success<typeof make>>()(
   'zluggish/AchievementService',
 ) {

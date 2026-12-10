@@ -1,4 +1,3 @@
-// Small APK fixtures: a binary manifest and zip archives, built by hand so tests need no Android tools.
 import assert from 'node:assert/strict';
 import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
@@ -16,7 +15,6 @@ export function u32(value: number) {
   return bytes;
 }
 
-/** A minimal binary AndroidManifest.xml, as aapt2 writes one: a UTF-16 string pool, resource map and elements. */
 export function binaryManifest(
   packageName: string,
   versionName: string,
@@ -24,7 +22,6 @@ export function binaryManifest(
   minSdk: number,
   split?: string,
 ) {
-  // Attribute names first, so their indices line up with the resource map.
   const strings = [
     'versionCode',
     'versionName',
@@ -110,7 +107,6 @@ export function binaryManifest(
   return Buffer.concat([u16(3), u16(8), u32(8 + chunks.length), chunks]);
 }
 
-/** A zip archive. Deflated entries use a data descriptor, as many tools write them, to check that copies drop it. */
 export function zip(entries: Array<[name: string, data: Buffer, deflate: boolean]>) {
   const local: Array<Buffer> = [];
   const central: Array<Buffer> = [];
@@ -183,7 +179,6 @@ export function zip(entries: Array<[name: string, data: Buffer, deflate: boolean
   ]);
 }
 
-/** Each entry's name, method and where its data starts, read independently of the repository. */
 export function listEntries(archive: Buffer) {
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   const count = archive.readUInt16LE(eocd + 10);

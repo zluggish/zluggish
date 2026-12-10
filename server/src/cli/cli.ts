@@ -201,7 +201,6 @@ export async function run(argv: Array<string>, output: (message: string) => void
       }
 
       case 'typecheck': {
-        // The runtime image includes TypeScript for offline config checks.
         const ts = await import('typescript');
 
         const program = ts.createProgram([selected], {
@@ -226,7 +225,6 @@ export async function run(argv: Array<string>, output: (message: string) => void
         const diagnostics = ts.getPreEmitDiagnostics(program);
 
         for (const diagnostic of diagnostics) {
-          // Do not print source snippets or operator-provided values in diagnostics.
           output(`${diagnostic.file?.fileName ?? selected}: TypeScript ${diagnostic.code}`);
         }
 
@@ -446,7 +444,6 @@ async function storageCommand(
     if (!values.output) {
       throw new ConfigError(t('cli_backup_output_required'));
     }
-    // Opening the database applies pending migrations, so the backup has the current schema.
     openDatabase(storage).close();
     const path = resolve(values.output);
     const createBackup = path.endsWith(archiveSuffix) ? backupStorageArchive : backupStorage;

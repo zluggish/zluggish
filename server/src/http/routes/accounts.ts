@@ -42,7 +42,6 @@ function rememberCookie(playerId: number) {
   return `zluggish_remember_${playerId}`;
 }
 
-// The password step after choosing a rider this computer does not remember.
 function unlockPage(c: Context<RuntimeEnv>, user: User, error = '') {
   return model(
     c,
@@ -102,17 +101,12 @@ export async function csrf(c: Context<RuntimeEnv>, runtime: Runtime): Promise<Fo
   )(form);
 }
 
-/** The launcher's Cloudflare Access sign-in, kept for the picker only. */
 const ACCESS_COOKIE = 'zluggish_access';
 
-/** Who signed in to Cloudflare Access on this launcher, from its device cookie. Only the launcher picker uses
-it. The cookie and the email are never logged.
-*/
 function launcherIdentity(c: Context<RuntimeEnv>, runtime: Runtime): LauncherIdentity {
   return runtime.effects.runSync(AccessGroupsService).identify(getCookie(c, ACCESS_COOKIE));
 }
 
-/** The paths the Zwift launcher opens to sign in and start a ride. They all lead to the rider picker. */
 const launchAliases = [
   '/launcher',
   '/launcher/ride',
@@ -124,7 +118,6 @@ const launchAliases = [
   '/ride',
 ];
 
-/** The pages that may open a new launcher session for a visitor without one. */
 const launcherPages = new Set(['/login/', '/login/access', ...launchAliases]);
 
 export function peerAddress(c: Context) {
@@ -169,8 +162,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const previous = existing ? sessions.browsers.get(existing) : undefined;
     const live = previous !== undefined && Date.now() - previous.touched <= 86_400_000;
 
-    // Only the launcher's own pages start a session. Every other path, including the token and logout endpoints,
-    // keeps using a live session named by the cookie and otherwise stays stateless.
     const persistent =
       !authorization &&
       !c.req.path.startsWith('/static/launcher-ui/') &&
@@ -221,9 +212,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     }
     const rider = c.get('user');
 
-    // The client decides when the body arrives, so a sign-out or deletion can land while it is read. Read it
-    // here and check the rider again; routes then read the cached body and act only for a current rider. The
-    // buffered copy keeps the body readable for route body limits.
     if (rider && c.req.raw.body && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       c.req.raw = new Request(c.req.raw, { method: c.req.method, body: await c.req.arrayBuffer() });
 
@@ -235,7 +223,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   });
 
   app.get('/', (c) => gameRedirect(c, '/login/'));
-  // Only an administrator creates users, in the web app. Every old registration path says so.
   app.on(
     ['GET', 'POST'],
     [
@@ -264,14 +251,12 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
   const access = runtime.effects.runSync(AccessGroupsService);
 
-  /** The riders a launcher may pick: every enabled rider, or only the signed-in Cloudflare email's. */
   function pickable(identity: Exclude<LauncherIdentity, 'unidentified'>) {
     return identity === 'off' ? accounts.list().filter((user) => user.enabled) : access.riders(identity.email);
   }
 
   const signIn = { href: '/login/access', label: t('access_sign_in') };
 
-  // Shown instead of the picker until this launcher has signed in through Cloudflare Access.
   function connectPage(c: Context<RuntimeEnv>, error = '') {
     return model(c, 'message', t('access_connect_title'), [], {
       message: error || t('access_connect_message'),
@@ -280,7 +265,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     });
   }
 
-  // Signed in, but no group lists the email yet: check again once an administrator adds one, or use another email.
   function noRidersPage(c: Context<RuntimeEnv>, email: string) {
     return model(c, 'message', t('access_no_riders_title', { value1: email }), [], {
       message: t('access_no_riders_message'),
@@ -289,7 +273,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     });
   }
 
-  // The Access sign-in leaves the launcher for the web app, whose Access application asks who is riding.
   app.get('/login/access', (c) => {
     if (!access.configured()) {
       throw new HTTPException(404);
@@ -319,7 +302,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
             )
               ? `/download/${user.player_id}/avatarLarge.jpg`
               : null,
-            // Riders created without an email get a placeholder username that means nothing to people.
             email: user.username.endsWith('@local.invalid') ? null : user.username,
             workout: (() => {
               try {
@@ -331,7 +313,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
                   ? { name: planned.name, minutes: Math.round(planned.summary.durationSeconds / 60) }
                   : null;
               } catch {
-                // A broken workout store must never hide the rider list.
                 return null;
               }
             })(),
@@ -349,7 +330,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   app.on(['GET', 'POST'], '/login/', async (c) => {
     const ticket = c.req.method === 'GET' ? c.req.query('ticket') : undefined;
 
-    // Back from the web app: the ticket is good once, for the session that started the sign-in.
     if (ticket !== undefined && access.configured()) {
       const browser = c.get('browser');
       const email = access.redeemTicket(ticket, browser.accessState);
@@ -362,7 +342,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       }
       setCookie(c, ACCESS_COOKIE, access.deviceToken(email), {
         httpOnly: true,
-        // The sign-in returns from another site, so the cookie must survive that redirect chain.
         sameSite: 'Lax',
         secure: c.req.url.startsWith('https:'),
         path: '/login/',
@@ -375,7 +354,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const identity = launcherIdentity(c, runtime);
 
     if (identity === 'unidentified') {
-      // The launcher's forms lock on 401 and ask for a reload, which lands on the page below.
       if (c.req.method === 'POST') {
         throw new HTTPException(401);
       }
@@ -401,7 +379,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const chosen = Option.isSome(id) ? accounts.get(id.value) : null;
 
-      // A rider outside the signed-in email's groups answers exactly like a rider that does not exist.
       const outside =
         chosen !== null &&
         identity !== 'off' &&
@@ -423,7 +400,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const step = form.step === 'password';
       let signedIn: User | null = null;
 
-      // Only riders migrated from legacy password hashes lack a password; they cannot sign in until it is set.
       if (user && !user.pass_hash) {
         runtime.world.lifecycle.log.warn(
           'auth.login_no_password',
@@ -465,7 +441,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         }
         const secure = c.req.url.startsWith('https:');
 
-        // Set before the session cookie: clients and tests read the session from the last Set-Cookie header.
         if (!step || form.remember === 'on') {
           setCookie(c, rememberCookie(user.player_id), sessions.remember(user), {
             httpOnly: true,
@@ -659,7 +634,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         throw new HTTPException(401);
       }
 
-      // The game cannot ask for a new password, so the rider chooses one in the web app first.
       if (user.password_change_required) {
         runtime.world.lifecycle.log.warn('auth.login_password_change_required', t('login_password_change_required'), {
           playerId: user.player_id,

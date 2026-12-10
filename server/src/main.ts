@@ -38,8 +38,7 @@ const { config, path: configPath } = await loadConfig(prepareContainerConfig(opt
     throw error;
   }
   console.error(`ConfigError: ${error.message}`);
-  // This is the server CLI entry point; config failure must stop before runtime startup.
-  // eslint-disable-next-line unicorn/no-process-exit
+  // eslint-disable-next-line unicorn/no-process-exit -- This is the server CLI entry point; config failure must stop before runtime startup.
   process.exit(1);
 });
 
@@ -59,7 +58,6 @@ const gameInfoHash = Schema.decodeUnknownSync(Schema.Struct({ gameInfoHash: Sche
 
 const variants = readFileSync(resolve(assets, 'data/variants.txt'), 'utf8');
 
-/** Close an HTTP listener; one that never started counts as closed. */
 function closeHttp(listener: ReturnType<typeof startHttp>) {
   return new Promise<void>((resolve, reject) => {
     listener.close((error) => {
@@ -118,7 +116,6 @@ const serve = Effect.fn('server.start')(function* () {
 
   const server = yield* listening(() => startHttp(app, listener), closeHttp);
 
-  // A rotated certificate applies to new connections at once; open ones keep the old one until they close.
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       tls.subscribe((next) => {
@@ -140,7 +137,6 @@ const serve = Effect.fn('server.start')(function* () {
           startHttp(createWebApp(owner.runtime), {
             host: webConfig.host ?? config.network.host,
             port: webConfig.port,
-            // Allow large Android bundles on slower connections.
             requestTimeout: 2 * 60 * 60 * 1000,
           }),
         closeHttp,

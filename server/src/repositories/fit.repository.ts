@@ -37,9 +37,6 @@ const bestsSchema = Schema.Struct({
   bests: Schema.Array(Schema.Struct({ time: Schema.Finite, power: Schema.Finite })),
 });
 
-/** One FIT worker thread with a bounded queue of pending tasks. The worker starts
-on first use and does not keep the process alive.
-*/
 export class FitRepository {
   private worker: Worker | null = null;
 
@@ -62,7 +59,6 @@ export class FitRepository {
   }
 
   private run(task: Task, bytes: Uint8Array): Promise<Json> {
-    // Refuse a file too large for any real ride before it reaches the shared worker.
     if (bytes.byteLength > fitLimits.bytes) {
       return Promise.reject(new FitTooLargeError());
     }
@@ -77,8 +73,6 @@ export class FitRepository {
     const worker = this.start();
     const id = this.next++;
 
-    // The caller keeps the canonical payload. Copy it into a dedicated buffer and
-    // transfer that buffer, so the worker owns it without a second copy.
     const copy = metrics.time(Metric.FitCopy, () => new Uint8Array(bytes));
     const result = Promise.withResolvers<Json>();
     this.pending.set(id, { resolve: result.resolve, reject: result.reject });
@@ -142,5 +136,4 @@ export class FitRepository {
   }
 }
 
-/** Process-wide pool: FIT processing is CPU work shared by all runtimes. */
 export const fitWorkers = new FitRepository();

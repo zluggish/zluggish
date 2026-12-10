@@ -44,7 +44,6 @@
 >
 
 <style>
-  /* The badge wraps instead of being cut off: the tile is narrow and the workout name can be long. */
   .workout {
     display: flex;
     align-items: flex-start;

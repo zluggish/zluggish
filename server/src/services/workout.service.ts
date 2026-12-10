@@ -49,7 +49,6 @@ function parseXML(content: string) {
   return Schema.decodeUnknownSync(documentSchema)(parser.parse(content));
 }
 
-/** Name, description, duration and zone split of a cycling workout file; null when it is not one. */
 function workoutDetails(content: string) {
   const document = parseXML(content);
   const root = Schema.decodeUnknownSync(documentSchema)(document.workout_file);
@@ -205,7 +204,6 @@ const make = Effect.gen(function* () {
     return resolve(runtime.profiles.folder(id), 'intervals_icu_workout.json');
   }
 
-  /** Rider settings the sync stored next to the workouts; null when the file or the key is missing. */
   function settingsOf(id: number): { ftp: number | null; power_zones: Array<number> | null } | null {
     const file = metadataFileOf(id);
 
@@ -231,7 +229,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Unmodified stored entries, including fields the schema does not read. */
   function storedOf(id: number) {
     const none: Array<StoredEntry> = [];
     const file = metadataFileOf(id);
@@ -378,7 +375,6 @@ const make = Effect.gen(function* () {
     return Schema.is(uuid)(id) ? resolve(runtime.config.storageDir, 'tp-workouts/intervalsicu', `${id}.zwo`) : null;
   }
 
-  /** Today's synced Intervals.icu workouts of the rider, summarised for the web page. */
   function todayOf(id: number, now = new Date()) {
     type Planned = {
       description?: string | null;
@@ -558,7 +554,6 @@ const make = Effect.gen(function* () {
     const downloads = [];
     let settings: { ftp: number | null; power_zones: Array<number> | null } | null = null;
 
-    // The rider's FTP and power zones: a failure here must never fail the sync itself.
     try {
       const athleteResponse = await fetch(base, { headers, signal });
 
@@ -619,7 +614,6 @@ const make = Effect.gen(function* () {
         ? Schema.decodeUnknownSync(Schema.String)(old?.workout_id)
         : repositories.cryptoRepository.randomUUID();
 
-      // Preserve interleaved exercise and text-event order while replacing only the root ID.
       const ordered = decodeOwned(Schema.Array(documentSchema))(
         new XMLParser({
           preserveOrder: true,
@@ -661,7 +655,6 @@ const make = Effect.gen(function* () {
     pendingFiles.set(metadataFileOf(id), JSON.stringify(settings ? { ...metadata, settings } : metadata));
     pendingFiles.set(resolve(runtime.profiles.folder(id), 'active_workout_provider.txt'), 'intervals-icu');
     signal.throwIfAborted();
-    // Publication is synchronous: no request can observe new metadata before all files exist.
     repositories.workoutPublication.publish(pendingFiles);
 
     return t('synced_intervals_icu_workouts', { value1: entries.length });
@@ -678,7 +671,6 @@ const make = Effect.gen(function* () {
     const folder = repositories.filesRepository.realpathSync(configured);
     const inStorage = relative(repositories.filesRepository.realpathSync(runtime.config.storageDir), folder);
 
-    // Server storage holds every rider's private files, so an export folder never reads from it.
     if (inStorage === '' || (inStorage !== '..' && !inStorage.startsWith(`..${sep}`) && !isAbsolute(inStorage))) {
       return t('workout_trainingpeaks_folder_in_storage');
     }
@@ -735,7 +727,6 @@ const make = Effect.gen(function* () {
 
   const requests = new Map<string, Promise<void>>();
 
-  /** Sync the rider's workouts from their provider once at a time; failures keep the cached workouts. */
   function automatic(id: number, android: boolean) {
     let current: string | null;
 
@@ -789,7 +780,6 @@ const make = Effect.gen(function* () {
     metadataFile: Effect.fn('WorkoutsService.metadataFile')(function* (id: number) {
       return metadataFileOf(id);
     }),
-    /** Unmodified stored entries, including fields the schema does not read. */
     stored: Effect.fn('WorkoutsService.stored')(function* (id: number) {
       return storedOf(id);
     }),
@@ -799,18 +789,15 @@ const make = Effect.gen(function* () {
     list: Effect.fn('WorkoutsService.list')(function* (id: number, now: Date = new Date()) {
       return scheduled(id, now);
     }),
-    /** Today's synced Intervals.icu workouts, summarised; never fails for a rider without files. */
     today: Effect.fn('WorkoutsService.today')(function* (id: number, now: Date = new Date()) {
       return todayOf(id, now);
     }),
     file: Effect.fn('WorkoutsService.file')(function* (id: string) {
       return fileOf(id);
     }),
-    /** Fetch today's workouts from the rider's provider and publish them. A failure is a defect. */
     sync: Effect.fn('WorkoutsService.sync')(function* (id: number, signal: AbortSignal = AbortSignal.timeout(30_000)) {
       return yield* Effect.promise(() => syncNow(id, signal));
     }),
-    /** Sync in the background of a request: failures are logged, and concurrent requests share one sync. */
     syncWorkoutsAutomatically: Effect.fn('WorkoutsService.syncWorkoutsAutomatically')(function* (
       id: number,
       android: boolean = false,

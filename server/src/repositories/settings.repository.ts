@@ -25,13 +25,10 @@ export class SettingsStore {
 
   private readonly versioned: boolean;
 
-  // Read-through caches. This store is the only writer while the server holds the
-  // storage lock, so each committed change updates or invalidates its entry.
   private readonly riders = new Map<number, Overrides>();
 
   private readonly worlds = new Map<string, Record<string, Json>>();
 
-  /** Settings live in the main database. The store does not close a shared connection. */
   constructor(
     readonly db: DatabaseSync,
     private readonly owned = false,
@@ -43,9 +40,6 @@ export class SettingsStore {
       .some((row) => row.name === 'revision');
   }
 
-  /** settings.db from before version 6. Offline upgrades write it; the storage
-  migration merges it into the main database.
-  */
   static legacy(storage: string, readOnly = false) {
     const path = resolve(storage, 'settings.db');
 
@@ -81,12 +75,10 @@ export class SettingsStore {
     return new SettingsStore(db, true);
   }
 
-  /** Offline tools: the main database after version 6, otherwise settings.db. */
   static open(storage: string) {
     return SettingsStore.openMerged(storage, false) ?? SettingsStore.legacy(storage);
   }
 
-  /** Read-only offline access; null when no settings were ever saved. */
   static openReadOnly(storage: string) {
     return (
       SettingsStore.openMerged(storage, true) ??
@@ -143,7 +135,6 @@ export class SettingsStore {
     return { ...overrides };
   }
 
-  /** Drops the cached overrides of a deleted rider; the row goes with the account. */
   forget(playerId: number) {
     this.riders.delete(playerId);
   }

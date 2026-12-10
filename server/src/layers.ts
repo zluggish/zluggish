@@ -66,7 +66,6 @@ const foundationLayer = Layer.mergeAll(
 
 const sharedLayer = Layer.mergeAll(UploadsService.layer, ChatService.layer).pipe(Layer.provideMerge(foundationLayer));
 
-/** The account, activity and world services. Each tier may use the ones below it. */
 const featuresLayer = Layer.mergeAll(
   ProfilesService.layer,
   DiscordService.layer,
@@ -92,12 +91,8 @@ const featuresLayer = Layer.mergeAll(
   RecordsService.layer,
 ).pipe(Layer.provideMerge(sharedLayer));
 
-/** Every application service, built from the runtime context. Management uses the services below it. */
 export const servicesLayer = ManagementService.layer.pipe(Layer.provideMerge(featuresLayer));
 
-/** Every service an application effect may use. Listed rather than inferred: the runtime context
-refers to the runtime, so an inferred type would be circular.
-*/
 export type AppServices =
   | RuntimeContext
   | AccountsService
@@ -156,9 +151,6 @@ export function appLayer(context: RepositoryContext) {
   );
 }
 
-/** Runs application effects. HTTP handlers, sockets and the world loop use it at their edges. Opening
-it configures logging for the context, so the server logs from the start.
-*/
 export function makeAppRuntime(context: RepositoryContext): AppRuntime {
   const logging = context.accounts.repositories.loggingRepository;
   logging.configure(context.config.logging);

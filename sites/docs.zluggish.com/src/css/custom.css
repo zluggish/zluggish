@@ -1,8 +1,3 @@
-/* Zluggish documentation theme: "white road, orange route".
-   A white reading page with the web app's identity: Montserrat headings, its slate as ink and as the dark-mode ground,
-   and Zwift orange kept for one thing, the elevation-profile line under the navbar.
-   Body text is Atkinson Hyperlegible Next, so that 0/O and l/1/I differ in IP addresses and hosts lines.
-   Link colors pass WCAG AA: #b44408 on white is 5.6:1, #ff8a4c on slate is 6.6:1. */
 @import '@fontsource/montserrat/latin-700.css';
 @import '@fontsource/montserrat/latin-800.css';
 @import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
@@ -19,7 +14,6 @@
   --zl-muted: #55616f;
   --zl-display: 'Montserrat', system-ui, sans-serif;
 
-  /* One climb, drawn as a single line. The flat parts are the navbar's bottom rule. */
   --zl-profile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 14' preserveAspectRatio='none'%3E%3Cpath d='M0 13 L120 13 C170 13 190 10 240 10 C290 10 310 12 360 12 C430 12 470 8 540 8 C600 8 620 11 680 11 C760 11 820 7 900 5 C960 3.5 1000 2 1060 2 C1110 2 1140 4 1190 7 C1260 11 1320 13 1400 13 L1600 13' fill='none' stroke='%23e2560c' stroke-width='2' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 
   --ifm-color-primary: var(--zl-rust);
@@ -42,7 +36,6 @@
   --ifm-table-stripe-background: transparent;
   --ifm-code-background: var(--zl-tarmac);
 
-  /* Type: 17px body on a 1.25 (major third) scale. */
   --ifm-font-size-base: 106.25%;
   --ifm-line-height-base: 1.6;
   --ifm-font-family-base: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
@@ -63,7 +56,6 @@
 }
 
 html[data-theme='dark'] {
-  /* The web app's slate world and glass panels. */
   --zl-rule: rgb(255 255 255 / 0.14);
   --zl-tarmac: #242f3e;
   --zl-muted: #c2cbd6;
@@ -86,7 +78,6 @@ html[data-theme='dark'] {
   --docusaurus-highlighted-code-line-bg: rgb(255 138 76 / 0.16);
 }
 
-/* Navbar: the route line replaces the bottom border. */
 .navbar {
   position: sticky;
   border-bottom: 0;
@@ -120,7 +111,6 @@ html[data-theme='dark'] {
   font-weight: 700;
 }
 
-/* Headings */
 .markdown h1:first-child {
   letter-spacing: -0.02em;
   margin-bottom: 1.5rem;
@@ -136,7 +126,6 @@ html[data-theme='dark'] {
   margin-top: 2rem;
 }
 
-/* Keep prose under about 72 characters a line. Tables and code may use the full column. */
 .markdown > p,
 .markdown > ul,
 .markdown > ol,
@@ -155,7 +144,6 @@ html[data-theme='dark'] {
   text-decoration-thickness: 2px;
 }
 
-/* Steps in a procedure are a real sequence: give the step numbers the heading face. */
 .markdown ol > li::marker {
   font-family: var(--zl-display);
   font-weight: 800;
@@ -166,12 +154,10 @@ html[data-theme='dark'] {
   margin-top: 0.375rem;
 }
 
-/* Steps that hold a code block become loose lists; keep them as tight as the others. */
 .markdown li > p {
   margin-bottom: 0.375rem;
 }
 
-/* Screenshots of the dark web app: a thin slate frame, so they read as a window into the app. */
 .markdown img {
   display: block;
   border: 1px solid var(--zl-slate);
@@ -182,8 +168,6 @@ html[data-theme='dark'] .markdown img {
   border-color: var(--zl-rule);
 }
 
-/* Admonitions: tarmac panels with a colored edge, sentence-case titles, no tinted washes.
-   Notes and tips use slate, warnings the route orange, danger a red that passes AA on tarmac. */
 .theme-admonition {
   --zl-edge: var(--ifm-heading-color);
   background: var(--zl-tarmac);
@@ -219,7 +203,6 @@ html[data-theme='dark'] .markdown img {
   text-decoration-color: currentColor;
 }
 
-/* Tables: a tarmac header row, no zebra stripes. */
 .markdown table {
   display: table;
   width: 100%;
@@ -239,7 +222,6 @@ html[data-theme='dark'] .markdown img {
   }
 }
 
-/* Sidebar: sentence case. The active page gets the route color as a marker. */
 .menu {
   font-size: 0.9375rem;
 }
@@ -256,7 +238,6 @@ html[data-theme='dark'] .markdown img {
   border-radius: 0;
 }
 
-/* Generated category pages list their guides as cards; keep them plain. */
 .card {
   box-shadow: none;
   border: 1px solid var(--zl-rule);
@@ -266,7 +247,6 @@ html[data-theme='dark'] .markdown img {
   font-size: 1.125rem;
 }
 
-/* Footer */
 .footer {
   --ifm-footer-background-color: var(--zl-tarmac);
   --ifm-footer-title-color: var(--ifm-heading-color);
@@ -285,7 +265,6 @@ html[data-theme='dark'] .markdown img {
   margin-inline: auto;
 }
 
-/* Visible keyboard focus everywhere. */
 :focus-visible {
   outline: 2px solid var(--ifm-color-primary);
   outline-offset: 2px;

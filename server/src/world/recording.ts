@@ -7,10 +7,6 @@ import { BinaryReader, WireType } from '@bufbuild/protobuf/wire';
 
 const statesField = 2;
 
-/**
-Ghost file with its states kept as encoded bytes plus a few typed-array columns for searching.
-A decoded PlayerState costs about 13x its wire size, so states are decoded on demand only.
-*/
 export class Recording {
   private readonly bytes: Uint8Array;
 
@@ -32,7 +28,6 @@ export class Recording {
 
   readonly length: number;
 
-  /** Throws on invalid input, like decoding the Ghost message. */
   constructor(file: Uint8Array) {
     this.bytes = new Uint8Array(file);
     const offsets: Array<number> = [];
@@ -99,7 +94,6 @@ export class Recording {
     return this.courses[index] ?? 0;
   }
 
-  /** Index of the state on the same course, road and direction with the closest roadTime; first wins ties. */
   nearest(state: PlayerState) {
     const wantedCourse = course(state);
     const wantedRoad = road(state);

@@ -17,15 +17,9 @@ import { TlsService } from '#src/services/tls.service';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { dirname, resolve } from 'node:path';
 
-/** An APKM with Zwift's expansion file is 3 to 5 GB; the limit leaves room for growth. */
 export const zwiftAndroidUploadLimit = 10_000_000_000;
-/** Small enough to pass proxies such as Cloudflare Tunnel, which cap a request at 100 MB. */
 export const zwiftAndroidChunkSize = 16 * 1024 ** 2;
 const zwiftObbLimit = 2 * 1024 ** 3;
-/**
-The free space a build should start with. The saved upload, the patched expansion, the signed app and the app it
-replaces hold up to about four copies of the 2 GB expansion at once, besides the upload itself.
-*/
 export const zwiftAndroidRecommendedSpace = 10_000_000_000;
 const originalId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
@@ -44,20 +38,16 @@ export type ZwiftAndroidStep =
   | 'publish';
 
 export interface ZwiftAndroidActivity {
-  /** `upload`: the build started when an upload finished; `rebuild`: it started from the saved upload;
-  `download`: the server fetched the latest release from APKPure first. */
   readonly kind: 'upload' | 'rebuild' | 'download';
   readonly state: 'running' | 'done' | 'failed';
   readonly steps: ReadonlyArray<ZwiftAndroidStep>;
   readonly step: ZwiftAndroidStep;
-  /** The share of the current step that is done, or null when the step cannot tell. */
   readonly progress: number | null;
   readonly message: string | null;
   readonly startedAt: string;
   readonly finishedAt: string | null;
 }
 
-/** The app on this server, as zwift.json records it. `certificate` is the fingerprint the expansion trusts. */
 const publishedSchema = Schema.Struct({
   versionName: Schema.String,
   versionCode: Schema.Finite,
@@ -74,18 +64,15 @@ export interface ZwiftAndroidStatus {
     readonly versionCode: number;
     readonly bytes: number;
     readonly createdAt: string;
-    /** False after the server certificate changed: the app no longer connects until it is built again. */
     readonly current: boolean;
   } | null;
 }
 
 export interface ZwiftAndroidAdminStatus extends ZwiftAndroidStatus {
   readonly activity: ZwiftAndroidActivity | null;
-  /** The last upload, kept unchanged so the app can be built again after a certificate change. */
   readonly original: { readonly name: string; readonly bytes: number; readonly uploadedAt: string } | null;
   readonly tools: { readonly ready: boolean; readonly downloadBytes: number; readonly supported: boolean };
   readonly tlsMode: 'managed' | 'legacy' | 'custom';
-  /** Free space on the storage disk, or null when the system does not report it. */
   readonly disk: { readonly free: number | null; readonly recommended: number };
   readonly uploadLimit: number;
   readonly chunkSize: number;
@@ -118,10 +105,8 @@ const make = Effect.gen(function* () {
   const appPath = resolve(folder, 'zwift-zluggish.apk');
   const metaPath = resolve(folder, 'zwift.json');
   const signerPath = resolve(folder, 'signer.pem');
-  // Shared with the Companion patcher, beside storage: the tools can always be downloaded again.
   const toolchain = new ToolchainRepository(resolve(dirname(config.storageDir), 'tools'));
 
-  // A lost response to the final PUT can arrive again after the build owns the file.
   const receipts = new Map<string, { owner: string; finalOffset: number; size: number }>();
 
   let activity: ZwiftAndroidActivity | null = null;
@@ -131,7 +116,6 @@ const make = Effect.gen(function* () {
   let stagingReady = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
 
-  /** A fresh folder for one upload or build. Leftovers from a crash are cleared once per start. */
   async function workspace() {
     if (!stagingReady) {
       await apk.removeTree(staging);
@@ -155,7 +139,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** The certificate the expansion should trust: the first one the API listener presents. */
   function serverCertificate() {
     const material = tls.material();
     const pem = material && /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(material.cert)?.[0];
@@ -201,7 +184,6 @@ const make = Effect.gen(function* () {
     return { id, name: name.toString('utf8'), bytes: info.bytes, uploadedAt: info.modified };
   }
 
-  /** The newest saved upload. Older ones are removed when a new one is saved, but a crash may leave one behind. */
   async function original() {
     const entries = await files.entriesAsync(originalsFolder);
     const saved = await Promise.all(
@@ -211,7 +193,6 @@ const make = Effect.gen(function* () {
     return saved.filter((entry) => entry !== null).toSorted((a, b) => b.uploadedAt - a.uploadedAt)[0] ?? null;
   }
 
-  /** Keep the finished upload as the one original, replacing any before it. */
   async function keepOriginal(session: Pick<Upload, 'id' | 'name' | 'workspace'>) {
     const retained = resolve(originalsFolder, session.id);
 
@@ -235,7 +216,6 @@ const make = Effect.gen(function* () {
     return resolve(retained, 'upload');
   }
 
-  /** The key that signs every Zwift build from this server. Android updates an app only with the same signature. */
   async function signer(): Promise<ApkSigner> {
     let material = certificates.read(signerPath);
     if (!material) {
@@ -325,7 +305,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Drop an upload nobody has added to for half an hour, such as one from a closed browser tab. */
   function expire(session: Upload) {
     clearTimeout(expiry);
     expiry = setTimeout(
@@ -393,7 +372,6 @@ const make = Effect.gen(function* () {
     activity = { ...activity, step, progress };
   }
 
-  /** Progress for one step, stored only once a whole percent has passed. */
   function meter(step: ZwiftAndroidStep) {
     advance(step, 0);
     let shown = 0;
@@ -423,7 +401,6 @@ const make = Effect.gen(function* () {
     job.finished(failure);
   }
 
-  /** Turn an APKM into one APK named Zwift for Zluggish, with the patched expansion file inside. */
   async function build(source: string, directory: string, signal: AbortSignal) {
     const { pem, fingerprint: trusted } = serverCertificate();
     const startedAt = performance.now();
@@ -450,7 +427,6 @@ const make = Effect.gen(function* () {
     await files.removeAsync(obb);
     signal.throwIfAborted();
 
-    // Check the app before downloading any tools, so that a wrong upload fails fast.
     advance('inspect');
     const splits = resolve(directory, 'splits');
     const { base, parts } = await apk.extractZwiftApks(source, splits, versionCode, signal);
@@ -538,7 +514,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Run a build in the background. The status reports each step until it finishes or fails. */
   async function run(source: () => Promise<string>, signal: AbortSignal) {
     let directory: string | undefined;
 
@@ -571,7 +546,6 @@ const make = Effect.gen(function* () {
     void run(() => Promise.resolve(resolve(originalsFolder, saved.id, 'upload')), signal);
   }
 
-  /** Fetch the latest release from APKPure into a new saved upload, then build it like an upload. */
   async function startDownload() {
     serverCertificate();
     const signal = begin('download', ['download', ...(await stepsFor())]);
@@ -610,7 +584,6 @@ const make = Effect.gen(function* () {
         );
         job.info('downloaded', 'Downloaded Zwift from APKPure', { bytes });
 
-        // Checked before the download is kept, so a later rebuild never starts from a file Zwift did not sign.
         if (AppReleaseRepository.signatureCheckSkipped()) {
           log.warn(
             'android.download_unverified',
@@ -637,7 +610,6 @@ const make = Effect.gen(function* () {
     }, signal);
   }
 
-  // After a certificate change, the published app no longer connects: build it again for the new certificate.
   tls.subscribe(() => {
     void (async () => {
       const app = await published();
@@ -664,7 +636,6 @@ const make = Effect.gen(function* () {
 
       return { path: appPath, filename: `zwift-${app.versionName.replaceAll(/[^\w.-]/g, '')}-zluggish.apk` };
     },
-    /** Start a chunked upload. The browser sends the file in pieces so that one dropped request costs little. */
     async begin(owner: string, name: string, size: number) {
       if (!/\.apkm$/i.test(name)) {
         throw new ApplicationError({
@@ -676,7 +647,6 @@ const make = Effect.gen(function* () {
         throw new ApplicationError({ status: 400, message: t('zwift_android_upload_size_limit') });
       }
       serverCertificate();
-      // The upload alone must fit; the page warns about the room the build needs on top of it.
       const free = await files.freeBytesAsync(config.storageDir);
       if (free !== null && free < size) {
         throw new ApplicationError({
@@ -696,7 +666,6 @@ const make = Effect.gen(function* () {
 
       reserved = true;
       try {
-        // A newer upload replaces one left behind, such as by a reloaded page.
         if (upload) {
           clearTimeout(expiry);
           await apk.removeTree(upload.workspace).catch(reportCleanupFailure);
@@ -723,9 +692,6 @@ const make = Effect.gen(function* () {
       upload = undefined;
       await apk.removeTree(session.workspace);
     },
-    /** Receive one piece. `allowed` says whether the uploader may still add it once the bytes are in, as a session
-    can be revoked while they arrive.
-    */
     async chunk(owner: string, id: string, offset: number, body: ReadableStream<Uint8Array>, allowed: () => boolean) {
       const receipt = receipts.get(id);
       if (receipt?.owner === owner && receipt.finalOffset === offset) {
@@ -774,7 +740,6 @@ const make = Effect.gen(function* () {
         return sessionStatus(session);
       }
 
-      // Hold off other requests until the build has taken over from the upload.
       reserved = true;
       try {
         const steps = await stepsFor();
@@ -793,13 +758,11 @@ const make = Effect.gen(function* () {
 
       return sessionStatus(session);
     },
-    /** Download the latest release from APKPure and build it. */
     async fetchLatest() {
       await whileIdle(startDownload);
 
       return adminStatus();
     },
-    /** Build the app again from the saved original, as after a certificate change. */
     async rebuild() {
       serverCertificate();
       await whileIdle(startRebuild);

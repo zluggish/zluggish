@@ -12,7 +12,6 @@ import { Option, Schema } from 'effect';
 const oauth1 = Schema.Struct({
   oauth_token: Schema.String,
   oauth_token_secret: Schema.String,
-  // Python garth writes absent optional fields as null.
   mfa_token: Schema.optional(Schema.NullOr(Schema.String)),
   mfa_expiration_timestamp: Schema.optional(Schema.NullOr(Schema.String)),
   domain: Schema.optional(Schema.NullOr(Schema.String)),
@@ -49,7 +48,6 @@ const oauth2 = Schema.Struct({
   refresh_token_expires_at: Schema.Finite,
 });
 
-/** garth-format tokens, kept as encrypted rider documents. */
 class DocumentTokenStore implements TokenStore {
   constructor(
     private readonly documents: RiderDocuments,
@@ -100,7 +98,6 @@ export class GarminRepository {
     });
   }
 
-  /** Authorization stays in memory until the owning browser attempt is validated. */
   async saveAuthorization(store: TokenStore, client: GarminClient) {
     const tokens = client.getTokens();
 
@@ -110,7 +107,6 @@ export class GarminRepository {
     await store.save(tokens);
   }
 
-  /** Garmin rejects a duplicate import with 409: the activity is already there. */
   async uploadGarmin(store: TokenStore, domain: string, filename: string, fit: Uint8Array): Promise<string | null> {
     const client = this.garminClient(store, domain);
 
@@ -143,7 +139,6 @@ export class GarminRepository {
     }
   }
 
-  /** The photos of a ride, one request each, added to an activity Garmin already imported. */
   async postActivityImages(store: TokenStore, domain: string, activityId: string, photos: ReadonlyArray<string>) {
     const client = this.garminClient(store, domain);
 

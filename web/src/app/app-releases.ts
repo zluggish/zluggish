@@ -30,7 +30,6 @@ export const appReleasesStatus = z.object({
 export type AppReleasesStatus = z.infer<typeof appReleasesStatus>;
 export type ReleaseApp = keyof AppReleasesStatus['apps'];
 
-/** Compare dotted version names part by part as numbers, so 1.10.0 is newer than 1.9.0. */
 export function compareVersions(a: string, b: string) {
   const parts = (version: string) => version.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
   const left = parts(a);
@@ -47,12 +46,6 @@ export function compareVersions(a: string, b: string) {
   return 0;
 }
 
-/**
-What a release check means for one app, given the installed version.
-
-`download`: APKPure has a version newer than the installed one, or there is none installed, so the server can fetch it.
-`mirrorOnly`: APKMirror lists an even newer version that has to be downloaded by hand.
-*/
 export function releaseFor(status: AppReleasesStatus | null, app: ReleaseApp, installed: string | null) {
   const release = status?.apps[app];
   const newer = (version: string | undefined) =>

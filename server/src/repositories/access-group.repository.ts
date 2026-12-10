@@ -11,12 +11,8 @@ const rider = Schema.Struct({ group_id: Schema.Int, player_id: Schema.Int });
 
 const seen = Schema.Struct({ email: Schema.String, last_seen: Schema.Int });
 
-/** How many unmatched emails the "waiting for a group" list keeps. */
 const SEEN_LIMIT = 50;
 
-/** Launcher access groups: which Cloudflare emails see which riders in the launcher picker.
-Emails are stored lowercased; the columns also compare without case.
-*/
 export class AccessGroupsRepository {
   private readonly executor: SqliteExecutor;
 
@@ -48,7 +44,6 @@ export class AccessGroupsRepository {
       .map((found) => Schema.decodeUnknownSync(rider)(found));
   }
 
-  /** The riders in every group that lists `address`. */
   ridersFor(address: string) {
     return this.executor
       .all(
@@ -102,7 +97,6 @@ export class AccessGroupsRepository {
     );
   }
 
-  /** Remember an email that reached the picker without riders; only the most recent ones are kept. */
   recordSeen(address: string, now: number) {
     atomic(this.db, () => {
       this.executor.run(

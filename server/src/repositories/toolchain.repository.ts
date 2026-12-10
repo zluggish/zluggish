@@ -14,7 +14,6 @@ interface Download {
   readonly bytes: number;
 }
 
-/** Eclipse Temurin 21 JREs, pinned by checksum. Adoptium publishes them at https://adoptium.net. */
 const runtimes = {
   'linux-x64': {
     url: 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz',
@@ -43,7 +42,6 @@ const runtimes = {
   },
 } satisfies Record<string, Download>;
 
-/** APKEditor merges split APKs and decodes and rebuilds resources. It is pure Java: no native tools. */
 const editor = {
   version: '1.4.9',
   url: 'https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar',
@@ -51,45 +49,29 @@ const editor = {
   bytes: 7_733_037,
 } as const;
 
-/** The oldest Java that runs APKEditor reliably. */
 const minimumJava = 11;
 
 const mebibyte = 1024 ** 2;
 
-/** The heap a Companion rebuild needs. With 256 MB, Companion 3.91 ran out of memory while APKEditor assembled its
-code; 512 MB was enough. */
 const javaHeapNeeded = 512 * mebibyte;
 
-/** Memory used outside the heap during that rebuild: Java itself took about 980 MB with a 512 MB heap, and the
-Zluggish server runs in the same container. */
 const javaHeadroom = 768 * mebibyte;
 
-/** The share of memory Java takes for its heap when nothing sets it (its default MaxRAMPercentage). */
 const defaultHeapShare = 0.25;
 
-/** Options Java reads from the environment, in the order the launcher applies them. */
 const optionVariables = ['JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS'] as const;
 
-/** How much memory Java gets for a rebuild, and whether that is likely to be enough. */
 export interface JavaMemory {
-  /** The largest heap Java will use, as Java reports it, or as it would size it before it is installed. */
   readonly heapBytes: number;
-  /** True when Java is not installed yet and the heap is worked out from the memory limit. */
   readonly estimated: boolean;
-  /** The environment variable that sets the heap, or null when Java sizes it from the memory it sees. */
   readonly heapSetBy: (typeof optionVariables)[number] | null;
-  /** The container's memory limit, or null when the server runs without one. */
   readonly limitBytes: number | null;
   readonly totalBytes: number;
   readonly neededBytes: number;
   readonly headroomBytes: number;
-  /** `heap`: the heap is smaller than a rebuild needs. `limit`: the heap is large enough, but Java and the server
-  together may use more memory than the container, or the machine, has, and the system would stop Java. */
   readonly risk: 'heap' | 'limit' | null;
 }
 
-/** Why a Java tool failed, when it was memory: `heap` when Java ran out of heap, `killed` when the system stopped it
-and the memory controller counted an out-of-memory kill. */
 export type MemoryFailure = 'heap' | 'killed';
 
 export interface JavaRuntime {
@@ -100,11 +82,9 @@ export interface JavaRuntime {
 
 export interface ToolchainState {
   readonly java: JavaRuntime | null;
-  /** Null when the heap cannot be told, as when an option sets it in a form this does not read. */
   readonly memory: JavaMemory | null;
   readonly editor: boolean;
   readonly downloadBytes: number;
-  /** False when no runtime is published for this system and none is installed. */
   readonly supported: boolean;
 }
 
@@ -125,14 +105,11 @@ export class ToolchainProcessError extends Error {
     return this.#stderr;
   }
 
-  /** Set when the tool failed for lack of memory. The message then says so, and the stack trace stays in stderr. */
   get memory() {
     return this.#memory;
   }
 }
 
-/** How many processes the memory controller has killed in this cgroup, or null outside one. cgroup v2 keeps the count
-in memory.events, v1 in memory.oom_control. */
 async function outOfMemoryKills(): Promise<number | null> {
   for (const file of ['/sys/fs/cgroup/memory.events', '/sys/fs/cgroup/memory/memory.oom_control']) {
     const text = await readFile(file, 'utf8').catch(() => null);
@@ -146,7 +123,6 @@ async function outOfMemoryKills(): Promise<number | null> {
   return null;
 }
 
-/** Runs a command and keeps stderr for logging if it fails. `keep` is how much of the output to return. */
 async function execute(
   command: string,
   args: ReadonlyArray<string>,
@@ -192,8 +168,6 @@ async function execute(
           return;
         }
 
-        // A SIGKILL the job did not send is often the kernel's out-of-memory killer. Say so only when the memory
-        // controller counted a kill while the tool ran.
         if (signal === 'SIGKILL' && !options.signal?.aborted && killsBefore !== null) {
           const killsAfter = await outOfMemoryKills();
 
@@ -217,8 +191,6 @@ async function execute(
   });
 }
 
-/** The memory limit of this process's container, or null without one. Node reports no limit as 0 or as the largest
-64-bit number, and a limit above the machine's memory has no effect. */
 function containerLimit(total: number) {
   const limit = process.constrainedMemory();
 
@@ -233,8 +205,6 @@ const units = new Map([
   ['t', 1024 ** 4],
 ]);
 
-/** The option in the environment that sizes Java's heap, if any. `bytes` is null when it sizes the heap some way
-other than -Xmx, as with -XX:MaxRAMPercentage. */
 function heapOption(): { variable: (typeof optionVariables)[number]; bytes: number | null } | null {
   let found: { variable: (typeof optionVariables)[number]; bytes: number | null } | null = null;
 
@@ -253,8 +223,6 @@ function heapOption(): { variable: (typeof optionVariables)[number]; bytes: numb
   return found;
 }
 
-/** Whether a heap is enough for a rebuild, and whether Java and the server fit beside it in `memory`: the
-container's limit, or the machine's memory without one. */
 function assess(heapBytes: number, memory: number): JavaMemory['risk'] {
   if (heapBytes < javaHeapNeeded) {
     return 'heap';
@@ -263,12 +231,9 @@ function assess(heapBytes: number, memory: number): JavaMemory['risk'] {
   return heapBytes + javaHeadroom > memory ? 'limit' : null;
 }
 
-/** The Java runtime and the APK tools that a Play Store Companion app needs, downloaded when a rebuild needs them. */
 export class ToolchainRepository {
   private system: Promise<JavaRuntime | null> | null = null;
 
-  /** The heap each Java reports, by command and memory limit. Java sizes its heap once, at startup, so the answer
-  holds until the limit changes. */
   private readonly heaps = new Map<string, Promise<{ bytes: number; set: boolean } | null>>();
 
   constructor(
@@ -342,7 +307,6 @@ export class ToolchainRepository {
     return info?.isFile() ?? false;
   }
 
-  /** The heap Java will use, read from Java itself: `{command line}` marks a heap that an option sets. */
   private heap(command: string, limit: number | null) {
     const key = `${command}\0${limit ?? ''}`;
     let heap = this.heaps.get(key);
@@ -361,8 +325,6 @@ export class ToolchainRepository {
     return heap;
   }
 
-  /** How much memory a rebuild gets. Without Java installed, the heap is what Java would choose from the same
-  environment. */
   async memory(java: JavaRuntime | null = null): Promise<JavaMemory | null> {
     const totalBytes = totalmem();
     const limitBytes = containerLimit(totalBytes);
@@ -406,7 +368,6 @@ export class ToolchainRepository {
     };
   }
 
-  /** Download what is missing, check each file against its pinned checksum, and unpack the runtime. */
   async install(signal: AbortSignal, progress: ToolchainProgress) {
     await mkdir(this.folder, { recursive: true });
 
@@ -429,7 +390,6 @@ export class ToolchainRepository {
         progress('runtime', null);
         await rm(staging, { recursive: true, force: true });
         await mkdir(staging, { recursive: true });
-        // tar unpacks zip archives too on Windows 10 and later.
         await execute('tar', [runtime.url.endsWith('.zip') ? '-xf' : '-xzf', archive, '-C', staging], { signal });
         await rm(this.runtimeFolder, { recursive: true, force: true });
         await rename(staging, this.runtimeFolder);
@@ -456,7 +416,6 @@ export class ToolchainRepository {
     }
   }
 
-  /** Remove everything this downloaded. A system Java stays. */
   async remove() {
     await rm(this.folder, { recursive: true, force: true });
     this.system = null;

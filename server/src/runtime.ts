@@ -38,7 +38,6 @@ const releasing = (dispose: () => void | Promise<void>): Effect.Effect<void, nev
     }),
   );
 
-/** A chat bridge that starts, or a warning when its configuration fails: local riding stays available. */
 const optionalBridge = (world: World, name: string, start: Effect.Effect<Bridge>) =>
   start.pipe(
     Effect.map((bridge): Array<Bridge> => [bridge]),
@@ -54,9 +53,6 @@ const optionalBridge = (world: World, name: string, start: Effect.Effect<Bridge>
     ),
   );
 
-/** Acquire the server runtime into the current scope. Closing the scope releases everything in reverse
-order: background work stops before the final flush, and the storage lock goes last.
-*/
 const acquireRuntime = Effect.fn('runtime.acquire')(function* (
   config: ResolvedConfig,
   assets: string,
@@ -100,7 +96,6 @@ const acquireRuntime = Effect.fn('runtime.acquire')(function* (
   const checkpoints = new CheckpointRepository(accounts.db, resolve(config.storageDir, 'zluggish.db'));
   yield* releasing(() => checkpoints.close());
 
-  // Stops after the job runner and the simulation: the last flush covers their commits.
   const durability = effects.runSync(DurabilityService);
   yield* Effect.addFinalizer(() => durability.close());
   yield* releasing(async () => {
@@ -156,9 +151,6 @@ const acquireRuntime = Effect.fn('runtime.acquire')(function* (
   return runtime;
 });
 
-/** Open the server runtime. Close releases it once, however often it is called; a failed open releases
-what it acquired before it rejects.
-*/
 export async function openRuntime(config: ResolvedConfig, assets: string, configPath?: string) {
   const resources = new Resources();
 

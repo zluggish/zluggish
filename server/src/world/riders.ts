@@ -36,10 +36,8 @@ export const ghostAppearanceSchema = Strict({
 export class RiderPool {
   private nameIndex = 0;
 
-  /** Place of each rider of the riders file among those of the same sex, best first. */
   private readonly ranks = new Map<RiderSpec, number>();
 
-  /** Rank and specialty of every profile made here, by player ID. */
   private readonly traits = new Map<bigint, ProTraits>();
 
   readonly dictionary: RiderSpec;
@@ -64,7 +62,6 @@ export class RiderPool {
       for (const spec of this.names) {
         const sex = spec.is_male === false || spec.isMale === false ? 'female' : 'male';
         const place = counts[sex]++;
-        // An explicit rank, such as a place in a pro ranking, wins over the place in the file.
         this.ranks.set(spec, typeof spec.rank === 'number' && Number.isFinite(spec.rank) ? spec.rank : place);
       }
     } else {
@@ -89,7 +86,6 @@ export class RiderPool {
     }
   }
 
-  /** Rank and specialty of a profile made here; unranked all-rounders for anything else. */
   traitsOf(id: bigint): ProTraits {
     return this.traits.get(id) ?? { rank: Infinity, specialty: 'rouleur' };
   }
@@ -100,7 +96,6 @@ export class RiderPool {
     if (randomBody) {
       const body = this.profile(profile.id, appearance.is_male === undefined ? {} : { is_male: appearance.is_male });
 
-      // Merge through protobuf to keep the generated scalar types intact.
       for (const field of [
         'isMale',
         'bodyType',
@@ -113,8 +108,7 @@ export class RiderPool {
       }
     }
 
-    // The JSON round trip yields the JSON form mergeFromJson expects; structuredClone would keep non-JSON values.
-    // oxlint-disable-next-line unicorn/prefer-structured-clone, typescript/no-unsafe-argument
+    // oxlint-disable-next-line unicorn/prefer-structured-clone, typescript/no-unsafe-argument -- The JSON round trip yields the JSON form mergeFromJson expects; structuredClone would keep non-JSON values.
     mergeFromJson(PlayerProfileSchema, profile, JSON.parse(JSON.stringify(equipment)));
   }
 
@@ -188,7 +182,6 @@ export class RiderPool {
     const rank = this.ranks.get(source) ?? Infinity;
     this.traits.set(id, { rank, specialty });
 
-    // Riders file entries without real data get a build that suits their specialty.
     if (this.ranks.has(source) && isPlaceholderBuild(profile.weightInGrams, profile.heightInMillimeters)) {
       const build = buildRange(specialty, profile.isMale);
       profile.weightInGrams = Math.round(rng.between(...build.weight) * 1000);
@@ -198,7 +191,6 @@ export class RiderPool {
     const bodies = Schema.decodeUnknownSync(Schema.Array(Schema.Finite))(
       this.dictionary[profile.isMale ? 'body_types_male' : 'body_types_female'],
     );
-    // Keep the face and skin of the riders file; the size follows the build, never chance.
     const body = bodies.includes(profile.bodyType) && this.ranks.has(source) ? profile.bodyType : rng.pick(bodies);
     profile.bodyType = sizedBodyType(body, profile.weightInGrams / 1000, profile.heightInMillimeters, profile.isMale);
 

@@ -8,8 +8,6 @@ import { test } from 'node:test';
 
 const mebibyte = 1024 ** 2;
 
-/** A stand-in for Java that answers like the real one: a version, a heap from -XX:+PrintFlagsFinal, and the failure
-APKEditor hit while assembling Companion's code with too small a heap. */
 const fakeJava = [
   '#!/bin/sh',
   'case "$*" in',
@@ -29,7 +27,6 @@ const fakeJava = [
   '',
 ].join('\n');
 
-/** A tools folder with the fake Java where the managed runtime goes, and an APKEditor jar to find. */
 function toolsWithJava() {
   const folder = mkdtempSync(resolve(tmpdir(), 'zluggish-toolchain-'));
   const bin = resolve(folder, 'jre', 'jdk', 'bin');
@@ -41,7 +38,6 @@ function toolsWithJava() {
   return folder;
 }
 
-/** Run with these environment variables set, and put the old values back after. */
 async function withEnvironment(values: Record<string, string | undefined>, run: () => Promise<void>) {
   const before = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
   const assign = (entries: Record<string, string | undefined>) => {
@@ -104,7 +100,6 @@ await test('a tool stopped by a signal says which signal', { skip: !unix }, asyn
         (failure) => {
           assert.ok(failure instanceof ToolchainProcessError);
 
-          // Without an out-of-memory kill counted by the memory controller, the signal alone proves nothing.
           if (failure.memory === null) {
             assert.match(failure.message, /SIGKILL/);
           }
@@ -163,7 +158,6 @@ await test('before Java is installed, the heap is read from -Xmx in the environm
   const folder = mkdtempSync(resolve(tmpdir(), 'zluggish-toolchain-'));
 
   try {
-    // An empty PATH hides any system Java.
     await withEnvironment({ ...noHeapOptions, PATH: '', JAVA_TOOL_OPTIONS: '-Xmx300m' }, async () => {
       const { memory } = await new ToolchainRepository(folder).state();
 

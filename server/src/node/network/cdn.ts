@@ -25,7 +25,6 @@ const contentTypes = new Map([
 export function createCdn(runtime: Runtime) {
   const app = new Hono();
   const root = resolve(runtime.assets, 'cdn');
-  // The Windows launcher loads its post-launch screen from the HTTP CDN.
   launcherAssetRoutes(app, runtime);
 
   app.get('/tp-workouts/intervalsicu/:id', (c) => {
@@ -96,7 +95,6 @@ export function createCdn(runtime: Runtime) {
         }
       }
 
-      // Serve local version metadata so installed clients can complete their update check.
       const versionFile = updateVersionFile.exec(normalized.slice(updateRoot.length));
 
       if (!normalized.startsWith(updateRoot) || !versionFile) {

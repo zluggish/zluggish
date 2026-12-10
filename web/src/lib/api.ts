@@ -19,7 +19,6 @@ const optionalString = z.string().optional();
 
 const optionalFieldErrors = z.record(z.string(), z.array(z.string())).optional();
 
-/** Fields any response may carry. A field of another shape reads as missing rather than failing the response. */
 export function responseFields(body: JsonObject) {
   const csrf = optionalString.safeParse(body.csrf);
   const message = optionalString.safeParse(body.message);

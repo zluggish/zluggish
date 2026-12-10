@@ -9,20 +9,16 @@ export const userSchema = z.object({
   enabled: z.number(),
   revision: z.number(),
   has_password: z.boolean(),
-  /** Set while the user still has the one-time password an administrator gave them. */
   password_change_required: z.boolean(),
   connected: z.boolean(),
   avatar: z.number().nullable(),
-  /** Set when disabling a rider leaves the current ride time to be saved. */
   completion_deadline: z.number().nullable().optional(),
-  /** Epoch milliseconds. Only the user list sends these; null means never. */
   last_login: z.number().nullable().optional(),
   last_ride: z.number().nullable().optional(),
 });
 
 export type User = z.infer<typeof userSchema>;
 
-/** A user the server just gave a one-time password. It is in this response only, never again. */
 export const issuedUserSchema = userSchema.extend({ one_time_password: z.string().optional() });
 
 export const setupUserSchema = userSchema.pick({
@@ -42,7 +38,6 @@ export const signedInResponse = z.object({ user: userSchema });
 
 export const setupKeyResponse = z.object({ users: z.array(setupUserSchema) });
 
-/** What deleting a user removes, shown before the administrator confirms. */
 export const deletionFootprint = z.object({
   player_id: z.number(),
   revision: z.number(),
@@ -84,7 +79,6 @@ export const serverSettingsResponse = z.object({
   zwiftUpdates: zwiftUpdatesResponse,
 });
 
-/** A saved world setting without its fields, which the server only lists. */
 export const savedWorldSettingResponse = worldSettingSchema.pick({ id: true, revision: true, overrides: true });
 
 export const managedEventSchema = z.object({

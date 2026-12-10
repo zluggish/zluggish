@@ -9,11 +9,6 @@ interface Ride {
   counterReset: boolean;
 }
 
-/** Observational machines, keyed by rider: absent client -> connected; absent ride ->
-riding on accepted state; end removes both idempotently. Reconnect only touches seen.
-counterReset latches until progress emits. Companion registration and diagnostics
-use separate expiry/suppression windows and never own protocol presence.
-*/
 export class Lifecycle {
   readonly rides = new Map<bigint, Ride>();
 
@@ -50,8 +45,6 @@ export class Lifecycle {
     this.companions.delete(playerId);
     this.companions.set(playerId, now);
 
-    // Registrations do not establish a persistent connection. Bound and expire
-    // deduplication state without fabricating a companion disconnect event.
     if (this.companions.size > 1000) {
       const oldest = this.companions.keys().next().value;
 

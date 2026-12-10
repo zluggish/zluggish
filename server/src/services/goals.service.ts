@@ -118,7 +118,6 @@ const make = Effect.gen(function* () {
 
     const totals = repositories.goalRepository.activityTotals(goal.playerId, goal.sport, start, end);
 
-    // Companion expects both fields to carry the selected goal metric.
     const actual = (goal.type === 0 ? totals.distance : totals.duration) ?? 0;
     goal.actualDistance = actual;
     goal.actualDuration = actual;

@@ -15,7 +15,6 @@ export const metadataSchema = Schema.Struct({
 
 export const identifier = Schema.Union([Schema.String, Schema.Finite]);
 
-/** Loose on purpose: unread provider fields must survive a rewrite. */
 export const storedEntrySchema = Schema.StructWithRest(
   Schema.Struct({
     event_id: Schema.optional(Schema.NullOr(identifier)),

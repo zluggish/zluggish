@@ -56,7 +56,6 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   const zwift = 'com.zwift.zwiftgame';
   const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
   const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
-  // Android 7 is too old for the standalone app, so the build stops at the check, before any Java tools download.
   const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
   const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
   const apkm = zip([
@@ -79,7 +78,6 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   assert.equal(abandoned.status, 201);
   const { id: abandonedId } = await abandoned.json();
   const abandonedUrl = `${uploads}/${abandonedId}`;
-  // A reloaded page starts over: the newer upload replaces the abandoned one.
   const begin = await admin.request(uploads, 'POST', metadata);
   assert.equal(begin.status, 201);
   const { id } = await begin.json();
@@ -202,7 +200,6 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
   );
   const admin = mediumWeb(fixture, owner);
 
-  // A stand-in for Zwift's signing key.
   const material = await new CertificateRepository().createApkSigner({
     serverId: '0123456789ab',
     years: 1,
@@ -229,7 +226,6 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
   const zwift = 'com.zwift.zwiftgame';
   const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
   const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
-  // Android 7 is too old for the standalone app, so an accepted download stops at that check.
   const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
   const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
   const bundle = (apks: Array<Buffer>) =>

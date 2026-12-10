@@ -16,7 +16,6 @@
   }: {
     api: Api;
     navigate: (path: string) => Promise<void>;
-    /** The current CSRF token, for the upload that bypasses the JSON helper to report progress. */
     csrf: () => string;
   } = $props();
 
@@ -26,7 +25,6 @@
   let notice = $state('');
   let working = $state(false);
 
-  /** The upload, before the server's job takes over. Its bytes per second are a smoothed average. */
   let upload = $state<{
     name: string;
     size: number;
@@ -37,7 +35,6 @@
   let uploadError = $state('');
   let dragging = $state(false);
   let fileInput = $state<HTMLInputElement>();
-  /** Asked for a new upload while a published app is in place. */
   let replacing = $state(false);
   let request: XMLHttpRequest | null = null;
 
@@ -59,7 +56,6 @@
     publish: t('publishing'),
   };
 
-  /** Rough shares of the whole job, for the width of each stretch of the bar. Rebuilding the app dominates. */
   const weights: Record<CompanionStep, number> = {
     upload: 4,
     download: 4,
@@ -77,10 +73,8 @@
   const day = (iso: string) =>
     new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 
-  /** One job from the first uploaded byte to the published app: the upload in flight, or the server's job. */
   const job = $derived.by(() => {
     if (upload) {
-      // The server picks the steps once it has the file. A full rebuild is the usual case.
       const bundle = !/\.apk$/i.test(upload.name);
 
       return {
@@ -229,7 +223,6 @@
     upload = { ...upload, sent: Math.max(upload.sent, bytes), rate };
   }
 
-  /** Send the file as raw bytes, so the server streams it to disk, with progress from the upload events. */
   function send(file: File) {
     uploadError = '';
     notice = '';
@@ -260,7 +253,6 @@
       upload = null;
       request = null;
 
-      // The job started, or waits for the Java tools: the next status shows which.
       if (xhr.status === 202) {
         replacing = false;
         void refresh();
@@ -285,9 +277,7 @@
   }
 
   const busy = $derived(!!upload || admin?.activity?.state === 'running');
-  /** A job that just ran out of memory, which shows what Java had in place of the warning. */
   const ranOutOfMemory = $derived(job?.state === 'failed' && !!job.outOfMemory);
-  /** Whether a job ran during this visit. An earlier job is not shown: the app's details already cover it. */
   let watched = $state(false);
 
   $effect(() => {
@@ -295,7 +285,6 @@
       watched = true;
     }
   });
-  /** A published app keeps the upload behind a button, unless uploading is the only way to bring it up to date. */
   const uploadOpen = $derived(!admin?.app || !admin.app.current || replacing || !!uploadError);
 
   async function openUpload() {
@@ -572,7 +561,6 @@
     color: var(--alarm);
   }
 
-  /* Once an app is published, a new upload is one plain button under the app's details. */
   button.replace {
     display: inline-flex;
     align-items: center;

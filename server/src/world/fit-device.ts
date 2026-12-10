@@ -1,6 +1,5 @@
 import { CrcCalculator } from '@garmin/fitsdk';
 
-/** The device that a FIT file says it was recorded on. */
 export interface DeviceIdentity {
   manufacturer: number;
   product: number;
@@ -10,7 +9,6 @@ export interface DeviceIdentity {
 const FILE_ID = 0;
 const DEVICE_INFO = 23;
 
-/** The ids of the fields that name the device, in the file_id and the device_info messages. */
 const FIELD_IDS = new Map<number, { manufacturer: number; product: number; serial: number }>([
   [FILE_ID, { manufacturer: 1, product: 2, serial: 3 }],
   [DEVICE_INFO, { manufacturer: 2, product: 4, serial: 3 }],
@@ -18,10 +16,8 @@ const FIELD_IDS = new Map<number, { manufacturer: number; product: number; seria
 
 const MAX = { manufacturer: 0xff_ff, product: 0xff_ff, serial: 0xff_ff_ff_ff };
 
-/** Garmin, the manufacturer that Garmin Connect expects for an Edge. */
 export const GARMIN_MANUFACTURER = 1;
 
-/** Edge models that a rider can choose, by the product number of the FIT profile. */
 export const GARMIN_DEVICES = [
   { product: 3843, name: 'Edge 1040' },
   { product: 4440, name: 'Edge 1050' },
@@ -34,7 +30,6 @@ export const GARMIN_DEVICES = [
   { product: 2530, name: 'Edge 820' },
 ] as const;
 
-/** A serial number of one's own for each rider (FNV-1a of the player id), so that the riders of a server do not share a device. */
 export function defaultSerial(player: number) {
   let hash = 0x81_1c_9d_c5;
 
@@ -45,12 +40,10 @@ export function defaultSerial(player: number) {
   return ((hash >>> 0) % 4_000_000_000) + 1;
 }
 
-/** The text of garmin_device.txt for a device of Garmin. */
 export function deviceText(product: number, serial: number) {
   return `manufacturer=${GARMIN_MANUFACTURER}\nproduct=${product}\nserial=${serial}\n`;
 }
 
-/** The lines `manufacturer=1`, `product=3843` and `serial=1234567890` of garmin_device.txt, or null. */
 export function parseDeviceIdentity(text: string): DeviceIdentity | null {
   const values = new Map<string, number>();
 
@@ -81,7 +74,6 @@ interface Definition {
   global: number;
   little: boolean;
   fields: ReadonlyArray<{ id: number; size: number }>;
-  /** Bytes of a data message, with the developer fields. */
   size: number;
 }
 
@@ -95,7 +87,6 @@ function store(bytes: Uint8Array, at: number, size: number, value: number, littl
   }
 }
 
-/** Write the CRC of the header (when it has one) and of the whole file. */
 function sealCrc(bytes: Uint8Array, headerSize: number, end: number) {
   if (headerSize >= 14) {
     const header = CrcCalculator.calculateCRC(bytes, 0, headerSize - 2);
@@ -108,11 +99,6 @@ function sealCrc(bytes: Uint8Array, headerSize: number, end: number) {
   bytes[end + 1] = crc >> 8;
 }
 
-/** Rewrite the manufacturer, product and serial number in every file_id and device_info message, in place,
-so that Garmin Connect takes the activity for one recorded on that device. Nothing else changes, and
-the CRC is made right again (the game writes a CRC of 0). Returns the file unchanged, with 0 messages
-patched, when it is not a FIT file that can be walked to its end.
-*/
 export function patchDeviceIdentity(fit: Uint8Array, identity: DeviceIdentity) {
   const headerSize = fit[0] ?? 0;
   const dataSize = ((fit[4] ?? 0) | ((fit[5] ?? 0) << 8) | ((fit[6] ?? 0) << 16) | ((fit[7] ?? 0) << 24)) >>> 0;
@@ -123,7 +109,6 @@ export function patchDeviceIdentity(fit: Uint8Array, identity: DeviceIdentity) {
     return unchanged;
   }
 
-  // Anything after the CRC is dropped, as the game sometimes appends bytes to a finished file.
   const bytes = fit.slice(0, end + 2);
   const definitions: Array<Definition | undefined> = Array.from({ length: 16 });
   let patched = 0;
@@ -133,7 +118,6 @@ export function patchDeviceIdentity(fit: Uint8Array, identity: DeviceIdentity) {
     const header = bytes[at++] ?? 0;
 
     if (header & 0x40 && !(header & 0x80)) {
-      // A definition message: reserved byte, architecture, global message number, then the fields.
       const little = bytes[at + 1] === 0;
       const global = word(bytes, at + 2, little);
       const count = bytes[at + 4] ?? 0;

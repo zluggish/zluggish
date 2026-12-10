@@ -1,7 +1,3 @@
-/* zluggish.com: the docs' "white road, orange route" theme, as one page.
-   The hero is the docs' navbar line made large: one climb, with the snail partway up.
-   Link colors pass WCAG AA: #b44408 on white is 5.6:1, #ff8a4c on slate is 6.6:1.
-   White on the button orange #c04a0a is 5.0:1, and 6.3:1 on its hover color #a83c05. */
 @import '@fontsource/montserrat/latin-700.css';
 @import '@fontsource/montserrat/latin-800.css';
 @import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
@@ -28,7 +24,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* The web app's slate world. */
     --paper: #1b2533;
     --ink: #ffffff;
     --muted: #c2cbd6;
@@ -71,8 +66,6 @@ a:hover {
   outline-offset: 3px;
 }
 
-/* Masthead: wordmark left, two plain links right. */
-/* Every block shares one centered column, so the masthead lines up with the content. */
 .masthead {
   display: flex;
   flex-wrap: wrap;
@@ -116,7 +109,6 @@ a:hover {
   text-decoration-thickness: 2px;
 }
 
-/* Hero: the wordmark set large, as the page's headline. */
 main {
   padding-inline: var(--gutter);
 }
@@ -151,7 +143,6 @@ h1.small {
   margin: 2rem 0 0;
 }
 
-/* Buttons follow the web app: the one main action is orange with a darker bottom edge; the other is outlined. */
 .button {
   display: inline-block;
   padding: 0.7rem 1.25rem;
@@ -183,7 +174,6 @@ h1.small {
   box-shadow: 0 1px 0 var(--button-edge);
 }
 
-/* The climb: full width, drawn once on load. */
 .climb {
   position: relative;
   margin: clamp(2rem, 6vw, 4rem) calc(-1 * var(--gutter)) 0;
@@ -204,8 +194,6 @@ h1.small {
   vector-effect: non-scaling-stroke;
 }
 
-/* The drawing is 1200 × 200, from y = -40, so the KOM marker has room above the summit.
-   The snail sits on the 13.9° slope at x = 720, y = 100.4. */
 .snail {
   position: absolute;
   left: 60%;
@@ -228,7 +216,6 @@ h1.small {
   stroke-linejoin: round;
 }
 
-/* The KOM marker: a polka-dot pin on a dotted stem, standing on the summit at x = 987, y = 39.9. */
 .kom {
   position: absolute;
   left: 82.26%;
@@ -258,7 +245,6 @@ h1.small {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Reveal the line from left to right, like a ride along the route. */
   .climb .profile {
     animation: draw 1.8s cubic-bezier(0.45, 0, 0.25, 1) both;
   }
@@ -267,7 +253,6 @@ h1.small {
     animation: arrive 0.5s ease-out 1.1s both;
   }
 
-  /* The marker drops in when the line reaches the summit. */
   .kom {
     animation: arrive 0.4s ease-out 1.45s both;
   }
@@ -289,7 +274,6 @@ h1.small {
   }
 }
 
-/* Screenshot: a thin frame, so the dark web app reads as a window. */
 .screenshot {
   max-width: 64rem;
   margin: clamp(2rem, 5vw, 3.5rem) auto 0;
@@ -303,7 +287,6 @@ h1.small {
   border-radius: 8px;
 }
 
-/* Features: a plain two-column list, not cards. */
 .features {
   max-width: 64rem;
   margin: clamp(3rem, 8vw, 5.5rem) auto 0;
@@ -340,7 +323,6 @@ dd {
   background: var(--tarmac);
 }
 
-/* Footer */
 .colophon {
   margin-top: clamp(3rem, 8vw, 5rem);
   padding: 2rem var(--gutter) 2.5rem;

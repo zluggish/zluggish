@@ -29,8 +29,6 @@ type Options = Partial<Pick<ResolvedConfig['logging'], 'level'>> & {
   clock?: () => Date;
 };
 
-// Errors keep their message, stack and cause: an operator cannot fix a failure the log hides.
-// Fields whose names suggest credentials are still redacted.
 function safe(value: LogValue, seen = new WeakSet<object>(), depth = 0): Serialized {
   if (typeof value === 'string') {
     // eslint-disable-next-line no-control-regex
@@ -117,7 +115,6 @@ function fieldText(value: Serialized, key = ''): string {
   return `${key}=${display}`;
 }
 
-// Only these details accompany the message in the console. The admin viewer can inspect the full entry.
 const consoleDetails = {
   playerId: 'rider #{}',
   activityId: 'activity #{}',
@@ -219,7 +216,6 @@ export class LoggingRepository {
   }
 
   private remember(line: string) {
-    // Copy truncated strings so retaining a slice cannot keep a large original entry alive.
     const entry =
       line.length > recentEntrySize ? `${Buffer.from(line.slice(0, recentEntrySize)).toString()}… [truncated]` : line;
 
@@ -246,7 +242,6 @@ export class LoggingRepository {
       const historyFields = fieldText(data);
       this.remember(historyFields ? `${header} ${historyFields}` : header);
 
-      // Text logs print each error the way Node does, stack and causes on their own lines.
       const traces = Object.values(all)
         .filter((value) => value instanceof Error)
         .map((error) => `\n${multiline(inspect(error, { depth: 4 })).slice(0, 10_000)}`)

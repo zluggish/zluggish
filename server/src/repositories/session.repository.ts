@@ -7,7 +7,6 @@ export interface SessionRequest {
   body?: BodyInit;
 }
 
-/** A small cookie-carrying client; cookies are only sent to the site's own domain. */
 export class CookieSession {
   private readonly cookies = new Map<string, string>();
 
@@ -28,7 +27,6 @@ export class CookieSession {
     return url.hostname === this.domain || url.hostname.endsWith(`.${this.domain}`);
   }
 
-  // Each response updates the jar before following a bounded redirect; 307/308 retain the request body.
   async request(url: string, init: SessionRequest = {}, redirects = 10): Promise<Response> {
     const target = new URL(url);
     const headers = new Headers({ 'User-Agent': agent, ...init.headers });

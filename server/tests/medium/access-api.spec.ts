@@ -87,7 +87,6 @@ await test('an administrator creates, fills, renames and deletes a group', async
   );
   const group = `/api/manage/access/groups/${created.id}`;
 
-  // Adding twice is harmless, and emails are stored trimmed and lowercased.
   await f.call(`${group}/emails/${encodeURIComponent(' Anna@Example.com ')}`, 'PUT');
   await f.call(`${group}/emails/anna%40example.com`, 'PUT');
   await f.call(`${group}/riders/${f.rider.player_id}`, 'PUT');

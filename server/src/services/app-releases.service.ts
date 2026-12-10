@@ -27,11 +27,9 @@ const pureSchema = Schema.Struct({
 const appSchema = Schema.Struct({
   apkmirror: Schema.NullOr(mirrorSchema),
   apkpure: Schema.NullOr(pureSchema),
-  /** Why the last check of each source failed. The release found before it stays. */
   errors: Schema.Struct({ apkmirror: Schema.NullOr(Schema.String), apkpure: Schema.NullOr(Schema.String) }),
 });
 
-/** app-releases.json in storage: what the last check found, so a restart neither forgets nor checks again early. */
 const stateSchema = Schema.Struct({
   enabled: Schema.Boolean,
   checkedAt: Schema.NullOr(Schema.String),
@@ -118,7 +116,6 @@ const make = Effect.gen(function* () {
     return result;
   }
 
-  /** Check both apps once. Checks that overlap share one run. */
   function check(signal?: AbortSignal) {
     checking ??= (async () => {
       try {
@@ -136,7 +133,6 @@ const make = Effect.gen(function* () {
     return checking;
   }
 
-  /** Queue the next check a day after the last one, or now when there has been none. */
   async function schedule() {
     const current = await load();
 
@@ -154,7 +150,6 @@ const make = Effect.gen(function* () {
 
   yield* jobs.register(type, {
     concurrency: 1,
-    // A failed source is recorded and tried again with the next daily check, so the job itself never retries.
     attempts: 1,
     timeoutMs: 5 * 60 * 1000,
     run: (job) =>
@@ -175,7 +170,6 @@ const make = Effect.gen(function* () {
     status: Effect.fn('AppReleasesService.status')(function* () {
       return yield* Effect.promise(status);
     }),
-    /** Check now, as the administrator asked. The daily check then counts from here. */
     check: Effect.fn('AppReleasesService.check')(function* () {
       yield* Effect.promise(async () => {
         await check();

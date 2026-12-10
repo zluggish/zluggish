@@ -30,16 +30,8 @@ export type ActivityChart = {
 
 export type PowerBests = { timestamp: number; bests: Array<{ time: number; power: number }> };
 
-/** Bounds on the FIT files that charts and power curves decode. A day-long ride
-recorded once a second has under 100,000 records, about a million values and a few
-MiB. The game, exports and uploads keep larger files unchanged.
-*/
 export const fitLimits = { bytes: 8 * 1024 * 1024, records: 250_000, values: 2_500_000 };
 
-/** Counts the records and values the decoder reads, including messages the profile
-does not know and the message listener never sees. The decoder peeks at each record
-header once, and every field, header byte and definition byte goes through readValue.
-*/
 class BoundedStream extends Stream {
   private records = 0;
 
@@ -69,7 +61,6 @@ class BoundedStream extends Stream {
   }
 }
 
-/** Pure FIT computations. The FIT worker and synchronous callers share them. */
 export class FitDecoder {
   constructor(private readonly limits = fitLimits) {}
 
@@ -152,7 +143,6 @@ export class FitDecoder {
     return data;
   }
 
-  /** Best average power for the power-curve durations, in whole watts. */
   powerBests(bytes: Uint8Array): PowerBests {
     const { records, timestamp } = this.decode(bytes);
     const power = records.map((record) => Math.trunc(record.power ?? 0));

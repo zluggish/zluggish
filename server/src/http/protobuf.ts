@@ -6,7 +6,6 @@ import { HTTPException } from 'hono/http-exception';
 export function parseProtobuf<Schema extends DescMessage>(schema: Schema, bytes: Uint8Array) {
   try {
     const message = fromBinary(schema, bytes);
-    // Decoding accepts absent proto2 required fields; serialization validates them.
     toBinary(schema, message);
 
     return message;

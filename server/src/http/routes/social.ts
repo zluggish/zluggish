@@ -34,7 +34,6 @@ import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
 import { NumberFromInput } from '#src/schema';
 
-// Control messages the server sends to a game client. Riders may not relay them to each other.
 const serverOnlyAttributes = new Set<WA_TYPE>([
   WA_TYPE.WAT_RELOGIN,
   WA_TYPE.WAT_KICKED,
@@ -222,7 +221,6 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       ) {
         throw new HTTPException(400);
       }
-      // A deleted rider's folder stays gone.
       if (!runtime.effects.runSync(AccountsService).get(user.player_id)) {
         throw new HTTPException(401);
       }
@@ -301,7 +299,6 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const user = authenticated(c);
       const id = BigInt(user.player_id);
 
-      // Leave room for the ServerToClient envelope and encrypted TCP framing.
       const maxAttributeBytes = 60 * 1024;
       const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
 
@@ -365,7 +362,6 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           break;
         }
         case WA_TYPE.WAT_B_ACT: {
-          // A gesture payload starts with the acting rider's ID.
           if (update.payload.length >= 8) {
             const payload = Buffer.from(update.payload);
             payload.writeBigUInt64LE(id);

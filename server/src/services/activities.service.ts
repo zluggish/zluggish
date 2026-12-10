@@ -32,7 +32,6 @@ function withoutFit(activity: Activity) {
   return stripped;
 }
 
-/** The owner sees every activity; other riders see public ones. */
 function visible(activity: Activity, viewer: number) {
   return (
     activity.playerId === BigInt(viewer) ||
@@ -47,7 +46,6 @@ function fitnessVisible(activity: Activity, viewer: number) {
   );
 }
 
-/** The activity as viewer may see it: a public summary hides sensitive fitness data. */
 function forViewer(activity: Activity, viewer: number) {
   if (!visible(activity, viewer)) {
     throw new ApplicationError({ status: 404 });
@@ -57,7 +55,6 @@ function forViewer(activity: Activity, viewer: number) {
     return activity;
   }
 
-  // Construct a public summary: unknown/future protobuf fields must not leak either.
   return create(ActivitySchema, {
     id: activity.id,
     playerId: activity.playerId,
@@ -76,7 +73,6 @@ function forViewer(activity: Activity, viewer: number) {
 }
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
-/** Matches the IDs the playback upload creates, so a payload cannot name another file. */
 const playbackIdPattern = /^[0-9a-f-]{36}$/;
 
 const make = Effect.gen(function* () {
@@ -107,9 +103,6 @@ const make = Effect.gen(function* () {
     return entry;
   }
 
-  /** issued -> receiving -> consumed; a failed write releases the claim for retry.
-  Validate again after reading the body: deleting the activity must not recreate its media.
-  */
   async function receiveMedia(id: string, token: Buffer, read: () => Promise<ArrayBuffer>) {
     const entry = mediaTokens.get(id);
 
@@ -149,8 +142,6 @@ const make = Effect.gen(function* () {
       const path = videoPath(folder, row.value.id, row.value.content_type);
       await repositories.filesRepository.writeDurableAsync(path, bytes, true);
 
-      // The file is durable before the row is ready. The activity can be deleted while
-      // the write runs: then the file is removed, not kept as an orphan.
       if (!repositories.activitiesRepository.mediaState('activity_media', id, 'ready')) {
         await repositories.filesRepository.removeAsync(path);
         throw new ApplicationError({ status: 404 });
@@ -165,9 +156,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** A completed activity is immutable: the same save returns the existing result;
-  a changed payload or FIT payload is a conflict.
-  */
   function finalized(activity: Activity) {
     const saved = repositories.completionRepository.get(activity.id);
 
@@ -193,9 +181,6 @@ const make = Effect.gen(function* () {
 
   let queuedSaves = 0;
 
-  /** Saves from requests run one per event-loop turn: a group of riders that finish
-  together cannot hold the main thread for the whole group.
-  */
   function saveInTurn(activity: Activity, finish: boolean, validate: () => boolean | void = () => {}) {
     const queued = performance.now();
     metrics.record(Metric.QueueDepth, ++queuedSaves);
@@ -223,7 +208,6 @@ const make = Effect.gen(function* () {
     return result;
   }
 
-  /** Draft edits, durable completion and discard are distinct from ending a ride. */
   function save(activity: Activity, finish: boolean) {
     if (finalized(activity)) {
       return 'unchanged';
@@ -271,10 +255,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** One transaction commits the activity, its canonical FIT payload, progression, the
-  completion record, delivery records and the jobs that publish optional artifacts.
-  Provider requests, FIT processing and file writes run after the commit.
-  */
   function complete(activity: Activity) {
     const player = Number(activity.playerId);
     const id = Number(activity.id);
@@ -286,7 +266,6 @@ const make = Effect.gen(function* () {
     const progresses = activity.sport === Sport.CYCLING && activity.distanceInMeters >= 2000;
 
     const committed = immediate(repositories.db, () => {
-      // A concurrent finalization committed first: return its result unchanged.
       if (finalized(activity)) {
         return null;
       }
@@ -329,8 +308,6 @@ const make = Effect.gen(function* () {
       return false;
     }
 
-    // The ghost recording is an optional artifact from memory: written after the
-    // commit, off the main thread. A crash before the write loses only the recording.
     const state = history.state(-1);
 
     if (state && settings.ghosts.enabled) {
@@ -376,9 +353,6 @@ const make = Effect.gen(function* () {
     return repositories.activitiesRepository.findActivity(...values);
   }
 
-  /** The rows go in one transaction with a cleanup job; the job removes the files.
-  Historical streak and power-curve contributions stay.
-  */
   function deleteActivity(id: bigint, player: number) {
     immediate(repositories.db, () => {
       if (!repositories.activitiesRepository.findActivity(id, player)) {
@@ -410,7 +384,6 @@ const make = Effect.gen(function* () {
     return repositories.activitiesRepository.findOwnedActivityFile(...values);
   }
 
-  /** Reserve the row, write the file durably, then mark the row ready. */
   async function saveImage(player: number, activity: string, jpg: Uint8Array) {
     const folder = folderOf(activity, player);
 
@@ -519,7 +492,6 @@ const make = Effect.gen(function* () {
       : summary;
   }
 
-  /** A rider's own activities for the web app. The rider owns them, so fitness privacy does not apply. */
   function own(player: number, id?: string, page?: number) {
     return repositories.activitiesRepository.ownActivities(player, id, page).map((row) => {
       const activity = repositories.protobufRepository.decode(ActivitySchema, row);
@@ -573,7 +545,6 @@ const make = Effect.gen(function* () {
     return { ...activity, imageIds: images, chart, chartPending: activity.fit && chart === null };
   }
 
-  /** The canonical FIT payload of an own activity, with a filename safe for a download header. */
   function ownFit(player: number, id: string) {
     const stored = repositories.activitiesRepository.fit(id);
 
@@ -660,7 +631,6 @@ const make = Effect.gen(function* () {
       return fileId;
     }
 
-    // Imported activities can have a canonical FIT payload without a completion record.
     if (!repositories.activitiesRepository.fit(activity)?.fit?.length) {
       return null;
     }
@@ -673,9 +643,6 @@ const make = Effect.gen(function* () {
     return null;
   }
 
-  /** The folder of an activity, assigned on first use; null when the activity does not
-  exist or belongs to another rider.
-  */
   function folderOf(activity: IntegerInput, player?: number) {
     const stored = repositories.activitiesRepository.storageDirectory(activity);
 
@@ -698,9 +665,6 @@ const make = Effect.gen(function* () {
     return folder === null ? null : resolve(folder, ActivityStorage.Fit);
   }
 
-  /** Write a job result to an attempt-specific path. Only the current claim publishes
-  it, and only while its activity exists.
-  */
   async function publish(job: RunningJob, path: string, data: string | Uint8Array, exists: () => boolean) {
     const attempt = `${path}.${job.claim.token}.tmp`;
     let published = false;
@@ -726,7 +690,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** A FIT file too large to process fails its job at once: another attempt cannot succeed. */
   async function fitJob<T>(work: Promise<T>) {
     try {
       return await work;
@@ -817,8 +780,6 @@ const make = Effect.gen(function* () {
       concurrency: 1,
       attempts: 5,
       timeoutMs: 120_000,
-      // Jobs queued before the activity folders carry no directory: the folder
-      // migration removed their files.
       run: async (job) => {
         const player = job.number('playerId');
         const directory = String(job.payload['directory'] ?? '');
@@ -831,10 +792,6 @@ const make = Effect.gen(function* () {
       },
     });
 
-    // A deleted rider's folder: activities, exports, media and the avatar. Player IDs
-    // are never reused, so the folder cannot belong to a newer rider. Playback recordings
-    // live in the shared playbacks folder; the deletion lists their IDs. Jobs queued before
-    // that carry no list.
     register('rider_cleanup', {
       concurrency: 1,
       attempts: 5,
@@ -859,8 +816,6 @@ const make = Effect.gen(function* () {
       },
     });
 
-    // Legacy completions finished by the storage migration create their deliveries at
-    // runtime, where the operator configuration is known.
     register('completion_deliveries', {
       concurrency: 1,
       attempts: 3,
@@ -893,9 +848,6 @@ const make = Effect.gen(function* () {
     issueMedia: Effect.fn('ActivitiesService.issueMedia')(function* (id: string) {
       return issueMedia(id);
     }),
-    /** issued -> receiving -> consumed; a failed write releases the claim for retry.
-  Validate again after reading the body: deleting the activity must not recreate its media.
-  */
     receiveMedia: Effect.fn('ActivitiesService.receiveMedia')(function* (
       id: string,
       token: Buffer,
@@ -903,15 +855,9 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => receiveMedia(id, token, read));
     }),
-    /** A completed activity is immutable: the same save returns the existing result;
-  a changed payload or FIT payload is a conflict.
-  */
     finalized: Effect.fn('ActivitiesService.finalized')(function* (activity: Activity) {
       return finalized(activity);
     }),
-    /** Saves from requests run one per event-loop turn: a group of riders that finish
-  together cannot hold the main thread for the whole group.
-  */
     saveInTurn: Effect.fn('ActivitiesService.saveInTurn')(function* (
       activity: Activity,
       finish: boolean,
@@ -919,7 +865,6 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => saveInTurn(activity, finish, validate));
     }),
-    /** Draft edits, durable completion and discard are distinct from ending a ride. */
     save: Effect.fn('ActivitiesService.save')(function* (activity: Activity, finish: boolean) {
       return save(activity, finish);
     }),
@@ -933,9 +878,6 @@ const make = Effect.gen(function* () {
     ) {
       return findActivity(...values);
     }),
-    /** The rows go in one transaction with a cleanup job; the job removes the files.
-  Historical streak and power-curve contributions stay.
-  */
     deleteActivity: Effect.fn('ActivitiesService.deleteActivity')(function* (id: bigint, player: number) {
       return deleteActivity(id, player);
     }),
@@ -969,7 +911,6 @@ const make = Effect.gen(function* () {
     ) {
       return findOwnedActivityFile(...values);
     }),
-    /** Reserve the row, write the file durably, then mark the row ready. */
     saveImage: Effect.fn('ActivitiesService.saveImage')(function* (player: number, activity: string, jpg: Uint8Array) {
       return yield* Effect.promise(() => saveImage(player, activity, jpg));
     }),
@@ -993,14 +934,12 @@ const make = Effect.gen(function* () {
     companion: Effect.fn('ActivitiesService.companion')(function* (activity: Activity, details: boolean = false) {
       return companion(activity, details);
     }),
-    /** A rider's own activities for the web app. The rider owns them, so fitness privacy does not apply. */
     own: Effect.fn('ActivitiesService.own')(function* (player: number, id?: string, page?: number) {
       return own(player, id, page);
     }),
     ownDetail: Effect.fn('ActivitiesService.ownDetail')(function* (player: number, id: string) {
       return ownDetail(player, id);
     }),
-    /** The canonical FIT payload of an own activity, with a filename safe for a download header. */
     ownFit: Effect.fn('ActivitiesService.ownFit')(function* (player: number, id: string) {
       return ownFit(player, id);
     }),

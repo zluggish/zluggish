@@ -19,7 +19,6 @@ const make = Effect.gen(function* () {
 
   const sessions = new Map<string, WebSession>();
 
-  /** Web sessions kept in all, and for one rider; a rider's newest sign-in ends their oldest session. */
   const limit = 10_000;
   const perRider = 20;
 
@@ -31,7 +30,6 @@ const make = Effect.gen(function* () {
     return repositories.cryptoRepository.sha256(id);
   }
 
-  /** A restart empties the map; a session found in the database is loaded back into it. */
   function restore(id: string) {
     const row = Schema.decodeUnknownSync(
       Schema.NullOr(Schema.Struct({ csrf: Schema.String, identity: Schema.String, expires: Schema.Finite })),
@@ -41,7 +39,6 @@ const make = Effect.gen(function* () {
       return;
     }
 
-    // A session of a disabled, deleted or revoked rider is never loaded back.
     if (!accounts.identity(row.identity)) {
       accounts.db.prepare('DELETE FROM web_session WHERE id_hash = ?').run(hash(id));
 
@@ -72,9 +69,6 @@ const make = Effect.gen(function* () {
     return session;
   }
 
-  /** Ends every session whose identity no longer signs in: the account was disabled, deleted,
-  its sessions revoked or its password changed. Only one rider's sessions when a player is given.
-  */
   function prune(player?: number) {
     const prefix = player === undefined ? '' : `${player}:`;
     const identities = new Set(
@@ -105,7 +99,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Keeps a rider's newest sessions, leaving room for one more. */
   function trim(identity: string) {
     const old = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id_hash: Schema.String })))(
       accounts.db
@@ -179,7 +172,6 @@ const make = Effect.gen(function* () {
     }
     const user = accounts.identity(session.identity);
 
-    // An identity change (password, role, enabled state, revocation) ends the session and its confirmation.
     if (!user) {
       end(id);
     }
@@ -256,9 +248,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-/** Only signed-in users hold server state. Anonymous requests use a double-submit CSRF
-cookie, so requests without cookies cannot fill this store.
-*/
 export class WebSessionsService extends Context.Service<WebSessionsService, Effect.Success<typeof make>>()(
   'zluggish/WebSessionsService',
 ) {

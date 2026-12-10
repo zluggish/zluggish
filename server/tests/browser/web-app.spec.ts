@@ -26,7 +26,6 @@ for (const existing of [false, true]) {
       await Promise.all([web, game].flatMap((s) => (s.listening ? [] : [once(s, 'listening')])));
       const address = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(web.address());
       const gameAddress = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(game.address());
-      // Loopback URLs are secure contexts even over HTTP. Only the socket uses loopback here.
       const origin = `http://zluggish.test:${address.port}`;
       const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP zluggish.test 127.0.0.1'] });
       t.after(() => browser.close());
@@ -109,8 +108,6 @@ for (const existing of [false, true]) {
           await route.continue();
         });
 
-        // Menu links stay active during a load. Back must replace the queued
-        // Profile destination with Settings, without adding a history entry.
         await navigate('Settings');
         await started.promise;
         await navigate('Profile');
@@ -145,8 +142,6 @@ for (const existing of [false, true]) {
         await page.getByRole('heading', { name: 'Configuration', exact: true }).waitFor();
         assert.equal(new URL(page.url()).pathname, '/manage/server');
         assert.equal(writes, 1);
-        // The mutation finishes once, then the final destination loads. Its
-        // success message must not leak into the destination's UI.
         assert.equal(await page.getByText(/Ghosts turned (on|off)\./).count(), 0);
         await navigate('Settings');
         await ghosts.waitFor();

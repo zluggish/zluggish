@@ -31,7 +31,6 @@ const make = Effect.gen(function* () {
     return repositories.profileRepository.save(...args);
   });
 
-  /** Profiles that exist only in memory, such as bots, by player ID. */
   const synthetic = repositories.profileRepository.synthetic;
 
   const forViewer = Effect.fn('ProfilesService.forViewer')(function* (
@@ -83,8 +82,6 @@ const make = Effect.gen(function* () {
       publicProfile.weightInGrams = profile.weightInGrams;
     }
 
-    // The game stands an avatar up to sprint above twice its FTP, so a bot without one sprints at any power.
-    // Bots are nobody's personal data; clones of real riders do not set the bit and stay hidden.
     if (synthetic.has(profile.id) && profile.privacyBits & 4n) {
       publicProfile.ftp = profile.ftp;
     }

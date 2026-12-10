@@ -13,7 +13,6 @@ const config: Config = {
   trailingSlash: true,
   organizationName: 'zluggish',
   projectName: 'zluggish',
-  // The repository's media/ folder holds the logo and the screenshots.
   staticDirectories: ['../../media'],
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',
@@ -26,8 +25,8 @@ const config: Config = {
         docs: {
           path: '../../docs',
           routeBasePath: '/',
+          exclude: ['adr/**', '**/_*.{js,jsx,ts,tsx,md,mdx}', '**/_*/**'],
           sidebarPath: './sidebars.ts',
-          // A string editUrl would add the ../../docs path from the site folder to the URL.
           editUrl: ({ docPath }) => `${repository}/edit/main/docs/${docPath}`,
         },
         blog: false,

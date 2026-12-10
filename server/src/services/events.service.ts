@@ -44,9 +44,6 @@ const make = Effect.gen(function* () {
     return repositories.eventsRepository.findNotification(...values);
   });
 
-  /** Listing expiry only hides notifications. Updates can mark read or unread;
-  meetup edits reset unread and invite removal deletes the corresponding rows.
-  */
   const notifications = Effect.fn('EventsService.notifications')(function* (player: number, now = Date.now()) {
     return (yield* notificationsForPlayer(player)).flatMap((row) => {
       const text = Schema.decodeUnknownSync(Schema.String)(row.json);
@@ -113,7 +110,6 @@ const make = Effect.gen(function* () {
       .map((row) => decodeMeetup(JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json))));
   });
 
-  /** Store a meetup with its invite counts. Runs inside the caller's transaction. */
   function saveEvent(event: Meetup) {
     const accepted = event.eventInvites.filter((invite) => invite.status === 'ACCEPTED');
     event.acceptedTotalCount = accepted.length;
@@ -388,8 +384,6 @@ const make = Effect.gen(function* () {
     yield* broadcast(next);
   });
 
-  // Any existing decision may change. The organizer remains accepted when updating
-  // the invite list; retained invitees keep decisions, new invitees start pending.
   const respondToInvite = Effect.fn('EventsService.respondToInvite')(function* (
     event: Meetup,
     playerId: number,

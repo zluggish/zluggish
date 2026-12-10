@@ -48,6 +48,5 @@ export async function assertProtocol(path: string, response: Response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   const message = fromBinary(schema, bytes);
   assert.equal(message.$typeName, schema.typeName);
-  // A HTML error page with a 200 status must not pass as a protocol response.
   assert.equal(message.$unknown, undefined);
 }

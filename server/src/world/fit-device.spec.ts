@@ -7,7 +7,6 @@ import { test } from 'node:test';
 
 const fit = new Uint8Array(readFileSync(new URL('../../tests/fixtures/ride.fit', import.meta.url)));
 
-/** The numbers of the messages in the FIT profile. */
 const FILE_ID = 0;
 
 const DEVICE_INFO = 23;
@@ -43,7 +42,6 @@ await test('the device of garmin_device.txt is read, and anything incomplete or 
   assert.equal(parseDeviceIdentity(''), null);
 });
 
-/** A file like the game writes: a file_id and a device_info that both name a device with a serial number. */
 const withDevice = () => {
   const encoder = new Encoder();
   const timeCreated = new Date(Date.UTC(2026, 10, 1));

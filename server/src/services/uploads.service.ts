@@ -30,11 +30,6 @@ const isoDate = (value: string | null | undefined) =>
 
 const title = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
 
-/** Provider duplicate behavior. An ambiguous delivery
-retries automatically only for a provider that reliably rejects duplicates or accepts an
-idempotency key. No provider is verified yet, so every ambiguous delivery needs an
-operator decision.
-*/
 export const automaticAmbiguousRetry: Record<UploadProvider, boolean> = {
   strava: false,
   freeStrava: false,
@@ -44,10 +39,8 @@ export const automaticAmbiguousRetry: Record<UploadProvider, boolean> = {
   zwift: false,
 };
 
-/** One delivery attempt. Steps of a multi-request provider persist before the next request. */
 type Attempt = { activity: number; provider: UploadProvider; token: string; delivery: Delivery; signal: AbortSignal };
 
-/** Throws DeliveryRefusedError when the response proves that the provider rejected the request. */
 async function checked(response: Response, code: string) {
   if (response.ok) {
     return response;
@@ -85,7 +78,6 @@ const make = Effect.gen(function* () {
   const workoutsService = yield* WorkoutsService;
   const jobs = yield* JobsService;
 
-  /** Remember the id of the activity a provider created; a failure is only reported because the upload already happened. */
   function rememberRemote(attempt: Attempt | undefined, id: string | null) {
     if (!attempt || !id) {
       return;
@@ -156,9 +148,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Upload a finished activity on the rider's request. A sent or ambiguous delivery uploads
-  again only with `again`: the provider may already hold the activity.
-  */
   function request(player: number, activity: number, provider: UploadProvider, again: boolean) {
     immediate(repositories.db, () => {
       const stored = repositories.activitiesRepository.fit(activity);
@@ -208,9 +197,6 @@ const make = Effect.gen(function* () {
     return drain();
   }
 
-  /** Imported and older finished activities may predate completion records. Reading
-  their metadata must not replay completion rewards or automatic deliveries.
-  */
   function uploadPayload(activity: number) {
     const saved = repositories.completionRepository.get(BigInt(activity));
 
@@ -222,9 +208,6 @@ const make = Effect.gen(function* () {
     return row?.end_date ? repositories.protobufRepository.decode(ActivitySchema, row) : null;
   }
 
-  /** Failed deliveries become pending. Ambiguous ones need explicit confirmation: the
-  provider may already hold the activity.
-  */
   function retry(player: number, ambiguous = false) {
     immediate(repositories.db, () => {
       for (const { activity, provider } of repositories.uploadsRepository.retry(player, ambiguous)) {
@@ -235,7 +218,6 @@ const make = Effect.gen(function* () {
     return drain();
   }
 
-  /** Remove a credential and cancel the pending deliveries that depended on it. */
   function disconnect(player: number, file: RemovableCredentialFile) {
     immediate(repositories.db, () => {
       repositories.riderDocuments.remove(player, file);
@@ -247,9 +229,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** After a consent or credential change: cancel pending deliveries to providers that
-  are no longer configured. A delivery job checks consent again before it sends.
-  */
   function revoke(player: number) {
     const allowed: Array<string> = configured(player);
 
@@ -262,7 +241,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Startup: no request is in flight, so an earlier send has an unknown result. */
   function startNow() {
     const interrupted = repositories.uploadsRepository.interrupted();
     const paused = repositories.systemFlagsRepository.get(SystemFlag.UploadPause);
@@ -302,8 +280,6 @@ const make = Effect.gen(function* () {
     const provider = Schema.decodeUnknownSync(Schema.Enum(UploadProvider))(job.text('provider'));
     const token = job.claim.token;
 
-    // Check the claim, the delivery and consent, and commit sending, in one short
-    // transaction. A replacement handler never sends a delivery that is sending.
     const start = immediate(repositories.db, () => {
       if (!job.valid()) {
         return null;
@@ -344,7 +320,6 @@ const make = Effect.gen(function* () {
       return;
     }
 
-    // sending must survive a power loss before the provider can receive the activity.
     await repositories.durabilityRepository.flush();
 
     let outcome: 'sent' | 'failed' | 'ambiguous' = 'sent';
@@ -362,7 +337,6 @@ const make = Effect.gen(function* () {
     } catch (error) {
       failure = error;
 
-      // Unreadable credentials stop the delivery before anything is sent.
       if (error instanceof UnreadableCredentialsError) {
         outcome = 'failed';
         code = 'credentials_unreadable';
@@ -372,7 +346,6 @@ const make = Effect.gen(function* () {
       }
     }
 
-    // The provider result is the truth even when the lease expired during the request.
     repositories.uploadsRepository.record(activity, provider, token, outcome, code);
     job.commit();
 
@@ -414,19 +387,16 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Whether this rider let Garmin Connect receive the photos of a ride. */
   function sendsGarminPhotos(player: number): boolean {
     const settings = SettingsService.resolveRiderSettings(context.config.riderDefaults, context.settings.read(player));
 
     return settings.uploads.garmin.photos.enabled;
   }
 
-  /** Ride photos are opt-in: with `uploads.garmin.photos.enabled` off, Garmin gets only the FIT file. */
   function garminPhotos(player: number, activity: number) {
     return sendsGarminPhotos(player) ? photosNow(player, activity) : [];
   }
 
-  /** Ready photos and videos only: a reserved row may have no complete file yet. */
   function photosNow(player: number, activity: number) {
     const stored = repositories.activitiesRepository.storageDirectory(activity);
 
@@ -451,15 +421,12 @@ const make = Effect.gen(function* () {
     return paths;
   }
 
-  /** Whether this rider let Garmin Connect receive the FIT file as recorded on their Edge. */
   function sendsGarminDevice(player: number): boolean {
     const settings = SettingsService.resolveRiderSettings(context.config.riderDefaults, context.settings.read(player));
 
     return settings.uploads.garmin.device.enabled;
   }
 
-  /** The device is opt-in: with `uploads.garmin.device.enabled` off, Garmin gets the file of the game, and the
-  chosen model and serial number are kept so they survive turning the setting back on. */
   function forGarmin(player: number, fit: Uint8Array) {
     if (!sendsGarminDevice(player)) {
       return fit;
@@ -614,10 +581,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Two requests: create the official activity, then upload its FIT data. The remote
-  identifier is stored before the upload, so a retry uploads to the same activity and
-  never creates a second one because only the upload failed.
-  */
   async function zwift(player: number, activity: Activity, attempt?: Attempt) {
     const credentials = repositories.connectionsRepository.read(player, 'zwift');
 
@@ -635,7 +598,6 @@ const make = Effect.gen(function* () {
 
     const headers = repositories.zwiftRepository.officialHeaders(token);
 
-    // A profile read has no remote effect: any failure before creation is a refusal.
     let official: bigint;
 
     try {
@@ -712,7 +674,6 @@ const make = Effect.gen(function* () {
   registerJobs(jobs);
 
   return {
-    /** Deliver through another job runner too. For tests. */
     registerJobs: Effect.fn('UploadsService.registerJobs')(function* (runner: JobsService['Service']) {
       registerJobs(runner);
     }),
@@ -726,9 +687,6 @@ const make = Effect.gen(function* () {
     forActivity: Effect.fn('UploadsService.forActivity')(function* (player: number, activity: number) {
       return forActivity(player, activity);
     }),
-    /** Upload a finished activity on the rider's request. A sent or ambiguous delivery uploads
-  again only with `again`: the provider may already hold the activity.
-  */
     request: Effect.fn('UploadsService.request')(function* (
       player: number,
       activity: number,
@@ -737,23 +695,15 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => request(player, activity, provider, again));
     }),
-    /** Failed deliveries become pending. Ambiguous ones need explicit confirmation: the
-  provider may already hold the activity.
-  */
     retry: Effect.fn('UploadsService.retry')(function* (player: number, ambiguous: boolean = false) {
       return yield* Effect.promise(() => retry(player, ambiguous));
     }),
-    /** Remove a credential and cancel the pending deliveries that depended on it. */
     disconnect: Effect.fn('UploadsService.disconnect')(function* (player: number, file: RemovableCredentialFile) {
       return disconnect(player, file);
     }),
-    /** After a consent or credential change: cancel pending deliveries to providers that
-  are no longer configured. A delivery job checks consent again before it sends.
-  */
     revoke: Effect.fn('UploadsService.revoke')(function* (player: number) {
       return revoke(player);
     }),
-    /** Startup: no request is in flight, so an earlier send has an unknown result. */
     start: Effect.fn('UploadsService.start')(function* () {
       return startNow();
     }),
@@ -790,17 +740,12 @@ const make = Effect.gen(function* () {
     intervals: Effect.fn('UploadsService.intervals')(function* (player: number, activity: Activity) {
       return yield* Effect.promise(() => intervals(player, activity));
     }),
-    /** Two requests: create the official activity, then upload its FIT data. The remote
-  identifier is stored before the upload, so a retry uploads to the same activity and
-  never creates a second one because only the upload failed.
-  */
     zwift: Effect.fn('UploadsService.zwift')(function* (player: number, activity: Activity, attempt?: Attempt) {
       return yield* Effect.promise(() => zwift(player, activity, attempt));
     }),
   };
 });
 
-/** Only one planned workout for the activity's day, or an exact unique title, pairs. */
 export class UploadsService extends Context.Service<UploadsService, Effect.Success<typeof make>>()(
   'zluggish/UploadsService',
 ) {

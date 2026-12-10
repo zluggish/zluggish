@@ -17,7 +17,6 @@ const make = Effect.gen(function* () {
     return files.statSync(path).size;
   });
 
-  /** Stream the inclusive byte range of path, for files too large to hold in memory. */
   const readStream = Effect.fn('FilesService.readStream')(function* (
     path: string,
     range: { start: number; end: number },
@@ -33,7 +32,6 @@ const make = Effect.gen(function* () {
     return files.readFileSync(path, 'utf8');
   });
 
-  /** Write path durably; an existing file is kept unless replace is set. */
   const write = Effect.fn('FilesService.write')(function* (
     path: string,
     data: string | Uint8Array,

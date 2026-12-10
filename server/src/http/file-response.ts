@@ -3,7 +3,6 @@ import { FilesService } from '#src/services/files.service';
 import type { Context } from 'hono';
 import { Readable } from 'node:stream';
 
-// A single `bytes=` range, as the game requests for large mochi files. Anything else is served in full.
 export function byteRange(
   header: string | undefined,
   size: number,
@@ -35,10 +34,6 @@ export function byteRange(
   return start < size ? { start, end } : 'unsatisfiable';
 }
 
-/**
-Respond with a file on disk, streamed instead of read whole, honouring a single byte range.
-Callers check that the file exists and may be served; headers are added to every response.
-*/
 export const fileResponse = Effect.fn('fileResponse')(function* (
   c: Context,
   path: string,

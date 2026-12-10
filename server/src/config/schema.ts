@@ -71,12 +71,10 @@ const seconds = NonNegativeInt.check(
   satisfies((value: number) => value === 0 || value >= 10, t('schema_interval_invalid')),
 );
 
-// Empty optional paths select built-in resources or disable the feature.
 const optionalPath = Schema.Union([Schema.Literal(''), NonBlank]);
 
 const optionalHost = Schema.NullOr(listenerHost).pipe(withDefault(null));
 
-/** A strict section whose fields all have defaults: an absent section decodes as `{}`. */
 function section<const Fields extends Schema.Struct.Fields>(fields: Fields) {
   const struct = Schema.Struct(fields);
 

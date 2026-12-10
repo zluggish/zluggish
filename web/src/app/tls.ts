@@ -11,7 +11,6 @@ export const tlsStatus = z.object({
       notBefore: z.string(),
       notAfter: z.string(),
       hosts: z.array(z.string()),
-      /** Such as `ECDSA P-256`. */
       key: z.string(),
     })
     .nullable(),

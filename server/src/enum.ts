@@ -190,7 +190,6 @@ export const UploadState = {
 
 export type UploadState = (typeof UploadState)[keyof typeof UploadState];
 
-/** Rider state stored in rider_document rows. Names match the legacy rider files. */
 export const RiderDocumentName = {
   ProfileBin: 'profile.bin',
   AchievementsBin: 'achievements.bin',
@@ -215,7 +214,6 @@ export const RiderDocumentName = {
 
 export type RiderDocumentName = (typeof RiderDocumentName)[keyof typeof RiderDocumentName];
 
-/** Plain-text secrets in legacy files. The database stores them encrypted. */
 export const SecretDocuments: ReadonlyArray<RiderDocumentName> = [
   'strava_token.txt',
   'strava4_session.txt',

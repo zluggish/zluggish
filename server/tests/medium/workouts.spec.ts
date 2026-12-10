@@ -188,7 +188,6 @@ await test('F07 automatic login deadline cancels provider work without replacing
         }
       }),
   );
-  // AbortSignal's timer is unref'ed; keep the test alive until the deadline fires.
   const keepAlive = setTimeout(() => {}, 1000);
 
   try {
@@ -383,7 +382,6 @@ await test("a TrainingPeaks export folder inside server storage cannot copy anot
   const web = mediumWeb(f, f.rider);
   const victim = resolve(f.profiles.folder(f.other.player_id), 'customworkouts');
   new AssetFiles().writeDurable(resolve(victim, 'private.zwo'), xml);
-  // A link outside storage resolves to the same folder; a junction needs no privileges on Windows.
   const link = resolve(f.config.storageDir, '../linked');
   symlinkSync(victim, link, 'junction');
 

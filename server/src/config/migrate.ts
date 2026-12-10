@@ -56,7 +56,6 @@ function camelCase(key: string) {
   return key.replaceAll(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
 
-// Legacy bot documents are data, not executable configuration.
 const decodeLegacyJson = Schema.decodeUnknownSync(Schema.Json);
 
 type LegacyValue = typeof Schema.Json.Type;
@@ -307,14 +306,9 @@ export function migrationCandidate(options: MigrationOptions) {
     }
   }
 
-  // Deliberately ignore *.jsonc: only original pre-JSONC inputs are supported.
   return { config, preferences, output, source: renderConfig(config) };
 }
 
-/** Checkpoints are durable evidence, not a separate mutable status:
-no journal -> journal prepared -> settings migration ID committed -> output linked -> journal removed.
-Resume repeats idempotent effects; changed output refuses continuation. Startup blocks on the journal.
-*/
 export async function migrateConfig(options: MigrationOptions) {
   if (options.dryRun) {
     const candidate = migrationCandidate(options);

@@ -87,7 +87,6 @@ await test('accepts a download only when Zwift signed it', async () => {
     AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve([zwift, 'ab'.repeat(32)])),
     /not signed by Zwift/,
   );
-  // The game's certificate does not vouch for Companion.
   await assert.rejects(
     AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve(releaseSources.zwift.publishers)),
     /not signed by Zwift/,

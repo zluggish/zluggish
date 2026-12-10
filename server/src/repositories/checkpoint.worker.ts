@@ -7,8 +7,6 @@ const options = Schema.decodeUnknownSync(
   Schema.Struct({ path: Schema.String, intervalMs: Schema.Finite, thresholdBytes: Schema.Finite }),
 )(workerData);
 
-// A second connection checkpoints, so the main thread never copies WAL pages.
-// PASSIVE does not wait for readers or writers; a long reader only delays progress.
 const db = new DatabaseSync(options.path, { timeout: 1000 });
 let last = performance.now();
 

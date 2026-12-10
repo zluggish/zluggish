@@ -3,8 +3,6 @@ import { DummyDriver, Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryComp
 import type { Compilable } from 'kysely';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
-// Build typed SQLite queries without introducing asynchronous execution into
-// synchronous transactions shared by the server's repositories.
 export const query = new Kysely<Database>({
   dialect: {
     createAdapter: () => new SqliteAdapter(),
@@ -66,8 +64,6 @@ export class SqliteExecutor {
     const { statement, parameters } = this.prepare(builder, true);
     const result = statement.run(...parameters);
 
-    // Always read write results as bigint: SQLite can commit an insert before
-    // throwing while converting an oversized lastInsertRowid to Number.
     return { changes: safeNumber(result.changes), lastInsertRowid: safeNumber(result.lastInsertRowid) };
   }
 }

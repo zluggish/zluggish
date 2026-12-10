@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** A certificate fingerprint in groups of four hex digits, easy to compare against another screen. */
   let { value, label }: { value: string; label: string } = $props();
 
   const groups = $derived(value.replaceAll(':', '').match(/.{1,4}/g) ?? []);
@@ -37,7 +36,6 @@
     letter-spacing: 0.06em;
     font-variant-numeric: tabular-nums;
   }
-  /* Eight groups a row on wide screens: the SHA-256 value fits in two rows. */
   @media (min-width: 40rem) {
     p {
       grid-template-columns: repeat(8, max-content);

@@ -163,7 +163,6 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
   const web = mediumWeb(f, f.rider);
   const anonymous = createWebApp(f);
 
-  // Without a session, reads are unauthorized and writes already fail the CSRF check.
   for (const [path, method, expected] of [
     ['/api/me/uploads', 'GET', 401],
     ['/api/me/uploads/retry', 'POST', 403],
@@ -210,7 +209,6 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
   assert.deepEqual(await tested.json(), { valid: false });
   assert.equal(check.mock.calls[0]?.arguments[0], 'session-cookie');
 
-  // Strava rotates the session cookie; the newest value replaces the stored one.
   const rotateCookie = check.mock.calls[0]?.arguments[1];
   assert.ok(rotateCookie);
   rotateCookie('rotated-cookie');
@@ -221,7 +219,6 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
   check.mock.mockImplementation(() => Effect.die(new Error('offline')));
   assert.equal(await responseStatus(web.request('/api/me/connections/strava/test', 'POST', {})), 503);
 
-  // With both providers configured, the one the user syncs becomes the game's provider.
   f.effects.runSync(ConnectionsService.use((service) => service.save(f.rider.player_id, 'intervals', ['42', 'key'])));
   f.settings.save(f.rider.player_id, { 'workouts.trainingpeaks.bridgeFolder': '/missing-folder' });
   assert.equal(
@@ -371,7 +368,6 @@ await test('credentials written with another key ask the rider to enter them aga
   });
   assert.equal(warn.mock.calls[0]?.arguments[0], 'connections.unreadable');
 
-  // The secret cannot be kept, so it must be entered again.
   assert.equal(
     await responseStatus(request('/api/me/connections/garmin', 'PUT', { username: 'athlete', secret: '' })),
     400,

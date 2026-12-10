@@ -22,7 +22,6 @@ import type { KeyObject } from 'node:crypto';
 import { promisify } from 'node:util';
 import { closeSync, createReadStream, openSync, readSync } from 'node:fs';
 
-/** A public key that verifies signatures, such as a Cloudflare Access signing key. */
 export type PublicKey = KeyObject;
 
 const generateKeyPairAsync = promisify(generateKeyPair);
@@ -35,7 +34,6 @@ export interface CertificateFacts {
   readonly notBefore: Date;
   readonly notAfter: Date;
   readonly hosts: ReadonlyArray<string>;
-  /** The key algorithm and size, such as `ECDSA P-256` or `RSA 2048-bit`. */
   readonly key: string;
 }
 
@@ -98,7 +96,6 @@ export class CryptoRepository {
     }
   }
 
-  /** An RSA public key from a JSON Web Key, as Cloudflare Access publishes its signing keys. */
   rsaPublicKey(jwk: { kty: string; n: string; e: string }): KeyObject {
     const key = createPublicKey({ key: jwk, format: 'jwk' });
 
@@ -109,7 +106,6 @@ export class CryptoRepository {
     return key;
   }
 
-  /** Whether `signature` is an RS256 (RSA PKCS #1 v1.5 with SHA-256) signature of `data` by `key`. */
   verifyRs256(data: string, signature: Uint8Array, key: KeyObject) {
     return verify('sha256', Buffer.from(data, 'utf8'), key, signature);
   }
@@ -157,7 +153,6 @@ export class CryptoRepository {
     const plain = Buffer.concat([decipher.update(bytes.subarray(16)), decipher.final()]);
     let text: string;
 
-    // CFB8 has no integrity check: a wrong key yields bytes that are almost never valid UTF-8.
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(plain);
     } catch (error) {
@@ -180,7 +175,6 @@ export class CryptoRepository {
     return [first, second];
   }
 
-  /** AES-256-GCM: 12-byte IV, 16-byte tag, ciphertext. Tampering fails decryption. */
   encryptSecret(key: Uint8Array, data: Uint8Array) {
     if (key.length !== 32) {
       throw new Error(t('invalid_secret_key'));
@@ -257,7 +251,6 @@ export class CryptoRepository {
     return hash.digest();
   }
 
-  /** Whether a DER certificate holds the DER SubjectPublicKeyInfo `publicKey`. */
   certificateHasPublicKey(certificate: Uint8Array, publicKey: Uint8Array) {
     try {
       const actual = new X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' });
@@ -268,10 +261,6 @@ export class CryptoRepository {
     }
   }
 
-  /**
-  Check one APK Signature Scheme v2 or v3 signature over `data` with a DER SubjectPublicKeyInfo key. `algorithm` is
-  the scheme's signature algorithm ID. Returns null for an algorithm this check does not support.
-  */
   verifyApkSignature(algorithm: number, data: Uint8Array, signature: Uint8Array, publicKey: Uint8Array) {
     const schemes = new Map<number, { hash: string; pss?: number }>([
       [0x01_01, { hash: 'sha256', pss: 32 }],
@@ -312,7 +301,6 @@ export class CryptoRepository {
     return createHash('sha1').update(data).digest();
   }
 
-  /** A new ECDSA P-256 key pair: the public key as DER SubjectPublicKeyInfo, the private key as PKCS #8 PEM. */
   async generateEcKeyPair() {
     const { publicKey, privateKey } = await generateKeyPairAsync('ec', {
       namedCurve: 'prime256v1',
@@ -323,7 +311,6 @@ export class CryptoRepository {
     return { publicKey, privateKey };
   }
 
-  /** A DER-encoded ECDSA signature over SHA-256, as ecdsa-with-SHA256 certificates carry. */
   signEcdsaSha256(data: Uint8Array, privateKeyPem: string) {
     return sign('sha256', data, createPrivateKey(privateKeyPem));
   }
@@ -362,7 +349,6 @@ export class CryptoRepository {
     return Buffer.concat([cipher.update(payload), cipher.final(), cipher.getAuthTag()]);
   }
 
-  /** Reject unauthenticated packets before exposing plaintext to callers. */
   decryptPacketPayload(payload: Uint8Array, key: Uint8Array, nonce: Uint8Array, header: Uint8Array) {
     if (payload.length < 4) {
       throw new Error(t('missing_packet_authentication_tag'));

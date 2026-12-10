@@ -19,7 +19,6 @@
     administrator,
   }: {
     api: Api;
-    /** `/install/android`, `/install/android-rooted` or `/install/ios`. */
     path: string;
     navigate: (path: string) => Promise<void>;
     administrator: boolean;
@@ -34,7 +33,6 @@
 
   const address = $derived(status?.serverAddress ?? '<server-ip>');
 
-  /** The name the server gives the certificate download, so the adb commands match the file. */
   const file = $derived(`zluggish-zwift-${(status?.certificate?.thumbprint ?? '').slice(0, 8).toLowerCase()}.crt`);
 
   let zwift = $state<ZwiftAndroidStatus | null>(null);

@@ -37,7 +37,6 @@ import { UploadsRepository } from '#src/repositories/uploads.repository';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
 import { resolve } from 'node:path';
 
-/** One repository set per account database, shared by every service. */
 export class Repositories {
   readonly loggingRepository = new LoggingRepository();
 

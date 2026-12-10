@@ -1,16 +1,5 @@
 import { resolve } from 'node:path';
 
-/** One folder per activity in the rider folder:
-
-  <rider>/activities/2026-11-22T223716Z_33/activity.fit
-                                          chart.json
-                                          images/<image id>.jpg
-                                          videos/<media id>.mp4|mov
-  <rider>/activities/orphaned/             files the activity-folder migration could not match
-
-The folder name is the activity start in UTC followed by the activity id, so a listing
-sorts by time. It is assigned once (activity.storage_dir) and never changes.
-*/
 export const ActivityStorage = {
   Directory: 'activities',
   Orphaned: 'orphaned',
@@ -33,9 +22,6 @@ function timestamp(value: string | null | undefined) {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= latest ? parsed : null;
 }
 
-/** The folder name of an activity: the first usable date (start, then date, then end),
-else `fallback`.
-*/
 export function activityDirectoryName(
   id: number | bigint,
   dates: ReadonlyArray<string | null | undefined>,

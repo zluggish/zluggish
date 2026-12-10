@@ -74,8 +74,6 @@ export function startRideListeners(runtime: Runtime) {
         world.receive(id, incoming.state);
       }
 
-      // Legacy protobuf exposes an empty message for an omitted state. Reply to
-      // these authenticated packets too, without inventing riding presence.
       const state = incoming.state ?? create(PlayerStateSchema);
 
       for (const payload of world.responses(id, state, incoming.worldTime)) {
@@ -96,15 +94,11 @@ export function startRideListeners(runtime: Runtime) {
       } else {
         world.lifecycle.diagnostic('network.udp_rejected', t('dropped_invalid_datagram'));
       }
-      /* Malformed/unordered datagrams must not terminate the ride listener. */
     }
   });
   udp.bind(config.network.udp.port, config.network.udp.host ?? host);
 
   const sockets = new Set<Socket>();
-  // Validated socket ownership is the connection generation. Accept -> identify ->
-  // validate -> activate (superseding old owner) -> close. Every send/tick/close
-  // checks ownership; TCP close alone never removes relay credentials or ends a ride.
   const active = new Map<bigint, Socket>();
   world.disconnect = (id) => active.get(id)?.destroy();
 
@@ -130,8 +124,6 @@ export function startRideListeners(runtime: Runtime) {
         return;
       }
 
-      // Channel 4 has a one-byte header and a four-byte authentication tag.
-      // Drop unrepresentable messages without consuming a sequence number.
       if (payload.length > 0xff_ff - 5) {
         world.lifecycle.diagnostic('network.tcp_oversized', t('dropped_oversized_relay_message'));
 
@@ -184,7 +176,6 @@ export function startRideListeners(runtime: Runtime) {
               throw new Error(t('unknown_rider'));
             }
 
-            // The stored relay key lets a restarted server accept the existing session.
             const current = world.relays.get(playerId);
 
             if (current && rider.enabled) {

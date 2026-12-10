@@ -16,7 +16,6 @@ const climbSegments = Schema.Record(
   }),
 );
 
-/** The Strava segments of a climb portal road: the climb as ridden from Watopia and from France, by road. */
 export const readClimbSegments = Effect.fn('climbs.segments')(function* (runtime: HttpRuntime) {
   const files = yield* FilesService;
 
@@ -25,7 +24,6 @@ export const readClimbSegments = Effect.fn('climbs.segments')(function* (runtime
   );
 });
 
-/** 'Cauberg (0.8 km / 57 m)' -> the bare name with its length and height; names in another form stay whole. */
 export function climbFacts(label: string) {
   const match = /^(?<name>.+) \((?<km>\d+(?:\.\d+)?) km \/ (?<m>\d+) m\)$/.exec(label);
 
@@ -36,7 +34,6 @@ export function climbFacts(label: string) {
   return { name: match.groups.name ?? label, distanceKm: Number(match.groups.km), elevationM: Number(match.groups.m) };
 }
 
-/** The climb portal roads the launcher offers, with their display names. */
 export const readClimbs = Effect.fn('climbs.read')(function* (runtime: HttpRuntime) {
   const files = yield* FilesService;
 
@@ -45,7 +42,6 @@ export const readClimbs = Effect.fn('climbs.read')(function* (runtime: HttpRunti
   );
 });
 
-/** Read climb profiles from the assets directory; returns {} if the file is missing or unreadable. */
 export const readClimbProfiles = Effect.fn('climbs.profiles')(function* (runtime: HttpRuntime) {
   const files = yield* FilesService;
 
@@ -66,7 +62,6 @@ export type ClimbDetails = {
   profileSource: 'imported' | 'estimated';
 };
 
-/** Compute climb details from a profile or from distance/elevation facts. */
 export function climbDetails(
   facts: { distanceKm: number | null; elevationM: number | null },
   profile: ClimbProfile | undefined,

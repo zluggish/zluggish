@@ -12,7 +12,6 @@ export function startDns(advertisedIp: string, host: string, port = 53, log = ne
   const socket = createSocket(host.includes(':') ? 'udp6' : 'udp4');
   const resolver = new Resolver({ timeout: 2000, tries: 1 });
   resolver.setServers(['1.1.1.1', '1.0.0.1']);
-  // Redirected names and fresh cache hits never wait; only upstream lookups take one of 64 slots.
   const cache = new Map<string, { ip: string; expires: number }>();
   let pending = 0;
 
@@ -39,7 +38,6 @@ export function startDns(advertisedIp: string, host: string, port = 53, log = ne
     try {
       const query = decode(bytes);
 
-      // Stub resolvers send one question per query, which bounds each datagram to one upstream lookup.
       const [question, ...extra] = query.questions ?? [];
 
       if (query.type !== 'query' || !question || extra.length > 0) {
@@ -61,7 +59,6 @@ export function startDns(advertisedIp: string, host: string, port = 53, log = ne
             ip = await resolveUpstream(name, question.type);
 
             if (ip === undefined) {
-              // Every upstream slot is busy; drop the query so the client retries.
               return;
             }
 

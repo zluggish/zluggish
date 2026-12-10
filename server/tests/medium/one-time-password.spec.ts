@@ -41,7 +41,6 @@ await test('a one-time password only lets the rider choose their own password', 
 
   const adminCookie = `zluggish_web_session=${admin.id}`;
 
-  // The browser cannot choose a one-time password: the server makes it.
   const chosenByBrowser = await web.request(
     `${origin}/api/manage/users`,
     post(adminCookie, admin.session.csrf, {
@@ -63,7 +62,6 @@ await test('a one-time password only lets the rider choose their own password', 
   assert.match(rider.one_time_password, codeFormat);
   const code = rider.one_time_password;
 
-  // It is shown once: a retried request gets the user, but not the password.
   const retried = await web.request(`${origin}/api/manage/users`, request);
   assert.equal(retried.status, 201);
   const replay = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(await retried.json());
@@ -74,7 +72,6 @@ await test('a one-time password only lets the rider choose their own password', 
     0,
   );
 
-  // The game cannot ask for a new password, so both game sign-ins refuse the one-time password.
   const token = await f.app.request(tokenPath, {
     method: 'POST',
     body: new URLSearchParams({ username: 'new', password: code }),
@@ -233,7 +230,6 @@ await test('an administrator can reset a password to a one-time password shown o
   assert.equal('one_time_password' in replay, false);
   assert.equal(f.accounts.get(regular.player_id)!.revision, after.revision);
 
-  // Each reset makes a new password and the earlier one stops working.
   const again = Schema.decodeUnknownSync(issued)(
     await f.effects.runPromise(
       service.mutate(admin.id, regular.player_id, 'one-time-password', {
