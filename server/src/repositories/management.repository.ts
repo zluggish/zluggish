@@ -100,9 +100,13 @@ export class ManagementRepository {
   }
 
   /** Every row that belongs to a rider. Documents, bookmarks and access group membership
-  follow the account through their foreign keys. The rider folder is removed by a job.
+  follow the account through their foreign keys. The rider folder and the returned playback
+  recordings, which live in the shared playbacks folder, are removed by a job.
   */
   removeRider(player: number) {
+    const playbacks = this.executor
+      .all(query.selectFrom('playback').select('uuid').where('player_id', '=', player))
+      .map((row) => row.uuid);
     const activities = query.selectFrom('activity').select('id').where('player_id', '=', player);
 
     for (const table of [
@@ -137,6 +141,8 @@ export class ManagementRepository {
     this.executor.run(query.deleteFrom('management_operation').where('actor_player_id', '=', player));
     this.db.prepare("DELETE FROM web_session WHERE identity LIKE ? || ':%'").run(String(player));
     this.executor.run(query.deleteFrom('user').where('player_id', '=', player));
+
+    return playbacks;
   }
 
   operation(actor: number, id: string) {

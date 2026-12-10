@@ -76,6 +76,8 @@ function forViewer(activity: Activity, viewer: number) {
 }
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+/** Matches the IDs the playback upload creates, so a payload cannot name another file. */
+const playbackIdPattern = /^[0-9a-f-]{36}$/;
 
 const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
@@ -821,7 +823,9 @@ const make = Effect.gen(function* () {
     });
 
     // A deleted rider's folder: activities, exports, media and the avatar. Player IDs
-    // are never reused, so the folder cannot belong to a newer rider.
+    // are never reused, so the folder cannot belong to a newer rider. Playback recordings
+    // live in the shared playbacks folder; the deletion lists their IDs. Jobs queued before
+    // that carry no list.
     register('rider_cleanup', {
       concurrency: 1,
       attempts: 5,
@@ -831,6 +835,15 @@ const make = Effect.gen(function* () {
 
         if (context.accounts.get(player)) {
           return;
+        }
+        const playbacks = String(job.payload['playbacks'] ?? '')
+          .split(',')
+          .filter((id) => playbackIdPattern.test(id));
+
+        for (const id of playbacks) {
+          await repositories.filesRepository.removeAsync(
+            resolve(context.config.storageDir, 'playbacks', `${id}.playback`),
+          );
         }
 
         await repositories.filesRepository.removeTreeAsync(context.profiles.folder(player));
