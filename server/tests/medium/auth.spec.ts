@@ -391,3 +391,50 @@ await test('unknown usernames and forged forwarding headers cannot bypass peer l
   }
   assert.equal(verify.mock.callCount(), 0);
 });
+
+await test('game password change shares the password attempt limits', async (t) => {
+  const f = await mediumFixture(t);
+  const headers = f.headers(f.rider);
+  const verify = t.mock.method(f.accounts, 'verify', () => Promise.resolve(false));
+  const change = () =>
+    f.app.request('/api/users/password-reset/', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ current_password: 'wrong', 'password-new': 'new', 'password-confirm': 'new' }),
+    });
+
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await change()).status, 403);
+  }
+  const blocked = await change();
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('Retry-After'), '60');
+  assert.equal(verify.mock.callCount(), 10);
+  assert.equal(f.accounts.get(f.rider.player_id)?.auth_version, f.rider.auth_version);
+});
+
+await test('overlapping game password changes reject before hashing', async (t) => {
+  const f = await mediumFixture(t);
+  const headers = f.headers(f.rider);
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const verify = t.mock.method(f.accounts, 'verify', async () => {
+    started.resolve();
+    await pending.promise;
+
+    return false;
+  });
+  const change = () =>
+    f.app.request('/api/users/password-reset/', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ current_password: 'wrong', 'password-new': 'new', 'password-confirm': 'new' }),
+    });
+  const first = change();
+  await started.promise;
+  const blocked = await change();
+  assert.equal(blocked.status, 429);
+  assert.equal(verify.mock.callCount(), 1);
+  pending.resolve();
+  assert.equal((await first).status, 403);
+});
