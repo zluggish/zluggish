@@ -1,7 +1,7 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
 import { activityMediaSchema } from '#src/dtos/activities.dto';
-import { ApplicationError } from '#src/errors';
+import { ApplicationError, FitTooLargeError, JobError } from '#src/errors';
 import { ActivitySchema, FitnessPrivacy } from '#src/protocol/generated/activity_pb';
 import type { Activity } from '#src/protocol/generated/activity_pb';
 import { ActivityPrivacyType, Sport, StreaksSchema } from '#src/protocol/generated/profile_pb';
@@ -724,6 +724,15 @@ const make = Effect.gen(function* () {
     }
   }
 
+  /** A FIT file too large to process fails its job at once: another attempt cannot succeed. */
+  async function fitJob<T>(work: Promise<T>) {
+    try {
+      return await work;
+    } catch (error) {
+      throw error instanceof FitTooLargeError ? new JobError({ code: 'fit_too_large', retry: false }) : error;
+    }
+  }
+
   const register = (type: JobType, handler: Omit<JobHandler, 'run'> & { run: (job: RunningJob) => Promise<void> }) =>
     Effect.runSync(jobs.register(type, { ...handler, run: (job) => Effect.promise(() => handler.run(job)) }));
 
@@ -740,7 +749,7 @@ const make = Effect.gen(function* () {
           return;
         }
         const player = stored.player;
-        const curve = await FitService.powerBests(stored.fit);
+        const curve = await fitJob(FitService.powerBests(stored.fit));
 
         job.commit(() => {
           if (!repositories.activitiesRepository.findActivity(id, player)) {
@@ -791,7 +800,7 @@ const make = Effect.gen(function* () {
         if (path === null) {
           return;
         }
-        const chart = await FitService.chart(stored.fit);
+        const chart = await fitJob(FitService.chart(stored.fit));
 
         await publish(
           job,

@@ -42,6 +42,13 @@ export class JobError extends Schema.TaggedError<JobError>()('JobError', {
   }
 }
 
+/** A FIT file larger than any real ride, which the chart and power-curve work refuse. */
+export class FitTooLargeError extends Schema.TaggedError<FitTooLargeError>()('FitTooLargeError', {}) {
+  override get message() {
+    return t('errors_fit_too_large');
+  }
+}
+
 export class FitQueueFullError extends Schema.TaggedError<FitQueueFullError>()('FitQueueFullError', {}) {
   override get message() {
     return t('errors_fit_queue_full');
