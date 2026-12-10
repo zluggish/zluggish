@@ -2,7 +2,6 @@ import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Adapted from Kondis: sites/kondis.org/scripts/build-cf-output.mjs.
 const projectRoot = process.cwd();
 const buildDir = join(projectRoot, 'build');
 const outputRoot = join(projectRoot, '.cloudflare/output/v0');
