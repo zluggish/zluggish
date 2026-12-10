@@ -41,6 +41,8 @@ export const StorageFile = {
   Temporary: 'zluggish.db.migrating',
   RestoreMarker: '.restore-in-progress',
   CredentialsKey: 'credentials-key.bin',
+  /** Signs game tokens and other session tokens; created again when missing. */
+  SecretKey: 'secret-key.txt',
 } as const;
 
 export const STORAGE_VERSION = 6;

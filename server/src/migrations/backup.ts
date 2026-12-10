@@ -424,7 +424,9 @@ function closeCurrent(storage: string) {
 /** Offline restore. The caller holds the storage lock. A durable marker blocks startup
 until every required file is in place. The restored database carries the upload pause:
 a delivery can succeed after its backup was made, so no restored delivery is sent
-automatically until an operator clears the pause.
+automatically until an operator clears the pause. The restore also ends every session:
+the backup cannot know which sessions were revoked or which riders were created after it,
+so the signing key is removed and the next start creates a new one.
 */
 export function restoreStorage(
   storage: string,
@@ -476,7 +478,7 @@ function restoreDirectory(
   reached('published');
 
   for (const name of Object.keys(manifest.checksums)) {
-    if (name === StorageFile.Database || name.startsWith(`${CONFIG}/`)) {
+    if (name === StorageFile.Database || name === StorageFile.SecretKey || name.startsWith(`${CONFIG}/`)) {
       continue;
     }
     const target = resolve(storage, name);
@@ -491,6 +493,7 @@ function restoreDirectory(
     sync(config);
   }
 
+  rmSync(resolve(storage, StorageFile.SecretKey), { force: true });
   sync(storage, 'r');
   rmSync(resolve(storage, StorageFile.RestoreMarker));
   sync(storage, 'r');

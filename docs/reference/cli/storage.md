@@ -28,4 +28,6 @@ node server/dist/src/cli/bin.js --storage-dir ./storage uploads resume --confirm
 
 A restored backup cannot know which deliveries the providers received after the backup. For this reason, a restore pauses the uploads. Look at the providers, cancel the deliveries that they already have, then resume the uploads.
 
+A restore also ends every session, so every rider signs in again.
+
 For the complete procedure, see [Back up and restore](../../maintenance/backup-and-restore.md).
