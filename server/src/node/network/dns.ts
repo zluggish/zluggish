@@ -12,41 +12,57 @@ export function startDns(advertisedIp: string, host: string, port = 53, log = ne
   const socket = createSocket(host.includes(':') ? 'udp6' : 'udp4');
   const resolver = new Resolver({ timeout: 2000, tries: 1 });
   resolver.setServers(['1.1.1.1', '1.0.0.1']);
-  // Cache freshness is derived at lookup; handlers acquire/release one admission slot in try/finally.
+  // Redirected names and fresh cache hits never wait; only upstream lookups take one of 64 slots.
   const cache = new Map<string, { ip: string; expires: number }>();
   let pending = 0;
 
-  async function handleMessage(bytes: Buffer, peer: RemoteInfo) {
-    if (bytes.length > 4096 || pending >= 64) {
+  async function resolveUpstream(name: string, type: 'A' | 'AAAA') {
+    if (pending >= 64) {
       return;
     }
     pending++;
 
     try {
+      return (type === 'A' ? await resolver.resolve4(name) : await resolver.resolve6(name))[0] ?? null;
+    } catch {
+      return null;
+    } finally {
+      pending--;
+    }
+  }
+
+  async function handleMessage(bytes: Buffer, peer: RemoteInfo) {
+    if (bytes.length > 4096) {
+      return;
+    }
+
+    try {
       const query = decode(bytes);
 
-      if (query.type !== 'query' || !query.questions?.length || query.questions.length > 16) {
+      // Stub resolvers send one question per query, which bounds each datagram to one upstream lookup.
+      const [question, ...extra] = query.questions ?? [];
+
+      if (query.type !== 'query' || !question || extra.length > 0) {
         return;
       }
       const answers: Array<Answer> = [];
 
-      for (const question of query.questions) {
-        if (question.type !== 'A' && question.type !== 'AAAA') {
-          continue;
-        }
+      if (question.type === 'A' || question.type === 'AAAA') {
         const name = question.name.toLowerCase().replace(/\.$/, '');
-        let ip = redirected.has(name) ? advertisedIp : undefined;
+        let ip: string | null | undefined = redirected.has(name) ? advertisedIp : undefined;
 
         if (!ip) {
           const key = `${name}:${question.type}`;
           const cached = cache.get(key);
-          ip = cached && cached.expires > Date.now() ? cached.ip : undefined;
 
-          if (!ip) {
-            try {
-              ip = (question.type === 'A' ? await resolver.resolve4(name) : await resolver.resolve6(name))[0];
-            } catch {
-              continue;
+          if (cached && cached.expires > Date.now()) {
+            ip = cached.ip;
+          } else {
+            ip = await resolveUpstream(name, question.type);
+
+            if (ip === undefined) {
+              // Every upstream slot is busy; drop the query so the client retries.
+              return;
             }
 
             if (ip) {
@@ -82,8 +98,6 @@ export function startDns(advertisedIp: string, host: string, port = 53, log = ne
       );
     } catch {
       /* Malformed DNS questions do not terminate the listener. */
-    } finally {
-      pending--;
     }
   }
 
