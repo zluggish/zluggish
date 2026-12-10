@@ -345,6 +345,7 @@ const make = Effect.gen(function* () {
       }
       store.update(user.player_id, { pass_hash: hash, password_change_required: 0 });
     });
+    Effect.runSync(sessions.prune(user.player_id));
     Effect.runSync(completion.cancel(user.player_id));
   }
 
@@ -471,6 +472,8 @@ const make = Effect.gen(function* () {
     });
 
     if (committed) {
+      Effect.runSync(sessions.prune(targetId));
+
       if (action === 'disable') {
         Effect.runSync(completion.grant(targetId, permission));
       } else {
@@ -548,6 +551,7 @@ const make = Effect.gen(function* () {
     });
 
     if (removed) {
+      Effect.runSync(sessions.prune(targetId));
       Effect.runSync(completion.cancel(targetId));
       context.profiles.invalidate(targetId);
       context.settings.forget(targetId);
