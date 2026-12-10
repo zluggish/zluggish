@@ -404,7 +404,8 @@ await test('game password change shares the password attempt limits', async (t) 
     });
 
   for (let i = 0; i < 10; i++) {
-    assert.equal((await change()).status, 403);
+    const response = await change();
+    assert.equal(response.status, 403);
   }
   const blocked = await change();
   assert.equal(blocked.status, 429);
@@ -436,5 +437,6 @@ await test('overlapping game password changes reject before hashing', async (t) 
   assert.equal(blocked.status, 429);
   assert.equal(verify.mock.callCount(), 1);
   pending.resolve();
-  assert.equal((await first).status, 403);
+  const finished = await first;
+  assert.equal(finished.status, 403);
 });
