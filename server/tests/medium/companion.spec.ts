@@ -407,3 +407,27 @@ await test('the administrator sees new releases and has the server download and 
   assert.match(alreadyPatched.activity.message ?? '', /com\.zluggish\.companion, not Zwift Companion/);
   assert.equal(alreadyPatched.app, null);
 });
+
+await test('a Companion upload that finishes after its administrator is disabled publishes nothing', async (t) => {
+  const f = runtimeFixture(t);
+  const owner = await administrator(f);
+  const second = await f.accounts.create('Second Admin', 'test-password', 'second');
+  f.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
+  const admin = mediumWeb(f, owner);
+  await f.effects.runPromise(f.effects.runSync(TlsService).start());
+
+  const held = mediumWeb(f, f.accounts.get(second.player_id)!).hold('/api/manage/companion/app', 'PUT', patched);
+  await held.reading;
+  const disabled = await admin.request(`/api/manage/users/${second.player_id}/disable`, 'POST', {
+    operation: crypto.randomUUID(),
+    revision: f.accounts.get(second.player_id)!.revision,
+  });
+  assert.equal(disabled.status, 200);
+  held.release();
+  assert.equal(await responseStatus(held.response), 401);
+
+  const status = companionAdminStatus(await json(admin.request('/api/manage/companion')));
+  assert.equal(status.activity, null);
+  assert.equal(status.app, null);
+  assert.equal(status.original, null);
+});

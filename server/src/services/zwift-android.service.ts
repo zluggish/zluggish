@@ -723,7 +723,10 @@ const make = Effect.gen(function* () {
       upload = undefined;
       await apk.removeTree(session.workspace);
     },
-    async chunk(owner: string, id: string, offset: number, body: ReadableStream<Uint8Array>) {
+    /** Receive one piece. `allowed` says whether the uploader may still add it once the bytes are in, as a session
+    can be revoked while they arrive.
+    */
+    async chunk(owner: string, id: string, offset: number, body: ReadableStream<Uint8Array>, allowed: () => boolean) {
       const receipt = receipts.get(id);
       if (receipt?.owner === owner && receipt.finalOffset === offset) {
         return { id, offset: receipt.size, size: receipt.size };
@@ -748,10 +751,15 @@ const make = Effect.gen(function* () {
         if (bytes !== expected) {
           throw new Error(t('zwift_android_upload_chunk_incomplete'));
         }
+        if (!allowed()) {
+          throw new ApplicationError({ status: 401, message: t('sign_in_again') });
+        }
         await apk.appendUpload(resolve(session.workspace, 'upload'), file, offset);
         session.offset += bytes;
       } catch (error) {
-        throw new ApplicationError({ status: 400, message: message(error) });
+        throw error instanceof ApplicationError
+          ? error
+          : new ApplicationError({ status: 400, message: message(error) });
       } finally {
         try {
           await files.removeAsync(file);

@@ -786,9 +786,14 @@ const make = Effect.gen(function* () {
         : null;
     }),
     /** Receive an upload and start patching it. Resolves once the file is checked; the job runs on. An upload that
-    needs the Java tools downloads them automatically when this system is supported.
+    needs the Java tools downloads them automatically when this system is supported. `allowed` says whether the
+    uploader may still publish once the bytes are in, as a session can be revoked while they arrive.
     */
-    upload: Effect.fn('CompanionService.upload')(function* (body: ReadableStream<Uint8Array>, name: string) {
+    upload: Effect.fn('CompanionService.upload')(function* (
+      body: ReadableStream<Uint8Array>,
+      name: string,
+      allowed: () => boolean,
+    ) {
       if (activity?.state === 'running') {
         throw new ApplicationError({
           status: 409,
@@ -804,6 +809,10 @@ const make = Effect.gen(function* () {
       const plan = yield* Effect.promise(async () => {
         try {
           await apk.receive(body, path, companionUploadLimit);
+
+          if (!allowed()) {
+            throw new ApplicationError({ status: 401, message: t('sign_in_again') });
+          }
           job.info('upload_received', 'Received a Zwift Companion upload', {
             upload: name,
             bytes: (await apk.size(path)) ?? 0,
