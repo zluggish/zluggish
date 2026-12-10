@@ -156,6 +156,38 @@ await test('version 11 never hands out an activity id again', (t) => {
   );
 });
 
+await test('version 11 ignores activity numbers no server handed out', (t) => {
+  const { storage, rider, open } = version10(t);
+  const largest = '9223372036854775807';
+  const before = new DatabaseSync(resolve(storage, 'zluggish.db'));
+  before
+    .prepare("INSERT INTO activity_image (id, player_id, activity_id, state) VALUES (60, 2, ?, 'ready')")
+    .run(BigInt(largest));
+  before
+    .prepare(
+      "INSERT INTO activity_media (id, player_id, activity_id, content_type, state) VALUES (9, 2, ?, 'video/mp4', 'ready')",
+    )
+    .run(BigInt(largest));
+  before.close();
+  write(resolve(rider, 'fit', `${largest} - 2026-08-31-10-00-00.fit`), canonical);
+  write(resolve(rider, 'fit', '4294967296 - 2026-08-31-11-00-00.fit'), canonical);
+  write(resolve(rider, 'images', '60.jpg'), 'planted photo');
+  write(resolve(rider, 'medias', '9.mp4'), 'planted video');
+
+  const db = open();
+  const id = db.prepare("INSERT INTO activity (player_id, name) VALUES (2, 'New')").run().lastInsertRowid;
+
+  assert.equal(id, 4);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM activity_image WHERE id=60').get()?.n, 0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM activity_media WHERE id=9').get()?.n, 0);
+
+  const orphaned = resolve(rider, 'activities', 'orphaned');
+  assert.ok(existsSync(resolve(orphaned, `${largest} - 2026-08-31-10-00-00.fit`)));
+  assert.ok(existsSync(resolve(orphaned, '4294967296 - 2026-08-31-11-00-00.fit')));
+  assert.equal(readFileSync(resolve(orphaned, 'images', '60.jpg'), 'utf8'), 'planted photo');
+  assert.equal(readFileSync(resolve(orphaned, 'videos', '9.mp4'), 'utf8'), 'planted video');
+});
+
 await test('version 11 repeats cleanly after a stop between its file moves and its commit', (t) => {
   const { storage, rider, open } = version10(t);
   const db = new DatabaseSync(resolve(storage, 'zluggish.db'));
