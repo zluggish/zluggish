@@ -123,6 +123,11 @@ await test('a rider uploads a finished activity on request, and uploads it again
     status: 404,
   });
 
+  // Another rider with the same provider connected cannot read this activity's upload status.
+  f.effects.runSync(DocumentsService.use((service) => service.put(f.other.player_id, 'runalyze_token.txt', 'token')));
+  assert.throws(() => f.effects.runSync(uploads.forActivity(f.other.player_id, id)), { status: 404 });
+  assert.throws(() => f.effects.runSync(uploads.forActivity(player, id + 1_000_000)), { status: 404 });
+
   await f.effects.runPromise(uploads.request(player, id, 'runalyze', false));
   assert.equal(f.effects.runSync(uploads.forActivity(player, id))[0]?.state, 'sent');
   await assert.rejects(f.effects.runPromise(uploads.request(player, id, 'runalyze', false)), { status: 409 });

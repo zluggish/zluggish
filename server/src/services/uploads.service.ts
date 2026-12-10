@@ -145,6 +145,10 @@ const make = Effect.gen(function* () {
   }
 
   function forActivity(player: number, activity: number) {
+    if (repositories.activitiesRepository.fit(activity)?.player !== player) {
+      throw new ApplicationError({ status: 404, message: t('activity_not_found') });
+    }
+
     return configured(player).map((provider) => {
       const delivery = repositories.uploadsRepository.get(activity, provider);
 
