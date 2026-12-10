@@ -690,7 +690,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
     if (
       user.pass_hash &&
-      !(await accounts.verify(user, Schema.decodeUnknownSync(Schema.String.pipe(orElse('')))(form.current_password)))
+      !(await verifyPassword(c, user, Schema.decodeUnknownSync(Schema.String.pipe(orElse('')))(form.current_password)))
     ) {
       throw new HTTPException(403);
     }
