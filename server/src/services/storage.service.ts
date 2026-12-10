@@ -160,6 +160,11 @@ const make = Effect.gen(function* () {
       return yield* new ApplicationError({ status: 400 });
     }
     const name = safeName(upload.filename);
+
+    // A deleted rider's folder stays gone.
+    if (!context.accounts.get(id)) {
+      return yield* new ApplicationError({ status: 401 });
+    }
     repositories.filesRepository.write(resolve(context.profiles.folder(id), folder, name), upload.file);
     const existing = repositories.storageRepository.findZfile(id, folder, name);
     const timestamp = Math.floor(Date.now() / 1000);
