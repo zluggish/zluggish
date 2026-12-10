@@ -2,12 +2,8 @@ import { query, SqliteExecutor } from '#src/db/query';
 import type { DatabaseSync } from 'node:sqlite';
 
 export const SystemFlag = {
-  /** Set by restore; stops every automatic delivery until an operator clears it. */
   UploadPause: 'uploads.paused',
   ZwiftUpdatesAllowed: 'zwift.updates_allowed',
-  /** The highest player ID ever deleted. New riders are numbered above it, so a deleted
-  rider's ID, folder and cached state never pass to someone else.
-  */
   RetiredPlayerId: 'accounts.retired_player_id',
 } as const;
 
@@ -33,7 +29,6 @@ export class SystemFlagsRepository {
     );
   }
 
-  /** The highest deleted player ID, or 0. */
   retiredPlayerId() {
     return Number(this.get(SystemFlag.RetiredPlayerId) ?? 0);
   }

@@ -23,7 +23,6 @@ export class SocialRepository {
     );
   }
 
-  /** Ride totals for player; viewers other than the owner see only public rides and no hidden calories. */
   findActivity(player: IntegerInput, since: string, viewer: number | null) {
     const owner = sql<number>`player_id = ${viewer}`;
     const caloriesShown = sql`${owner} or coalesce(fitness_privacy, 0) != ${FitnessPrivacy.HIDE_SENSITIVE_DATA}`;

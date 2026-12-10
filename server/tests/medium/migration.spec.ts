@@ -408,7 +408,6 @@ await test('version 12 adds launcher access groups to an existing database witho
   f.onCleanup(() => db.close());
   assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
   assert.equal(db.prepare('SELECT username FROM user WHERE player_id=7').get()?.username, 'anna@example.com');
-  // A schema-only migration takes no backup.
   assert.equal(existsSync(resolve(f.storage, 'backups')), false);
 
   db.exec(`INSERT INTO access_group (id, name) VALUES (1, 'Berg family');

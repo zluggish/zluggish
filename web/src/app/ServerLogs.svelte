@@ -54,7 +54,6 @@
     return time.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
 
-  /** Long or multi-line values, such as stack traces, fold away under their name. */
   const folded = (value: string) => value.includes('\n') || value.length > 140;
 
   async function refresh() {
@@ -84,7 +83,6 @@
     query = '';
   }
 
-  /** Pointer shortcut from the bar to its entry; the filters and search are the keyboard route. */
   async function reveal(index: number) {
     if (!shown.some((item) => item.index === index)) {
       showAll();
@@ -126,7 +124,6 @@
     {#if errorMessage}<p class="error" role="alert">{errorMessage}</p>{/if}
 
     {#if entries.length}
-      <!-- Every entry as a bar, newest on the left: taller and warmer for warnings and errors. -->
       <div class="profile" aria-hidden="true">
         {#each entries as entry, index (index)}
           <button
@@ -230,7 +227,6 @@
 </div>
 
 <style>
-  /* Severity borrows the training-zone ramp: grey and blue are routine, yellow and red ask for a look. */
   .logs {
     --verbose: #7f8ca0;
     --info: #5aa9ff;
@@ -261,7 +257,6 @@
     margin: 0 0 0.75rem;
   }
 
-  /* The profile: one bar per entry, like a workout's interval chart. */
   .profile {
     display: flex;
     align-items: flex-end;
@@ -580,7 +575,6 @@
     white-space: nowrap;
   }
 
-  /* Phone width: time sits above the message instead of beside it, and the filters take a row of their own. */
   @media (max-width: 560px) {
     .filters {
       display: flex;

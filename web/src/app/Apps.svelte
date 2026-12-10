@@ -99,7 +99,6 @@
     },
   ]);
 
-  /** The system this browser runs on, when Zwift can be set up there: it gets the button, the rest fold away. */
   const featured = $derived(systems.find((row) => row.tag && !row.unavailable) ?? null);
   let others = $state(false);
 
@@ -117,7 +116,6 @@
       api(zwiftAndroidStatus, '/api/install/android'),
     ]);
 
-    // Only the Android row's detail depends on it, so a failure leaves that row saying nothing is published.
     if (zwift.status === 'fulfilled') {
       android = zwift.value;
     }
@@ -242,7 +240,6 @@
 {/if}
 
 <style>
-  /* Two panels side by side once the content area fits them, stacked otherwise. */
   .apps {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
@@ -278,7 +275,6 @@
     font-size: 0.875rem;
   }
 
-  /* The device drawing lights its screen when the page is open on that kind of device. */
   .device {
     flex: none;
     width: 3.25rem;
@@ -300,7 +296,6 @@
   .lead {
     margin: 0 0 1.25rem;
   }
-  /* The detected system gets the one button; the full list is behind a toggle. */
   a.setup {
     align-self: flex-start;
     padding: 0.75rem 1.6rem;
@@ -391,7 +386,6 @@
     color: var(--alarm);
   }
 
-  /* One grouped list per app: the systems read as choices of the same thing, not as separate tiles. */
   .rows {
     margin: 0;
     padding: 0;
@@ -457,11 +451,9 @@
   a.row:hover .chevron {
     stroke: var(--orange);
   }
-  /* The system this browser runs on carries the orange edge: most riders want exactly that row. */
   a.row.here {
     box-shadow: inset 3px 0 0 var(--orange);
   }
-  /* An unsupported system still opens, to explain why. It is muted and never orange. */
   a.row.unavailable .name {
     color: var(--muted);
   }

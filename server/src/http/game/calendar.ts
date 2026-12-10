@@ -28,7 +28,6 @@ const parser = new XMLParser({
   isArray: (name) => name === 'appointment',
 });
 
-// Schedule timestamps use an hour-only offset, which Date.parse does not accept.
 function startTime(start: string) {
   return Date.parse(start.replace(/([+-]\d{2})$/, '$1:00'));
 }

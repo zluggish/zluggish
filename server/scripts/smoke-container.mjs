@@ -9,7 +9,6 @@ assert.equal(spawnSync('python3', ['--version']).error?.code, 'ENOENT');
 
 assert.equal(existsSync('legacy'), false);
 
-// Exercise the installed admin command with production dependencies only.
 const help = spawnSync('zluggish', ['--help'], { encoding: 'utf8' });
 assert.equal(help.status, 0, help.stderr);
 assert.match(help.stdout, /Usage: zluggish/);
@@ -21,8 +20,6 @@ assert.equal(typecheck.status, 0, typecheck.stdout + typecheck.stderr);
 const storageConfig = '/usr/src/app/zluggish/storage/zluggish.config.ts';
 assert.equal(existsSync(storageConfig), false);
 
-// ARM64 runs under QEMU in CI, so module loading and configuration evaluation can take
-// more than ten seconds. Wait until the listener is ready.
 function waitForReady(server) {
   return new Promise((resolve, reject) => {
     let output = '';
@@ -206,7 +203,6 @@ try {
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type'), mime);
 
-    // Every file the stylesheet references (fonts, logo, background) must be bundled and served.
     if (path.endsWith('.css'))
       for (const [, reference] of (await asset.text()).matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
         if (reference.startsWith('data:')) continue;
@@ -230,9 +226,7 @@ try {
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
-// Exercise the local self-signed game listener without changing global TLS verification.
 async function gameFetch(url, init = {}) {
-  // A Request encodes the body (such as URLSearchParams) and its Content-Type the way fetch does.
   const outgoing = new Request(url, init);
   const body = outgoing.body ? Buffer.from(await outgoing.arrayBuffer()) : undefined;
 
@@ -249,7 +243,6 @@ async function gameFetch(url, init = {}) {
         const chunks = [];
         response.on('data', (chunk) => chunks.push(chunk));
         response.on('end', () => {
-          // Node joins nothing, so each Set-Cookie stays separate for getSetCookie().
           const headers = new Headers();
           for (const [name, value] of Object.entries(response.headers))
             for (const item of [value].flat()) headers.append(name, item);

@@ -29,7 +29,6 @@
 
   let typed = $state('');
 
-  /** The server compares the same way: surrounding spaces and letter case do not matter. */
   const armed = $derived(typed.trim().toLowerCase() === who.username.toLowerCase());
 
   const distance = $derived(
@@ -185,7 +184,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* The rider's history reads like the ride summary in the game: big figures, small names under them. */
   .ledger {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -214,7 +212,6 @@
     transition: color 200ms ease-out;
   }
 
-  /* Once the login name matches, a line crosses out each figure the delete removes. */
   .ledger dd {
     position: relative;
     width: fit-content;
@@ -331,7 +328,6 @@
   button.danger:hover:not(:disabled) {
     background: rgb(255 90 70 / 0.14);
   }
-  /* Disabled until the name matches. That is not a busy state, so it gets the not-allowed cursor. */
   button.danger:disabled:not(.busy) {
     cursor: not-allowed;
   }

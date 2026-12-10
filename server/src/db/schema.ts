@@ -1,7 +1,5 @@
 import type { Generated } from 'kysely';
 
-// SQLite returns integers as numbers by default. Writes also accept bigint so
-// protobuf int64 values can reach SQLite without passing through Number.
 type Integer = number | bigint;
 
 type NullableInteger = Integer | null;
@@ -19,7 +17,6 @@ export interface Database {
     enabled: Generated<Integer>;
     revision: Generated<Integer>;
     password_change_required: Generated<Integer>;
-    /** Epoch milliseconds of the last sign-in, in the game or the web app. */
     last_login: Generated<NullableInteger>;
   };
   web_setup_state: { id: number; state: 'unclaimed' | 'complete' };
@@ -244,7 +241,6 @@ export interface Database {
   config_migration: { id: string };
   world_settings: { id: string; value: string; revision: Generated<Integer> };
   rider_document: { player_id: Integer; name: string; data: Uint8Array; encrypted: Generated<Integer> };
-  /** JSON relay nonce history for one relay key, by SHA-256 digest of the key. */
   relay_nonce: { player_id: Integer; key_digest: string; history: string };
   bookmark: { player_id: Integer; course: Integer; sport: Integer; name: string; state: Uint8Array };
   rider_import: { stage: string; player_id: Integer };

@@ -24,13 +24,11 @@ const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
   const messages = yield* MessageService;
 
-  /** A chat connection. All external work is bounded and detached from the ride tick. */
   const open = Effect.fn('ChatService.open')(function* (
     transport: ChatTransport,
     name: string,
     settings: () => ChatSettings,
   ) {
-    // Open admits at most 100 sends; close permanently stops admission. Each settled send releases one slot.
     let pending = 0;
     let stopped = false;
 

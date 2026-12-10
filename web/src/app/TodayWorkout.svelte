@@ -64,18 +64,15 @@
   let syncing = $state(false);
   let syncFailure = $state('');
 
-  /** The segment the pointer or the keyboard picked on each chart, and where the cursor line stands. */
   let hovered = $state<Record<string, number | undefined>>({});
   let cursorX = $state<Record<string, number | undefined>>({});
 
   const zoneColours = ['#0d9e80', '#199e00', '#dbac00', '#ff7e0f', '#dd0347', '#6633cc', '#504861'];
 
-  /** Coggan power zones as fractions of FTP: below the first limit is index 0, at or above the last is index 6. */
   const defaultZoneLimits = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
 
   const zoneOf = (fraction: number, limits: Array<number>) => limits.filter((limit) => fraction >= limit).length;
 
-  /** Segments that cross a zone boundary are drawn as their mean zone. */
   const meanFraction = (segment: Segment) => (segment.from + segment.to) / 2;
 
   const steps = (description: string) =>
@@ -118,7 +115,6 @@
 
   const axisLabel = (fraction: number, ftp: number) => (ftp > 0 ? `${Math.round(fraction * ftp)}` : percent(fraction));
 
-  /** Compact duration: '30m', '40s', '1h5m'. */
   const compact = (seconds: number) => {
     const whole = Math.round(seconds);
     const h = Math.floor(whole / 3600);
@@ -128,8 +124,6 @@
     return h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s > 0 ? `${s}s` : ''}` : `${s}s`;
   };
 
-  /** Rounded watts of one fraction, or its percent when the FTP is unknown. */
-  /** The power of a segment as the chart describes it: a band, a flat step or a ramp, in watts and % of FTP. */
   const segmentPower = (segment: Segment, ftp: number) => {
     const low = segment.range ? segment.range.low : segment.from;
     const high = segment.range ? segment.range.high : segment.to;
@@ -143,7 +137,6 @@
     return `${power} (${share})`;
   };
 
-  /** The line above the chart: label, duration, power, work and cadence of the hovered segment. */
   const describe = (segment: Segment, ftp: number) => {
     const mean = segment.range ? (segment.range.low + segment.range.high) / 2 : (segment.from + segment.to) / 2;
 
@@ -167,7 +160,6 @@
     ];
   };
 
-  /** The chart in words: the zones and how long the workout spends in each. */
   const chartLabel = (workout: Workout) => {
     const zones = workout.summary.zoneSeconds
       .map((seconds, index) => (seconds > 0 ? `Z${index + 1} ${clock(seconds)}` : ''))
@@ -176,15 +168,12 @@
     return `${workout.name}, ${hours(workout.summary.durationSeconds)}${zones.length ? `, ${zones.join(', ')}` : ''}`;
   };
 
-  /** The plot area, the same numbers the markup draws with. */
   const frame = 600;
   const margin = 44;
   const edge = 8;
 
-  /** The x of a cursor line: clamped to the plot area, in view-box units. */
   const clampX = (x: number) => Math.min(Math.max(x, margin), frame - edge);
 
-  /** Pointer over the chart: the hovered segment and the x of the cursor line. */
   function brush(workoutId: string, row: Array<Segment>, longest: number, event: PointerEvent) {
     const box = (event.currentTarget as Element).getBoundingClientRect();
     const x = clampX(((Math.min(Math.max(event.clientX - box.left, 0), box.width) / box.width) * frame + 0.5) | 0);
@@ -199,7 +188,6 @@
     cursorX = { ...cursorX, [workoutId]: x };
   }
 
-  /** Keyboard over the chart: one segment per arrow key, first and last on Home and End. */
   function walk(workoutId: string, row: Array<Segment>, longest: number, movement: number) {
     const chosen = hovered[workoutId];
     const index =
@@ -214,7 +202,6 @@
     cursorX = { ...cursorX, [workoutId]: clampX(margin + (frame * middle) / longest) };
   }
 
-  /** Arrow keys step through the segments; Escape clears the readout. */
   function keyboard(workoutId: string, row: Array<Segment>, longest: number, event: KeyboardEvent) {
     const movement = { ArrowRight: 1, ArrowLeft: -1, Home: 0, End: row.length - 1 }[event.key];
 

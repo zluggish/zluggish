@@ -25,7 +25,6 @@ export async function mediumFixture(
 
   t.after(() => assert.equal(network.mock.callCount(), 0, 'External providers must be explicitly mocked'));
   const f = runtimeFixture(t, publicUrl, webEnabled, web);
-  // Runtime lifecycle tests must not schedule real release checks against external providers.
   const empty = { apkmirror: null, apkpure: null, errors: { apkmirror: null, apkpure: null } };
   writeFileSync(
     resolve(f.config.storageDir, 'app-releases.json'),
@@ -109,7 +108,6 @@ export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>
   return { request, form, upload };
 }
 
-/** A signed-in web app session for the rider: JSON or multipart requests with its CSRF token. */
 export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
   const app = createWebApp(f);
 
@@ -124,7 +122,6 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
       'X-CSRF-Token': csrf,
     });
 
-    // Fetch sets the multipart boundary itself; raw bytes go up as a file.
     if (data instanceof Uint8Array) {
       headers.set('Content-Type', 'application/octet-stream');
     } else if (!(data instanceof FormData)) {
@@ -148,9 +145,6 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
       }),
     });
 
-  /** A request whose body stops after its first byte until `release`, like a slow upload. `reading` settles once
-  the server has started on the body and the request has had time to reach the point where it waits for the rest.
-  */
   const hold = (path: string, method: string, data: Uint8Array<ArrayBuffer> | Record<string, JsonValue>) => {
     const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(JSON.stringify(data));
     const { promise: reading, resolve: started } = Promise.withResolvers<void>();
@@ -171,10 +165,8 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
         controller.close();
       },
     });
-    // A browser states the length up front, so the body limit leaves reading the body to the handler.
     const headers = headersFor(data);
     headers.set('Content-Length', String(bytes.length));
-    // Node needs half duplex to send a streamed body.
     const init = { method, headers, body, duplex: 'half' };
 
     return {
@@ -187,7 +179,6 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
   return { app, request, hold, cookie: `zluggish_web_session=${id}` };
 }
 
-/** The folder of an activity in the new layout; assigns its name like the server does. */
 export function activityFolderOf(
   f: Pick<ReturnType<typeof runtimeFixture>, 'accounts' | 'profiles'>,
   activity: number | bigint,

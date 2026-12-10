@@ -6,7 +6,6 @@ import { BinaryWriter, sizeDelimitedPeek } from '@bufbuild/protobuf/wire';
 import { mkdir, open, readFile, rm, stat, truncate } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-/** The complete records at the start of a recording, and the bytes they take. */
 function decode(data: Uint8Array) {
   const states: Array<PlayerState> = [];
   let length = 0;
@@ -31,15 +30,9 @@ function decode(data: Uint8Array) {
   return { states, length };
 }
 
-/** One append-only recording of the server-side ride history for each rider: size-
-delimited PlayerState messages. A crash can cut the last record; reads stop there,
-and the first append in a process cuts the file back to its complete records.
-The recording is never a FIT activity: the game client owns the activity data.
-*/
 export class RideRecoveryRepository {
   private readonly writes = new Map<number, Promise<void>>();
 
-  /** Riders whose recording ends with a complete record, as far as this process wrote it. */
   private readonly whole = new Set<number>();
 
   constructor(
@@ -51,7 +44,6 @@ export class RideRecoveryRepository {
     return resolve(this.storage, String(player), 'ride-recovery.bin');
   }
 
-  /** Appends encoded states in order for each rider. Past the size limit, nothing more is recorded. */
   append(player: number, states: ReadonlyArray<Uint8Array>) {
     const writer = new BinaryWriter();
 
@@ -69,7 +61,6 @@ export class RideRecoveryRepository {
           return;
         }
         await mkdir(dirname(path), { recursive: true });
-        // A failed write can leave a partial record: the next append repairs it.
         this.whole.delete(player);
         const handle = await open(path, 'a', 0o600);
 
@@ -104,9 +95,6 @@ export class RideRecoveryRepository {
     return { states: decode(data).states, modified };
   }
 
-  /** Cut a recording that a crash or failed write left with a partial last record:
-  appended records would otherwise follow bytes that reads stop at. Returns the size.
-  */
   private async repair(player: number) {
     const path = this.path(player);
 
@@ -146,7 +134,6 @@ export class RideRecoveryRepository {
     });
   }
 
-  /** Runs after the player's pending writes and removals, so later reads and removals see their effects. */
   private enqueue(player: number, task: () => Promise<void>): Promise<void> {
     const write = (this.writes.get(player) ?? Promise.resolve()).then(task);
     const settled = write.catch(() => {});

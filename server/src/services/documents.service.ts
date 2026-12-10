@@ -33,7 +33,6 @@ const make = Effect.gen(function* () {
   return { get, text, has, put, remove };
 });
 
-/** Rider state stored in the main database, by legacy file name. */
 export class DocumentsService extends Context.Service<DocumentsService, Effect.Success<typeof make>>()(
   'zluggish/DocumentsService',
 ) {

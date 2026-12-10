@@ -96,7 +96,6 @@ await test('an explicitly supplied shared certificate still warns and cannot be 
   const material = await repository.create({ serverId: '0123456789ab', years: 5, now: new Date() });
   t.mock.method(CertificateRepository.prototype, 'read', () => material);
 
-  // Simulate the old fingerprint without keeping a copy of the shared certificate or key in the test.
   const cryptoRepository = new CryptoRepository();
   const facts = cryptoRepository.certificateFacts.bind(cryptoRepository);
   t.mock.method(CryptoRepository.prototype, 'certificateFacts', (pem: string) => {
@@ -162,7 +161,6 @@ await test('riders download the certificate and setup scripts, and only administ
 
   assert.notEqual(next.certificate.fingerprint256, rotated.certificate.fingerprint256);
   assert.equal(applied.length, 2);
-  // Rotation keeps the server's name, so setup scripts find what they installed before.
   assert.equal(next.certificate.subject, rotated.certificate.subject);
 
   const pem = await web.request('/api/tls/certificate');

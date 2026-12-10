@@ -26,7 +26,6 @@
   const low = $derived(Math.min(...metres));
   const high = $derived(Math.max(...metres));
 
-  // A flat activity still gets a band, so the line sits mid-height instead of on an edge.
   const floor = $derived(high - low < 10 ? (low + high) / 2 - 5 : low);
   const span = $derived(high - low < 10 ? 10 : high - low);
 
@@ -39,7 +38,6 @@
 
   const area = $derived(`M0,${height} L${line} L${width},${height} Z`);
 
-  /** Zwift worlds report real coordinates. Longitude shrinks with latitude, so scale it to keep the shape true. */
   const route = $derived.by(() => {
     const points = chart.latlng.map(([lat, lng], i) => ({ i, lat, lng })).filter((p) => p.lat !== 0 || p.lng !== 0);
 
@@ -51,7 +49,6 @@
     const minX = Math.min(...xy.map((p) => p.x));
     const minY = Math.min(...xy.map((p) => p.y));
     const size = Math.max(Math.max(...xy.map((p) => p.x)) - minX, Math.max(...xy.map((p) => p.y)) - minY, 1e-6);
-    // Normalize to a 1000-unit box so stroke widths and markers are the same on every activity.
     const unit = 1000 / size;
     const placed = xy.map((p) => ({ i: p.i, x: (p.x - minX) * unit, y: (p.y - minY) * unit }));
     const w = Math.max(...placed.map((p) => p.x));
@@ -128,7 +125,6 @@
   const clock = (s: number) =>
     `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-  /** What the rider saw at one moment. Series the activity did not record stay out. */
   const moment = $derived.by(() => {
     if (active === null) {
       return null;
@@ -172,7 +168,6 @@
     </svg>
   {/if}
 
-  <!-- The readout keeps its height, so the profile does not jump while scrubbing. -->
   <dl class="readout" aria-live="off">
     {#if moment}
       {#each moment as [label, value] (label)}<div>
@@ -234,7 +229,6 @@
     margin: 0 0 1.25rem;
   }
 
-  /* The route is the only bold element on the page. It draws in once when the activity opens. */
   .route {
     display: block;
     width: 100%;

@@ -15,8 +15,6 @@
     administrator,
   }: {
     api: <Schema extends z.ZodType>(schema: Schema, url: string) => Promise<z.output<Schema>>;
-    /** `/companion` opens this phone's own system; `/companion/android` and `/companion/ios` open that system. Any
-    other path is the Apps page's to show. */
     path: string;
     navigate: (path: string) => Promise<void>;
     administrator: boolean;
@@ -243,7 +241,6 @@
     transform: translateY(2px);
     box-shadow: 0 1px 0 var(--orange-deep);
   }
-  /* An app built for an old certificate still downloads, with an outlined button instead of the orange one. */
   a.download.muted-action {
     border: 2px solid rgb(255 255 255 / 0.7);
     background: none;

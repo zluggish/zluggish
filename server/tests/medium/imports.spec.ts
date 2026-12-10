@@ -169,7 +169,6 @@ await test('F12 app reconstruction removes a stage whose restore already committ
   assert.equal(staged.status, 200);
   const stage = readdirSync(folder).find((name) => name.startsWith('.ts-import-'));
   assert.ok(stage);
-  // Simulate a process stopping after the publication transaction, before the stage removal.
   f.accounts.db.exec('BEGIN');
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'streaks.bin', incoming)));
   f.accounts.db.prepare('INSERT INTO rider_import (stage, player_id) VALUES (?, ?)').run(stage, f.rider.player_id);

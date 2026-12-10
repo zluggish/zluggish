@@ -166,8 +166,6 @@ await test('reopened delivery queues mark interrupted sends ambiguous and honor 
   const queue = effects.runSync(UploadsService);
   const jobs = effects.runSync(JobsService);
 
-  // Windows cannot remove the fixture directory while the reopened SQLite handle is live.
-  // Scoped cleanup runs before runtimeFixture's after hook, including on assertion failure.
   try {
     effects.runSync(queue.start());
     await effects.runPromise(jobs.drain());
@@ -350,7 +348,6 @@ await test('charts keep records without optional sensors and power curves includ
   }
 });
 
-/** A FIT file with one definition of a global message number and `count` empty data messages. */
 function emptyMessagesFit(mesgNum: number, count: number) {
   const data = new Uint8Array(6 + count);
   data.set([0x40, 0, 0, mesgNum & 0xff, mesgNum >> 8, 0]);
@@ -368,7 +365,6 @@ function emptyMessagesFit(mesgNum: number, count: number) {
 
 await test('charts and power curves refuse FIT files larger than any real ride', async () => {
   const ride = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
-  // Messages that the FIT profile does not define count toward the limit too.
   const sparse = await FitService.chart(emptyMessagesFit(0xff_00, 1000));
   assert.deepEqual(sparse.timeInSec, []);
   const crowded = emptyMessagesFit(0xff_00, fitLimits.records);
@@ -381,7 +377,6 @@ await test('charts and power curves refuse FIT files larger than any real ride',
   await assert.rejects(FitService.chart(oversized), FitTooLargeError);
   assert.throws(() => new FitDecoder({ ...fitLimits, values: 100 }).chart(ride), FitTooLargeError);
 
-  // The worker still serves the next rider.
   const curve = await FitService.powerBests(ride);
   assert.deepEqual(curve.bests, [{ time: 5, power: 200 }]);
 });

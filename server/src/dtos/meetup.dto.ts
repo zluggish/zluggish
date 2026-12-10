@@ -22,7 +22,6 @@ export const inputSchema = Schema.Struct(inputFields);
 
 const { culling, description, ...requiredInput } = inputFields;
 
-/** Changes to a meetup: every field is optional, but `culling` and `description` keep their defaults. */
 export const inputChanges = Strict({ culling, description, ...Struct.map(requiredInput, Schema.optional) });
 
 const profileSchema = Schema.StructWithRest(
@@ -65,7 +64,6 @@ export type MeetupInput = Types.DeepMutable<typeof inputSchema.Type>;
 
 export const decodeMeetup = decodeOwned(storedSchema);
 
-/** A private meetup is open to its organizer and invitees only. */
 export function meetupVisibleTo(
   event: { organizerProfileId: number; invitedProfileIds: ReadonlyArray<number> },
   id: number,

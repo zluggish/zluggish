@@ -1,4 +1,3 @@
-// Read input attributes independently of SSR attribute order.
 export function inputValue(html: string, name: string) {
   for (const input of html.matchAll(/<input\b[^>]*>/gi)) {
     const attributes = new Map(

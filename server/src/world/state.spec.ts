@@ -74,7 +74,6 @@ await test('relay refuses new connection identifiers past the per-key limit and 
   assert.equal(saves, 0);
   assert.equal(history.tcp.length, RELAY_CONNECTION_LIMIT);
   assert.equal(history.udp.length, RELAY_CONNECTION_LIMIT);
-  // Known identifiers keep working, and replay protection still applies to them.
   assert.throws(() => relay.acceptTcp(3, true), /Reused/);
   assert.throws(() => relay.acceptUdp(3, 3, 0), /Replayed/);
   relay.acceptUdp(3, 3, 1);
@@ -109,7 +108,6 @@ await test('responses split nearby riders at the same boundaries as re-encoding 
       roadTime: 5000,
       f19: (6 << 16) | 4,
       aux3: 10 << 8,
-      // Spread values across varint widths so the states differ in encoded size.
       x: index * 997,
       z: index % 3 === 0 ? 2 ** 20 + index : index,
       power: index % 5 === 0 ? 0 : 100 + index * 37,
@@ -126,7 +124,6 @@ await test('responses split nearby riders at the same boundaries as re-encoding 
   assert.equal(sent.length, 100);
   assert.ok(packets.length > 2);
 
-  // The former packing: encode the growing packet before adding each state.
   const reference: Array<Array<PlayerState>> = [[]];
   const [first, second] = packets;
   assert.ok(first && second);

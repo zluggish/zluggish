@@ -3,7 +3,6 @@ import ts from '../server/node_modules/typescript/lib/typescript.js';
 
 const placeholders = (value) => [...new Set([...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
 
-/** Parse strict JSON and inspect the syntax tree before duplicate keys can be lost. */
 export function readCatalog(file) {
   const source = fs.readFileSync(file, 'utf8');
   const errors = [];
@@ -37,7 +36,6 @@ export function readCatalog(file) {
   return { catalog: errors.length ? undefined : catalog, errors };
 }
 
-/** Other languages must cover the English keys and preserve interpolation names. */
 export function compareCatalogs(english, translated, file) {
   const errors = [];
   for (const [key, value] of Object.entries(english)) {

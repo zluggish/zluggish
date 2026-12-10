@@ -30,10 +30,6 @@ import { DatabaseSync } from 'node:sqlite';
 
 const isVersionRow = Schema.is(Schema.Struct({ version: Schema.Finite }));
 
-/** Ordinary schema migrations after the storage merge. Each runs in one transaction at
-startup. A migration that changes existing data sets `backup`: an existing store is
-backed up before it runs.
-*/
 const migrations: Array<{ version: number; up: (db: DatabaseSync, storage: string) => void; backup?: true }> = [
   { version: 7, up: (db) => db.exec(indexesSQL) },
   { version: 8, up: (db) => db.exec(administratorSchemaSQL) },
@@ -41,7 +37,6 @@ const migrations: Array<{ version: number; up: (db: DatabaseSync, storage: strin
   { version: 10, up: (db) => db.exec(webSessionSQL) },
   { version: 11, up: migrateActivityFolders, backup: true },
   { version: 12, up: (db) => db.exec(accessGroupSQL) },
-  // 13 made a table for Cloudflare Gateway headers, which the Windows launcher cannot use; 14 removes it again.
   { version: 13, up: () => {} },
   { version: 14, up: (db) => db.exec(dropAccessGatewaySQL) },
   { version: 15, up: (db) => db.exec(passwordChangeSQL) },
@@ -57,17 +52,10 @@ function version(db: DatabaseSync) {
   ).version;
 }
 
-/** Per connection: WAL, full durability, foreign keys. An acknowledged save survives a
-process crash and a power loss on storage that honors flush requests.
-*/
 export function configureConnection(db: DatabaseSync) {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
 }
 
-/** Absent -> fresh v6; v4 -> v5 in place; v5 or legacy stores -> storage migration to v6
-(temporary database, validation, durable publication); v6 -> ordinary migrations.
-Incompatible schema/hash/folder evidence requires explicit account migration.
-*/
 export function openDatabase(storage: string): DatabaseSync {
   if (existsSync(resolve(storage, StorageFile.RestoreMarker))) {
     throw new ConfigError(t('storage_open_restore_incomplete'));
@@ -136,14 +124,12 @@ export function openDatabase(storage: string): DatabaseSync {
     renameSync(existingPath, path);
   }
 
-  // A settings.db from an offline config migration is a legacy store: merge it.
   const legacySettings = existsSync(resolve(storage, StorageFile.Settings));
 
   if (fresh && legacySettings) {
     backupLegacyStorage(storage, 'pre-migration');
   }
 
-  // Back up an existing v5 store before opening it for writes.
   if (legacyVersion === 5) {
     migrateStorage(storage);
   }

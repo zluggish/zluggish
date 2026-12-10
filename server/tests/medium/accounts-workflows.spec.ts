@@ -22,7 +22,6 @@ import { test } from 'node:test';
 import { Schema } from 'effect';
 
 function browser(app: ReturnType<typeof createGameApp>) {
-  // A small cookie jar: the session cookie and per-rider remember cookies live side by side.
   const jar = new Map<string, string>();
   let csrf = '';
 
@@ -134,7 +133,6 @@ await test('choosing a rider asks for the password unless this computer remember
   assert.match(await wrong.text(), /Wrong password\. Try again\./);
   assert.equal(client.jar.has(remembered), false);
 
-  // Every failed attempt is a WARN naming the rider, even back to back.
   await client.form('/login/', { player_id: String(rider.player_id), password: 'again', step: 'password' });
   assert.deepEqual(
     warn.mock.calls.map((call) => [call.arguments[0], call.arguments[1]]),
@@ -169,14 +167,12 @@ await test('choosing a rider asks for the password unless this computer remember
   const again = await client.form('/login/', { player_id: String(rider.player_id) });
   assert.equal(again.status, 302);
 
-  // A remembered token only signs in its own rider, and only until it expires.
   const token = client.jar.get(remembered) ?? '';
   const other = await f.accounts.create('Other Rider', 'second');
   assert.equal(f.sessions.remembered(token, other.player_id), null);
   assert.equal(f.sessions.remembered(token, rider.player_id, Date.now() + 91 * 86_400_000), null);
   assert.equal(f.sessions.remembered(`${f.accounts.identityOf(rider)}|forged`, rider.player_id), null);
 
-  // A password change revokes every remembered login for the rider.
   await f.accounts.changePassword(rider.player_id, 'changed');
   await client.picker();
   const revoked = await client.form('/login/', { player_id: String(rider.player_id) });
@@ -192,7 +188,6 @@ await test('choosing a rider without a password fails on the rider list', async 
   const client = browser(f.app);
   await client.picker();
 
-  // The rider only learns that login failed; the administrator gets the recovery steps in the log.
   const chosen = await client.form('/login/', { player_id: String(rider.player_id) });
   const html = await chosen.text();
   assert.match(html, /<title>Who's riding\?<\/title>/);
@@ -211,7 +206,6 @@ await test('the rider picker advertises the workout planned today under each rid
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
   const f = await mediumFixture(t);
 
-  // One rider has a synced Intervals.icu workout planned today; the other has no files at all.
   new AssetFiles().writeDurable(
     resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
     JSON.stringify({
@@ -554,7 +548,6 @@ await test('a full session store still lets the game sign in, refresh and log ou
   Schema.decodeUnknownSync(tokens)(await refresh.json());
   assert.equal(f.sessions.browsers.size, 10_000);
 
-  // A launcher cookie is still honoured on these endpoints, so logout ends that launcher's session.
   const logout = await launcher.request('/auth/realms/zwift/protocol/openid-connect/logout', { method: 'POST' });
   assert.equal(logout.status, 204);
   assert.equal(f.sessions.browsers.has(launcherSession), false);
@@ -581,7 +574,6 @@ await test('one network peer cannot fill the session store with anonymous launch
     return /zluggish_session=([^;]+)/.exec(response.headers.get('Set-Cookie') ?? '')?.[1] ?? cookie;
   };
 
-  // A rider at this address signs in; the address's later anonymous visits must not sign them out.
   const pending = await f.app.request('/login/', {}, from('198.51.100.7'));
   const pendingCookie = /zluggish_session=([^;]+)/.exec(pending.headers.get('Set-Cookie') ?? '')?.[1];
   const csrf = inputValue(await pending.text(), 'csrf_token');
@@ -609,7 +601,6 @@ await test('one network peer cannot fill the session store with anonymous launch
 
   for (let index = 0; index < ANONYMOUS_SESSIONS_PER_PEER * 2; index++) {
     await visit('198.51.100.7');
-    // A returning launcher keeps its session while the peer churns through new ones.
     assert.equal(await visit('198.51.100.7', kept), kept);
   }
   assert.equal(f.sessions.browsers.size, ANONYMOUS_SESSIONS_PER_PEER + 1);
@@ -618,7 +609,6 @@ await test('one network peer cannot fill the session store with anonymous launch
   const dashboard = await f.app.request(`/user/${f.rider.username}/`, { headers: { Cookie: riderCookie } });
   assert.equal(dashboard.status, 200);
 
-  // Addresses in one IPv6 /64 share a limit; other peers keep their own.
   for (let index = 0; index < ANONYMOUS_SESSIONS_PER_PEER * 2; index++) {
     await visit(`2001:db8:0:1::${(index + 1).toString(16)}`);
   }

@@ -21,7 +21,6 @@
     field.select();
 
     try {
-      // A user-triggered copy command also works on HTTP origins without navigator.clipboard.
       if (document.execCommand('copy')) {
         field.hidden = true;
         if (focused instanceof HTMLElement) {

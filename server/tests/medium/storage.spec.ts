@@ -89,7 +89,6 @@ for (const companion of [false, true]) {
         assert.equal(response2.status, 404);
       }
 
-      // Downloads stream from disk, so a byte range is answered directly.
       const range = await f.request(`/api/zfiles/${metadata.id}/download`, { headers: { Range: 'bytes=2-4' } });
       assert.equal(range.status, 206);
       assert.equal(range.headers.get('Content-Range'), 'bytes 2-4/11');
@@ -279,7 +278,6 @@ for (const count of [0, 1, 9, 10, 24, 25]) {
       UserStorageSchema,
     );
 
-    // The filter uses protobuf field numbers, not array positions.
     assert.equal(storage.attributes.length, 2);
     assert.deepEqual(
       storage.attributes.map((a) => a.bikeProgress?.signature),

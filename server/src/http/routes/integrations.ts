@@ -29,7 +29,6 @@ export function integrationRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         return c.body(null, 204);
       }
 
-      // Any failure of the official service means "no device": the client carries on without it.
       return yield* Effect.gen(function* () {
         const token = yield* integrationsService.officialLogin(credentials[0], credentials[1]);
         const headers = yield* integrationsService.officialHeaders(token);

@@ -7,19 +7,14 @@ import type { User } from '#src/repositories/accounts.repository';
 import type { PublicKey } from '#src/repositories/crypto.repository';
 import { Context, Effect, Layer, Schema } from 'effect';
 
-/** Who signed in to Cloudflare Access on a launcher. `off`: Access sign-in is not configured. */
 export type LauncherIdentity = 'off' | 'unidentified' | { email: string };
 
-/** How long the ticket from the web app to the launcher stays valid. */
 const TICKET_MS = 60_000;
 
-/** How long a launcher stays signed in after an Access sign-in. */
 export const ACCESS_DEVICE_SECONDS = 30 * 86_400;
 
-/** Clock difference allowed when checking an Access token's times. */
 const LEEWAY_SECONDS = 60;
 
-/** How often unknown key ids may make the server fetch the Access signing keys again. */
 const KEY_REFRESH_MS = 60_000;
 
 const STATE = /^[\w-]{43}$/;
@@ -40,9 +35,6 @@ function fromBase64url(value: string) {
   return Buffer.from(value, 'base64url').toString('utf8');
 }
 
-/** The email a rider's username gives them without any group, or null for names that are not an
-email somebody can sign in to Cloudflare with (such as the `@local.invalid` placeholder).
-*/
 function ownEmail(user: Pick<User, 'username'>) {
   const email = normalizeLoginName(user.username);
 
@@ -62,13 +54,11 @@ const make = Effect.gen(function* () {
 
   const log = () => context.world.lifecycle.log;
 
-  // Tickets and device tokens are signed with the storage folder's secret key, under their own prefixes.
   const sign = (claims: string) => crypto.signIdentity(claims, context.sessions.secret);
 
   const signed = (token: string, pattern: RegExp) =>
     pattern.exec(crypto.verifyIdentity(token, context.sessions.secret) ?? '');
 
-  /** The email a launcher's Access device token names, or null when it is missing, forged or expired. */
   function deviceEmail(token: string | undefined) {
     const match = signIn && token ? signed(token, /^access-device-v1:([\w-]+):(\d+)$/) : null;
     const email = match && Number(match[2]) > Date.now() ? normalizeEmail(fromBase64url(match[1] ?? '')) : '';
@@ -76,7 +66,6 @@ const make = Effect.gen(function* () {
     return isEmail(email) ? email : null;
   }
 
-  /** Who a launcher's Access device token says signed in. Neither the token nor the email is logged. */
   function identify(device: string | undefined): LauncherIdentity {
     if (!signIn) {
       return 'off';
@@ -112,7 +101,6 @@ const make = Effect.gen(function* () {
     return keys.get(kid) ?? null;
   }
 
-  /** The email in a Cloudflare Access token (`Cf-Access-Jwt-Assertion`) for this application, or null. */
   async function accessEmail(token: string | undefined) {
     const parts = token?.split('.') ?? [];
 
@@ -146,7 +134,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Enabled riders an email may pick: those in its groups, and the rider whose username it is. */
   function riders(email: string) {
     const wanted = normalizeEmail(email);
     const grouped = new Set(store.ridersFor(wanted));
@@ -178,16 +165,13 @@ const make = Effect.gen(function* () {
         emails: emails.filter((row) => row.group_id === found.id).map((row) => row.email),
         riders: members.filter((row) => row.group_id === found.id).map((row) => row.player_id),
       })),
-      // Emails that still match no rider, newest first.
       seen: store
         .seen()
         .filter((row) => riders(row.email).length === 0)
         .map((row) => ({ email: row.email, lastSeen: row.last_seen })),
-      // Enabled riders outside every group whose username is an email: they see only themselves.
       ownEmail: users
         .filter((user) => user.enabled && !grouped.has(user.player_id) && ownEmail(user))
         .map((user) => ({ playerId: user.player_id, email: ownEmail(user) })),
-      // Enabled riders no launcher can pick.
       unreachable: users
         .filter((user) => user.enabled && !grouped.has(user.player_id) && !ownEmail(user))
         .map((user) => user.player_id),
@@ -197,19 +181,15 @@ const make = Effect.gen(function* () {
   return {
     configured,
     identify,
-    /** A fresh value that ties a sign-in to the launcher session that started it. */
     newState: () => crypto.randomBytes(32).toString('base64url'),
-    /** Where a launcher signs in: the Access-protected web app, which sends it back with a ticket. */
     signInUrl: (state: string) => `${publicUrl ?? ''}/launcher/link?state=${encodeURIComponent(state)}`,
     accessEmail,
-    /** The launcher address that turns a ticket for `email` into a device token, for the session holding `state`. */
     ticketUrl: (email: string, state: string) => {
       const ticket = sign(`access-ticket-v1:${base64url(email)}:${state}:${Date.now() + TICKET_MS}`);
       const port = apiPort === 443 ? '' : `:${apiPort}`;
 
       return `https://secure.zwift.com${port}/login/?ticket=${encodeURIComponent(ticket)}`;
     },
-    /** The email a ticket names, if it is genuine, fresh and was issued for `state`. */
     redeemTicket: (ticket: string, state: string | undefined) => {
       const match =
         signIn && state && STATE.test(state) ? signed(ticket, /^access-ticket-v1:([\w-]+):([\w-]{43}):(\d+)$/) : null;

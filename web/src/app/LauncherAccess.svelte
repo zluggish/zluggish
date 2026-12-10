@@ -38,7 +38,6 @@
   let renameValue = $state('');
   let emailDrafts = $state<Record<number, string>>({});
   let riderDrafts = $state<Record<number, string>>({});
-  /** The group picked beside an unmatched email or an unreachable rider, keyed by that row. */
   let targets = $state<Record<string, string>>({});
 
   const enabled = $derived(users.filter((user) => user.enabled));
@@ -67,7 +66,6 @@
     return Math.abs(hours) < 24 ? relative.format(hours, 'hour') : relative.format(Math.round(hours / 24), 'day');
   }
 
-  /** Riders who would no longer appear in any launcher if this group went away. */
   function strandedBy(id: number) {
     if (!overview) {
       return [];
@@ -446,7 +444,6 @@
     padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--line);
   }
-  /* A group's name is the administrator's own words: shown as typed, not in the section heading's capitals. */
   .group h2 {
     margin: 0;
     font-size: 1.125rem;
@@ -504,7 +501,6 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  /* An email or rider and its remove button stay on one line however long the email. */
   .rows li:has(> button.remove) {
     flex-wrap: nowrap;
   }
@@ -524,7 +520,6 @@
     border-color: var(--text);
     color: var(--text);
   }
-  /* The web app draws every form as a panel; these sit inside a row or a group instead. */
   .inline {
     display: flex;
     flex-wrap: wrap;
@@ -557,7 +552,6 @@
     max-width: 30rem;
     margin: 0 0 2rem;
   }
-  /* Riders no launcher can pick get an orange edge: they are the only list here that needs action. */
   .unreachable {
     margin: 0 0 1.5rem;
     padding: 1rem 1.25rem;

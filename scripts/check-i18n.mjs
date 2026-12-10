@@ -29,7 +29,6 @@ for (const file of ['web/src/app', 'web/src/game', 'web/src/components', 'web/sr
     used.add(match[1]);
     if (!catalog.has(match[1])) failures.push(`${file}: missing message ${match[1]}`);
     else {
-      // Parse the call as TypeScript even when it occurs in Svelte markup.
       const callSource = ts.createSourceFile(file + '.ts', text.slice(match.index), ts.ScriptTarget.Latest, true);
       const statement = callSource.statements[0];
       const call = statement && ts.isExpressionStatement(statement) ? statement.expression : undefined;

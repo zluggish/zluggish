@@ -12,7 +12,6 @@ export const climbProfileSchema = Schema.Struct({
 
 export type ClimbProfile = typeof climbProfileSchema.Type;
 
-/** Parse a JSON object of climb profiles keyed by road id; invalid JSON or non-object gives {}. */
 export function parseClimbProfiles(text: string): Record<string, ClimbProfile> {
   let parsed: unknown;
 

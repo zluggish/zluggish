@@ -1,21 +1,12 @@
-/** The build and strength of a bot rider, from its specialty and its place in the rankings.
-
-The game stands an avatar up to sprint above twice the FTP of its profile, and draws its body from the
-body type. A blob rider rides at your W/kg scaled by its strength, so it feels like your ride; its FTP is
-set so it stands up only when you go past a multiple of your own FTP that suits its specialty.
-*/
-
 export const SPECIALTIES = ['gc', 'climber', 'hills', 'oneday', 'sprinter', 'rouleur'] as const;
 
 export type Specialty = (typeof SPECIALTIES)[number];
 
 export interface ProTraits {
-  /** Place among the riders of the same sex in the riders file, best first; infinite when unranked. */
   rank: number;
   specialty: Specialty;
 }
 
-/** Multiples of your FTP above which a blob rider of each specialty stands up to sprint. */
 export const STAND_RATIO: Readonly<Record<Specialty, number>> = {
   sprinter: 2.5,
   oneday: 2.6,
@@ -28,9 +19,7 @@ export const STAND_RATIO: Readonly<Record<Specialty, number>> = {
 type Range = readonly [number, number];
 
 interface BuildRange {
-  /** Kilograms. */
   weight: Range;
-  /** Millimetres. */
   height: Range;
 }
 
@@ -52,17 +41,14 @@ const FEMALE_BUILDS: Readonly<Record<Specialty, BuildRange>> = {
   rouleur: { weight: [62, 70], height: [1720, 1820] },
 };
 
-/** The riders file fills unknown riders with 64 kg at 176 cm. */
 const PLACEHOLDER_WEIGHT_G = 64_000;
 const PLACEHOLDER_HEIGHT_MM = 1760;
 
-/** The body type bits that choose the avatar size; the others pick the face and skin. */
 const SIZE_MASK = 0x18_00;
 const SIZE_SMALL = 0x8_00;
 const SIZE_MEDIUM = 0x10_00;
 const SIZE_LARGE = 0x18_00;
 
-/** Zwift's avatar sizes by BMI: men small below 21 and large above 26, women small below 22. */
 const MALE_SMALL_BMI = 21;
 const MALE_LARGE_BMI = 26;
 const FEMALE_SMALL_BMI = 22;
@@ -79,7 +65,6 @@ function bmi(weightKg: number, heightMm: number): number {
   return metres > 0 ? weightKg / (metres * metres) : 0;
 }
 
-/** The specialty from the riders file, else a guess from the build. */
 export function specialtyOf(value: unknown, weightKg: number, heightMm: number): Specialty {
   if (isSpecialty(value)) {
     return value;
@@ -101,7 +86,6 @@ export function specialtyOf(value: unknown, weightKg: number, heightMm: number):
   return index < 22.5 ? 'oneday' : 'sprinter';
 }
 
-/** How much stronger than you a rider is, by its place in the rankings. */
 export function rankStrength(rank: number): number {
   if (rank <= 0) {
     return 1.15;
@@ -126,7 +110,6 @@ export function isPlaceholderBuild(weightInGrams: number, heightInMillimeters: n
   return weightInGrams === PLACEHOLDER_WEIGHT_G && heightInMillimeters === PLACEHOLDER_HEIGHT_MM;
 }
 
-/** The body type with its size chosen from the BMI, as the game does for your own avatar. */
 export function sizedBodyType(bodyType: number, weightKg: number, heightMm: number, isMale: boolean): number {
   const index = bmi(weightKg, heightMm);
 
@@ -144,9 +127,7 @@ export function sizedBodyType(bodyType: number, weightKg: number, heightMm: numb
 }
 
 export interface BlobRiderFigures {
-  /** The rider's power is your power times this: your W/kg, its strength and its weight. */
   powerScale: number;
-  /** The FTP of its profile, which decides when the game stands it up. */
   ftp: number;
 }
 

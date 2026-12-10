@@ -7,7 +7,6 @@ import { sql } from 'kysely';
 import type { DatabaseSync } from 'node:sqlite';
 import { Schema } from 'effect';
 
-/** Payloads hold identifiers only: never credentials or binary data. */
 export type JobPayload = Record<string, number | string>;
 
 const payloadSchema = Schema.Record(Schema.String, Schema.Union([Schema.Finite, Schema.String]));
@@ -36,14 +35,9 @@ export type Claim = {
   token: string;
 };
 
-/** queued -> running (claim token, lease) -> done | queued (retry) | failed.
-An expired lease permits a new claim; it does not prove the old handler stopped.
-Results commit only while the claim token matches and the lease is valid.
-*/
 export class JobsRepository {
   private readonly executor: SqliteExecutor;
 
-  /** Called after each enqueue; the runner polls once the transaction commits. */
   notify: () => void = () => {};
 
   constructor(
@@ -53,7 +47,6 @@ export class JobsRepository {
     this.executor = new SqliteExecutor(db);
   }
 
-  /** Call inside the transaction of the change that requires the job. */
   enqueue(type: JobType, payload: JobPayload, delayMs = 0) {
     const now = this.now();
 
@@ -71,7 +64,6 @@ export class JobsRepository {
     return id;
   }
 
-  /** Skip an identical queued job, for work that more than one change can request. */
   enqueueOnce(type: JobType, payload: JobPayload, delayMs = 0) {
     const serialized = JSON.stringify(payload);
 
@@ -101,7 +93,6 @@ export class JobsRepository {
     return job ? Schema.decodeUnknownSync(Schema.Enum(JobState))(job.state) : null;
   }
 
-  /** Job types with claimable work: one read, no write lock. */
   ready(): Set<JobType> {
     const now = this.now();
 
@@ -201,9 +192,6 @@ export class JobsRepository {
     return this.executor.run(this.current(claim).set({ lease_expires_at: this.now() + leaseMs })).changes !== 0;
   }
 
-  /** Commit the handler's result and finish the job in one transaction, only while
-  the claim is current. Returns false, and changes nothing, for a stale claim.
-  */
   finish(claim: Claim, commit: () => void = () => {}) {
     return immediate(this.db, () => {
       if (!this.valid(claim)) {
@@ -211,8 +199,6 @@ export class JobsRepository {
       }
       commit();
 
-      // The write lock has been held since the check: no other claim can take the job,
-      // even if the lease runs out while `commit` runs.
       const finished = this.executor.run(
         query
           .updateTable('job')
@@ -263,7 +249,6 @@ export class JobsRepository {
     ).length;
   }
 
-  /** Remove finished jobs older than the retention period. Delivery records stay. */
   prune(before: number) {
     return this.executor.run(
       query.deleteFrom('job').where('state', 'in', ['done', 'failed']).where('finished_at', '<', before),
@@ -324,9 +309,6 @@ export class RunningJob {
     return this.owner.valid(this.claim);
   }
 
-  /** Commit the result and finish the job in one transaction. A stale claim commits
-  nothing and returns false.
-  */
   commit(result: () => void = () => {}) {
     const committed = this.owner.finish(this.claim, result);
     this.finished = true;

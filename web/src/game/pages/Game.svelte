@@ -10,7 +10,6 @@
   let current = $state(untrack(() => page));
   let locked = $state(false);
 
-  // Counts failures handed up from the user list, so the same message twice is shown and announced again.
   let failures = $state(0);
 
   function expire() {
@@ -164,7 +163,6 @@
     outline: 2px solid var(--orange);
     outline-offset: 2px;
   }
-  /* A message page's actions: links with the primary button's look. With two, the second is quieter. */
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -201,7 +199,6 @@
   .retry.secondary:active {
     box-shadow: none;
   }
-  /* Who Cloudflare says is signed in: a quiet line under the riders, across the whole list. */
   .signed-in {
     grid-column: 1 / -1;
     max-width: none;

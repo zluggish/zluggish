@@ -16,7 +16,6 @@ const ANNA = 'anna@example.com';
 const signer = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const stranger = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-/** A signing key as the Access certs endpoint lists it. */
 function jwk(key: KeyObject, kid: string) {
   const exported = key.export({ format: 'jwk' });
 
@@ -25,7 +24,6 @@ function jwk(key: KeyObject, kid: string) {
 
 const encode = (json: string) => Buffer.from(json).toString('base64url');
 
-/** Token claims a test may override; `email: undefined` leaves it out. */
 interface Claims {
   iss?: string;
   aud?: Array<string>;
@@ -34,7 +32,6 @@ interface Claims {
   email?: string | undefined;
 }
 
-/** An Access token as Cloudflare would sign it, with any claim overridden. */
 function token(
   claims: Claims = {},
   { key = signer.privateKey, kid = 'one', alg = 'RS256' }: { key?: KeyObject; kid?: string; alg?: string } = {},
@@ -66,7 +63,6 @@ async function fixture(t: TestContext) {
   f.effects.runSync(service.addRider(group, f.rider.player_id));
   const web = createWebApp(f);
 
-  /** A launcher with its own cookie jar. */
   const launcher = () => {
     const jar = new Map<string, string>();
 
@@ -84,7 +80,6 @@ async function fixture(t: TestContext) {
       return response;
     };
 
-    /** Start the sign-in and return the state the launcher was sent to the web app with. */
     const start = async () => {
       const response = await request('/login/access');
       assert.equal(response.status, 302);
@@ -105,7 +100,6 @@ async function fixture(t: TestContext) {
   return { ...f, keys, web, launcher, link, group, service };
 }
 
-/** The ticket path on secure.zwift.com that a successful link redirects to. */
 function ticketPath(response: Response) {
   assert.equal(response.status, 302);
   const location = new URL(response.headers.get('Location') ?? '');
@@ -173,7 +167,6 @@ await test('a launcher signs in through Access once and then lists only its ride
   assert.deepEqual(riderIds(picker), [f.rider.player_id]);
   assert.equal(picker.accessEmail, ANNA);
 
-  // The ticket works once.
   const again = await props(await launcher.request(path));
   assert.equal(again.message, translate('access_link_expired'));
 });
@@ -189,7 +182,6 @@ await test('a ticket only works for the launcher session that started the sign-i
   assert.equal(refused.message, translate('access_link_expired'));
   assert.equal(second.jar.has('zluggish_access'), false);
 
-  // A forged or altered ticket fails too.
   const altered = await props(await first.request(path.replace(/ticket=[^&]{4}/, 'ticket=AAAA')));
   assert.equal(altered.message, translate('access_link_expired'));
 });
@@ -239,7 +231,6 @@ await test('unknown key ids fetch the keys again, at most once a minute', async 
   assert.equal(await status(f.link(state)), 302);
   assert.equal(f.keys.mock.callCount(), 1);
 
-  // Cloudflare rotated its keys: the next unknown id fetches them again.
   f.keys.mock.mockImplementation(() => Promise.resolve([jwk(stranger.publicKey, 'two')]));
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
   assert.equal(await status(f.link(state, token({}, { key: stranger.privateKey, kid: 'two' }))), 302);
@@ -269,7 +260,6 @@ await test('an email without riders can check again or sign in with another emai
   assert.equal(page.signIn?.href, '/login/access');
   assert.equal(f.accounts.repositories.accessGroupsRepository.seen()[0]?.email, 'lisa@example.com');
 
-  // Signing in again replaces the email this launcher is signed in with.
   await launcher.request(ticketPath(await f.link(await launcher.start())));
   assert.deepEqual(riderIds(await props(await launcher.request('/login/'))), [f.rider.player_id]);
 });

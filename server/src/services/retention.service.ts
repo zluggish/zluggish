@@ -20,7 +20,6 @@ import { dirname, resolve, sep } from 'node:path';
 const hour = 3_600_000;
 const day = 24 * hour;
 
-/** A media reservation older than its upload token is abandoned. */
 const reservationMs = hour;
 
 export type RetentionCandidate = {
@@ -109,7 +108,6 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
       const folder = resolve(storage, rider.name);
       const activities = activitiesFolder(folder);
 
-      // Folders the migration could not match (activities/orphaned) are kept for the operator.
       for (const entry of await repositories.filesRepository.entriesAsync(activities)) {
         const activity = activityDirectoryPattern.exec(entry.name)?.[1];
 
@@ -216,7 +214,6 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
       repositories.jobsRepository.prune(now - retention.finishedJobsDays * day);
       repositories.uploadsRepository.prune(now - retention.deliveryRecordsDays * day);
 
-      // A preview is only a hint. A reservation may have become ready since then.
       for (const table of ['activity_image', 'activity_media'] as const) {
         const abandoned = new Set(
           repositories.activitiesRepository.abandonedMedia(table, now - reservationMs).map((row) => row.id),
@@ -229,8 +226,6 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
       }
     });
 
-    // Commit the reservation fence before touching files: a filesystem failure must
-    // never roll it back and let an in-flight upload mark a removed file ready.
     immediate(repositories.db, () => {
       const owners = repositories.activitiesRepository.owners();
       for (const file of plan.files) {
@@ -371,7 +366,6 @@ const make = Effect.gen(function* () {
   const repositories = context.accounts.repositories;
   const service = cleanup({ repositories, retention: context.config.retention, storage: context.config.storageDir });
 
-  // A daily job. Each run schedules the next one when it commits.
   yield* jobs.register('retention', {
     concurrency: 1,
     attempts: 3,
@@ -395,14 +389,10 @@ const make = Effect.gen(function* () {
   return service;
 });
 
-/** Storage growth limits. Never removes unfinished deliveries, retry dependencies or the
-canonical FIT payload: those live in the database and only finished rows qualify.
-*/
 export class RetentionService extends Context.Service<RetentionService, ReturnType<typeof cleanup>>()(
   'zluggish/RetentionService',
 ) {
   static readonly layer = Layer.effect(RetentionService, make);
 
-  /** A cleanup outside the server, for the command line and tests. It registers no job. */
   static readonly forScope = cleanup;
 }

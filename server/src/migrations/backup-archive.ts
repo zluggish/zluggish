@@ -18,7 +18,6 @@ export async function compressBackup(source: string, output: string, signal?: Ab
     }
   });
 
-  // The abort callback can run before tar has closed the staging files.
   const closed = new Promise<void>((resolve) => {
     tar.once('close', () => resolve());
   });
@@ -40,7 +39,6 @@ export function readArchivedFile(input: string, name: string) {
   });
 }
 
-/** Run against a directory backup or unpack an archive into a private temporary directory. */
 export function withBackupDirectory<T>(input: string, use: (directory: string) => T): T {
   if (!statSync(input).isFile()) {
     return use(input);

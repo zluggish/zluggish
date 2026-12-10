@@ -92,7 +92,6 @@
   let fieldErrors = $state<Record<string, Array<string>>>({});
   let conflict = $state<User | null>(null);
   let pending = $state<Pending | null>(null);
-  /** Set while the delete confirmation for the selected user is open. */
   let removing = $state<DeletionFootprint | null>(null);
   let operation = randomUUID();
 
@@ -114,7 +113,6 @@
 
   let birthday = $state('');
 
-  // Undefined until loaded: the side menu shows the photo on every page.
   let avatar = $state<number | null | undefined>(undefined);
   let avatarInput = $state<HTMLInputElement>();
   let dropping = $state(false);
@@ -140,17 +138,13 @@
   let newPassword = $state('');
   let newConfirm = $state('');
   let newMethod = $state<'set' | 'one-time'>('one-time');
-  /** How the administrator replaces the selected user's password. */
   let targetMethod = $state<'set' | 'one-time'>('one-time');
-  /** The server's one-time password, held only here and shown once on the user's page. */
   let handoff = $state<{ player_id: number; code: string } | null>(null);
   let handoffTitle = $state<HTMLElement>();
-  /** The one-time password from sign-in, so the rider does not type it twice. */
   let oneTimePassword = $state('');
   let targetPassword = $state('');
   let targetConfirm = $state('');
 
-  /** The Zwift certificate's source, for the administrator's warning on every page. */
   let certificateMode = $state<TlsStatus['mode'] | null>(null);
   let backingUp = $state(false);
   let backupMessage = $state('');
@@ -164,7 +158,6 @@
   let event = $state<ManagedEvent | null>(null);
   let eventDescription = $state('');
   let eventStart = $state('');
-  /** Launcher access groups; null until loaded, and for riders who are not administrators. */
   let access = $state<AccessOverview | null>(null);
   let botUser = $state<number | null>(null);
   let botCommand = $state<(typeof botCommands)[number][0]>('group');
@@ -175,7 +168,6 @@
   const companion = $derived(path === '/companion' || path.startsWith('/companion/'));
   const installingPhone = $derived(/^\/install\/(android|android-rooted|ios)$/.test(path));
   const here = detect();
-  /** Install and Companion open a setup only for a system they know; every other path under them is the choice. */
   const apps = $derived(
     path === '/apps' ||
       (installing &&
@@ -189,7 +181,6 @@
     manage && path.startsWith('/manage/users/') ? { href: '/manage', label: t('all_users') } : undefined,
   );
 
-  /** Setup pages name the app and system in a visible heading, under a link back to Apps. */
   const setups = new Map([
     ['/install/windows', t('setup_zwift_windows')],
     ['/install/macos', t('setup_zwift_macos')],
@@ -201,11 +192,9 @@
     ['/companion/android', t('setup_companion_android')],
     ['/companion/ios', t('setup_companion_ios')],
   ]);
-  // Bare `/install` and `/companion` set up this browser's own system.
   const setup = $derived(
     apps ? undefined : setups.get(path === '/install' || path === '/companion' ? `${path}/${here}` : path),
   );
-  /** The patched Android apps are managed one at a time, under a page that shows whether each is ready. */
   const androidApps = ['/manage/android', '/manage/zwift-android', '/manage/companion'];
   const crumb = $derived(
     setup
@@ -216,7 +205,6 @@
   );
 
   const administrator = $derived(user?.role === 'administrator');
-  /** Until the rider replaces their one-time password, that is the only page they see. */
   const choosing = $derived(!!user?.password_change_required);
   const selectedId = $derived(Number(/^\/manage\/users\/(\d+)$/.exec(path)?.[1] ?? 0));
   const selected = $derived(users.find((r) => r.player_id === selectedId) ?? null);
@@ -228,7 +216,6 @@
     ),
   );
 
-  // Asked once per sign-in, so the menu can offer Launcher access.
   let accessRequested = false;
 
   $effect(() => {
@@ -245,7 +232,6 @@
     }
   });
 
-  // Asked once per sign-in; the Server page reports later changes.
   let certificateRequested = false;
 
   $effect(() => {
@@ -320,7 +306,6 @@
 
   const initials = (r: User) => `${r.first_name.charAt(0)}${r.last_name.charAt(0)}`.toUpperCase();
   const time = (value: number) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  // The message catalog is English, so the relative time is English too.
   const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
   const steps = [
     { unit: 'minute', ms: 60_000, below: 60 },
@@ -329,7 +314,6 @@
     { unit: 'month', ms: 2_629_800_000, below: 12 },
   ] as const;
   const year = { unit: 'year', ms: 31_557_600_000 } as const;
-  /** How long ago, in the largest whole unit: "3 hours ago", "yesterday". */
   const ago = (value: number, now = Date.now()) => {
     const elapsed = Math.max(0, now - value);
 
@@ -341,7 +325,6 @@
     return relative.format(-Math.floor(elapsed / step.ms), step.unit);
   };
   const stamp = (value: number) => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  /** Dates more than 30 days old show in the muted color. */
   const stale = (value: number | null | undefined) => !value || Date.now() - value > 30 * 86_400_000;
   const errors = (scope: string, field: string) => (errorScope === scope ? (fieldErrors[field] ?? []) : []);
 
@@ -374,7 +357,6 @@
     }
 
     if (!response.ok) {
-      // The server answered, so a retry is a new operation. A lost response keeps the ID for a safe retry.
       if (method !== 'GET') {
         operation = randomUUID();
       }
@@ -407,7 +389,6 @@
   let destination: string | null = null;
 
   function go(next: string) {
-    // An operation may redirect, but a newer navigation owns the browser URL.
     if (destination === null && next !== location.pathname) {
       history.pushState({}, '', next);
     }
@@ -457,8 +438,6 @@
             : t('request_failed');
     } finally {
       busy = false;
-      // Keep route-dependent mutations and loads serial. Only the latest requested
-      // destination is loaded after the active operation (including failures).
       await loadDestination();
     }
   }
@@ -468,7 +447,6 @@
     message = text;
   }
 
-  /** Loads what the current route shows. Direct navigation to any route works. */
   async function enter() {
     if (handoff && handoff.player_id !== selectedId) {
       handoff = null;
@@ -483,7 +461,6 @@
     }
 
     if (!manage) {
-      // Integrations reads the saved Strava method and TrainingPeaks folder from the same settings.
       if (path === '/settings' || path === '/integrations') {
         await loadSettings();
       }
@@ -506,7 +483,6 @@
     }
   }
 
-  /** Whether the launcher access page exists, and each rider's groups for their page. */
   async function loadAccess() {
     try {
       access = await api(accessOverview, '/api/manage/access');
@@ -585,7 +561,6 @@
     settings = await api(userSettingsSchema, '/api/me/settings', 'PATCH', settingsBody(settings));
   }
 
-  /** A single switch saves as soon as it changes, and flips back if the server refuses it. */
   function saveGhosts() {
     void run(async () => {
       try {
@@ -614,7 +589,6 @@
     birthday = body.birthday;
   }
 
-  /** Zwift shows a square photo in a circle: crop the middle and keep the file small. */
   async function squarePhoto(file: File) {
     let bitmap: ImageBitmap;
 
@@ -731,7 +705,6 @@
     };
   }
 
-  /** Checks the setup key alone, so a wrong key costs one field instead of the whole form. */
   async function checkKey() {
     try {
       const body = await api(setupKeyResponse, '/api/setup/key', 'POST', { key });
@@ -761,7 +734,6 @@
           password,
           ...(mode === 'new' ? { username, first_name: first, last_name: last } : { player_id: setupUserId }),
         }).catch((error) => {
-          // The key stops working when the server restarts, so ask for the new one.
           if (error instanceof Error && error.message === t('setup_refused') && mode === 'new') {
             keyAccepted = false;
             fieldErrors = { key: [t('setup_key_expired')] };
@@ -884,7 +856,6 @@
       return;
     }
 
-    // A password set by hand replaces the one-time password, so the slip no longer applies.
     if (action === 'password') {
       handoff = null;
     }
@@ -900,7 +871,6 @@
     done(messages[action]);
   }
 
-  /** Shows the server's one-time password. A retried request gets no password back, so the reply was lost. */
   async function reveal(player: number, code: string | undefined) {
     if (!code) {
       handoff = null;
@@ -942,7 +912,6 @@
     }
   }
 
-  /** Replacing the one-time password ends the session, so sign in again with the new one. */
   async function choosePassword() {
     if (!user) {
       return;
@@ -960,7 +929,6 @@
         password,
       });
     } catch (error) {
-      // A wrong remembered password means the administrator set a new one: ask for it.
       if (error instanceof Error && error.message === t('password_incorrect')) {
         oneTimePassword = '';
         fieldErrors = { current_password: [t('password_incorrect')] };
@@ -993,7 +961,6 @@
     changeButton?.focus();
   }
 
-  /** Changing the password ends every session, this one too. */
   async function changePassword() {
     if (password !== confirmPassword) {
       fieldErrors = { confirm: [t('password_mismatch')] };
@@ -1187,7 +1154,6 @@
   {#if r.connected && !listed}<span class="chip riding">{t('riding_now')}</span>{/if}
 {/snippet}
 
-<!-- In the user list, a rider who is out riding shows Riding now in place of the last ride, without a separate chip. -->
 {#snippet recency(r: User, live = true)}
   <span class="recency">
     {#if r.connected}
@@ -2563,7 +2529,6 @@
     color: var(--alarm);
     font-size: 0.875rem;
   }
-  /* The handover slip, where an administrator reads the password aloud or copies it. */
   .handoff {
     outline: 2px solid var(--orange);
   }
@@ -2573,7 +2538,6 @@
   .handoff .lead {
     margin-bottom: 0.9rem;
   }
-  /* Fifteen characters in three groups of five: big enough to read aloud across a room. */
   .code {
     display: flex;
     flex-wrap: wrap;
@@ -2592,7 +2556,6 @@
     line-height: 1.2;
     user-select: all;
   }
-  /* The password resolves out of a blur one character at a time, once, as the server hands it over. */
   .code span {
     display: inline-block;
     animation: resolve 260ms calc(var(--i) * 24ms) both cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -2634,7 +2597,6 @@
   .photo button {
     margin-top: 0;
   }
-  /* The user's circle, at the size the game shows it on the profile card. */
   button.portrait {
     position: relative;
     flex: none;
@@ -2937,7 +2899,6 @@
     margin: 0;
     max-width: none;
   }
-  /* Last ride above last sign-in. The fixed width lines the dates up from row to row. */
   .recency {
     flex: none;
     display: flex;
@@ -2983,7 +2944,6 @@
     flex-wrap: wrap;
     gap: 0 1rem;
   }
-  /* The user page opens like the profile card in the game: the circle in Zwift orange, then who they are. */
   .summary {
     display: flex;
     align-items: center;
@@ -3045,7 +3005,6 @@
   .access button {
     margin: 0;
   }
-  /* Kept apart from the sign-in controls, because deleting removes the whole account. */
   .delete-user {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3069,7 +3028,6 @@
     }
   }
 
-  /* Status uses text and color together, never color alone. */
   .chip {
     display: inline-flex;
     align-items: center;

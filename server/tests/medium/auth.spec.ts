@@ -165,7 +165,6 @@ await test('one rider’s parallel password changes leave password slots for oth
   t.after(() => release());
   let waiting = 0;
 
-  // Wrong current passwords stay in flight until released, like a slow password check.
   t.mock.method(crypto, 'verifyPassword', async (hash: string | null, password: string) => {
     if (password === 'wrong') {
       waiting++;
@@ -188,7 +187,6 @@ await test('one rider’s parallel password changes leave password slots for oth
     }
   });
 
-  // Every change has either been answered or is holding a password slot.
   while (settled + waiting < 8) {
     await setImmediate();
   }
@@ -344,7 +342,6 @@ await test('game token lifetimes and purposes survive the Zwift template and nos
   await profile(tokens.access_token, 200);
   now++;
   await profile(tokens.access_token, 401);
-  // Editing the public wrapper cannot extend the authenticated deadline.
   await profile(wrap({ ...access, exp: access.exp + REFRESH_SECONDS }), 401);
   await exchange(tokens.refresh_token, 200);
   now = issued + REFRESH_SECONDS * 1000 - 1;

@@ -11,7 +11,6 @@ export const connectionDocuments: Record<Connection, RiderDocumentName> = {
   strava: 'strava_api.bin',
 };
 
-/** Provider credentials, encrypted with the credentials key before they are stored. */
 export class Connections {
   constructor(private readonly documents: RiderDocuments) {}
 

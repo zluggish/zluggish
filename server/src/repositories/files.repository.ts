@@ -23,7 +23,6 @@ import {
 import { link, mkdir, open, readdir, readFile, rename, rm, stat, statfs, unlink } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-// A secondary close/cleanup failure must not replace the operation's original error.
 function cleanupSync(action: () => void, failed: boolean) {
   try {
     action();
@@ -51,7 +50,6 @@ function syncDirectory(path: string) {
   }
 }
 
-// temporary -> fsynced -> linked/renamed -> directory synced; failure retains no success marker.
 function publish(path: string, text: string | Uint8Array, replace: boolean) {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.${new CryptoRepository().randomUUID()}.tmp`;
@@ -110,7 +108,6 @@ async function writeSynced(path: string, data: string | Uint8Array) {
   }
 }
 
-// The same publication steps as publish(); libuv runs each step off the main thread.
 async function publishAsync(path: string, data: string | Uint8Array, replace: boolean) {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${new CryptoRepository().randomUUID()}.tmp`;
@@ -155,7 +152,6 @@ export class AssetFiles {
   }
 
   writeDurable(path: string, text: string | Uint8Array, replace = false) {
-    // Callers pass this method unbound, so it must not use `this`.
     metrics.time(Metric.DurableWrite, () => publish(path, text, replace));
   }
 
@@ -175,7 +171,6 @@ export class AssetFiles {
     return metrics.timeAsync(Metric.DurableWrite, () => publishAsync(path, data, replace));
   }
 
-  /** Flush an unpublished attempt's contents. The caller owns cleanup and syncs the directory after publication. */
   writeStagedAsync(path: string, data: string | Uint8Array) {
     return metrics.timeAsync(Metric.DurableWrite, async () => {
       await mkdir(dirname(path), { recursive: true });
@@ -194,7 +189,6 @@ export class AssetFiles {
     }
   }
 
-  /** The bytes an unprivileged process can still write on the disk that holds `path`, or null when it cannot tell. */
   async freeBytesAsync(path: string) {
     try {
       const { bavail, bsize } = await statfs(path);
@@ -223,7 +217,6 @@ export class AssetFiles {
     }
   }
 
-  /** No await between identity/ownership checks and unlink: local publishers cannot interleave. */
   removeUnchanged(path: string, identity: string, eligible: () => boolean) {
     if (!existsSync(path)) {
       return false;
@@ -243,7 +236,6 @@ export class AssetFiles {
     await rm(path, { recursive: true, force: true });
   }
 
-  /** Directory entries; a missing directory has none. */
   async entriesAsync(folder: string) {
     try {
       return await readdir(folder, { withFileTypes: true });
@@ -255,7 +247,6 @@ export class AssetFiles {
     }
   }
 
-  /** Files below folder whose names end with suffix; a missing folder has none. */
   async filesUnder(folder: string, suffix: string): Promise<Array<string>> {
     const entries = await this.entriesAsync(folder);
 

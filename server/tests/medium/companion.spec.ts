@@ -24,7 +24,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const legacyPem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
 
-/** A Companion APK that an earlier patch already pointed at a certificate in res/raw. */
 const patched = zip([
   ['AndroidManifest.xml', binaryManifest('com.zluggish.companion', '3.91.0', 2175, 28), true],
   ['classes.dex', Buffer.alloc(2000, 1), true],
@@ -46,7 +45,6 @@ const unpatched = zip([
 
 const otherApp = zip([['AndroidManifest.xml', binaryManifest('com.example.other', '1.0', 1, 28), true]]);
 
-/** A key to sign test APKs with, and the SHA-256 fingerprint of its certificate. */
 async function apkSigner(serverId: string) {
   const material = await new CertificateRepository().createApkSigner({ serverId, years: 1, now: new Date() });
   const certificate = Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64');
@@ -59,7 +57,6 @@ async function apkSigner(serverId: string) {
   };
 }
 
-/** The unpatched Companion APK signed with APK Signature Scheme v2 by `signer`. */
 async function signedBy(signer: Awaited<ReturnType<typeof apkSigner>>) {
   const unsigned = unpatched;
   const folder = mkdtempSync(resolve(tmpdir(), 'zluggish-companion-'));
@@ -200,7 +197,6 @@ await test('the administrator patches the Companion app and every rider download
   assert.equal(failedRekey.app?.current, false);
   workspace.mock.restore();
 
-  // The accepted upload is kept, so the app can be built again without a new one.
   assert.deepEqual(done.original, { name: 'companion-3.91.0.apk', bytes: patched.length });
   assert.equal(await responseStatus(web.request('/api/manage/companion/rebuild', 'POST', {})), 403);
   assert.equal(await responseStatus(admin.request('/api/manage/companion/rebuild', 'POST', {})), 202);
@@ -210,7 +206,6 @@ await test('the administrator patches the Companion app and every rider download
   assert.equal(rebuilt.app?.versionName, '3.91.0');
   assert.deepEqual(rebuilt.original, done.original, 'building again keeps the saved upload');
 
-  // A rotation updates the published app on its own, with no Java and no new upload.
   const second = await f.effects.runPromise(tls.rotate(crypto.randomUUID()));
   const after = await settled(admin, 'rekey');
   assert.ok(after.activity);
@@ -226,7 +221,6 @@ await test('the administrator patches the Companion app and every rider download
     second.certificate?.fingerprint256,
   );
 
-  // A rebuild automatically installs the tools. A failed download keeps the upload available for retry.
   t.mock.method(ToolchainRepository.prototype, 'state', () =>
     Promise.resolve({
       java: null,
@@ -254,7 +248,6 @@ await test('the administrator patches the Companion app and every rider download
   assert.equal(discarded.pending, false);
   assert.equal(discarded.activity?.state, 'failed');
 
-  // Once installation succeeds, the original upload continues directly into rebuilding.
   let installed = false;
   install.mock.mockImplementation(() => {
     installed = true;
@@ -352,7 +345,6 @@ await test('the administrator sees new releases and has the server download and 
   );
   assert.equal(off.enabled, false);
 
-  // Stand-ins for Zwift's signing key and for someone else's, so the test can sign packages as either.
   const zwift = await apkSigner('0123456789ab');
   const stranger = await apkSigner('ba9876543210');
   t.mock.property(releaseSources.companion, 'publishers', [zwift.fingerprint]);
@@ -373,7 +365,6 @@ await test('the administrator sees new releases and has the server download and 
   };
   const logged = () => f.world.lifecycle.log.recentEntries().join('\n');
 
-  // A package Zwift did not sign is never patched, signed or published, whatever it calls itself.
   for (const unsigned of [patched, unpatched, await signedBy(stranger)]) {
     served = unsigned;
     const refused = await download();
@@ -391,7 +382,6 @@ await test('the administrator sees new releases and has the server download and 
   assert.match(logged(), /companion\.publisher_verified/);
   assert.doesNotMatch(logged(), /companion\.download_unverified/);
 
-  // An administrator can turn the check off, and every download then logs a warning.
   process.env[skipSignatureCheckVariable] = 'true';
   t.after(() => delete process.env[skipSignatureCheckVariable]);
   served = unpatched;
@@ -400,7 +390,6 @@ await test('the administrator sees new releases and has the server download and 
   assert.match(logged(), /WARN.*companion\.download_unverified/);
   assert.match(logged(), /ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK/);
 
-  // The mirror never serves an already patched app, so one is refused even then.
   served = patched;
   const alreadyPatched = await download();
   assert.equal(alreadyPatched.activity?.state, 'failed');

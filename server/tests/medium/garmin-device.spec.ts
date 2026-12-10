@@ -23,7 +23,6 @@ const named = (bytes: Uint8Array) => {
   return (messages.fileIdMesgs ?? []).map((message) => [message.manufacturer, message.product]);
 };
 
-/** A rider with Garmin authorization; the files that reach Garmin Connect are collected. */
 async function garmin(t: TestContext, device?: string, enabled?: boolean) {
   const f = await mediumFixture(t);
 
@@ -86,7 +85,6 @@ await test('a rider who left the setting at its default gets the file of the gam
 
 type DeviceInput = Record<string, string | number>;
 
-/** The web app as a signed-in rider: a request with the session, the origin and the CSRF token of a write. */
 async function webRider(t: TestContext) {
   const f = await mediumFixture(t);
   const { request } = mediumWeb(f, f.rider);

@@ -17,7 +17,6 @@ const oauth2 = {
   refresh_token_expires_at: 1_800_003_600,
 };
 
-/** Rider documents that serve fixed texts; the store under test only reads. */
 class FixedDocuments extends RiderDocuments {
   constructor(private readonly files: Record<string, string>) {
     super(new DatabaseSync(':memory:'), tmpdir());

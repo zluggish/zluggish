@@ -21,7 +21,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-/** The barrier that makes committed saves durable before they are acknowledged. */
 export class DurabilityService extends Context.Service<DurabilityService, Effect.Success<typeof make>>()(
   'zluggish/DurabilityService',
 ) {

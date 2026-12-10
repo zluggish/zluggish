@@ -37,17 +37,12 @@ const credential = Schema.Literals([
   'garmin/authorization',
 ]);
 
-/** Credentials stored as rider documents. Removing the Garmin OAuth1 token also removes its OAuth2 token. */
 const tokens = {
   'strava/authorization': 'strava_token.txt',
   'strava/cookie': 'strava4_session.txt',
   'garmin/authorization': 'garth/oauth1_token.json',
 } as const;
 
-/** A provider failure becomes a message for the rider and a warning with the cause for the
-operator. Unreadable credentials keep their own answer: the rider must enter them again.
-*/
-/** Report any failure of `effect`, typed or not, as `providerFailure` does. */
 export function asProviderFailure(runtime: HttpRuntime, status: 400 | 503, message: string) {
   return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -69,7 +64,6 @@ export function providerFailure(runtime: HttpRuntime, cause: unknown, status: 40
 export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   const appRoutes = effectRoutes(app, runtime);
 
-  // Credentials the key cannot decrypt stay saved, so the rider is asked to enter them again.
   const saved = Effect.fn('connections.saved')(function* (player: number, name: (typeof provider)['Type']) {
     const connections = yield* ConnectionsService;
     const { credentials, unreadable } = yield* connections.inspect(player, name);
@@ -100,7 +94,6 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
     }),
   );
 
-  // The Garmin device routes come before the generic :provider routes, so :provider does not capture garmin/device.
   appRoutes.get('/api/me/connections/garmin/device', (c) =>
     Effect.gen(function* () {
       const webSessionsService = yield* WebSessionsService;
@@ -219,7 +212,6 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       return c.json({ ok: true });
     }),
   );
-  // One stored credential, so a rider can drop the session cookie and keep the API, or the reverse.
   appRoutes.delete('/api/me/connections/:provider/:credential', (c) =>
     Effect.gen(function* () {
       const webSessionsService = yield* WebSessionsService;
@@ -369,7 +361,6 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
         yield* Effect.promise(() => c.req.json()),
       );
 
-      // The chosen provider becomes the one the game uses when both are configured.
       yield* filesService.write(
         resolve(yield* profilesService.folder(user.player_id), 'active_workout_provider.txt'),
         workoutProviders[input.provider],

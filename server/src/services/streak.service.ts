@@ -13,7 +13,6 @@ function weekRange(time: number) {
   return { start: start.getTime(), end: start.getTime() + 604_800_000 - 1000 };
 }
 
-/** Streaks before streaks.bin existed live in the profile. */
 function fromProfile(profile: PlayerProfile | null) {
   if (!profile) {
     return create(StreaksSchema);
@@ -33,7 +32,6 @@ function fromProfile(profile: PlayerProfile | null) {
   });
 }
 
-/** Invalid dates are ignored; older dates retain the existing same-week behavior. */
 function period(start: number, boundary: number) {
   if (!Number.isFinite(start)) {
     return 'invalid';

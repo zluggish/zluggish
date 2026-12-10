@@ -9,7 +9,6 @@ import { ApplicationError } from '#src/errors';
 import { parseProtobuf } from '#src/http/protobuf';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 
-/** Only these native requests may use a completion permission. They never set rider context. */
 export function rideCompletionRoutes(app: Hono<RuntimeEnv>, runtime: HttpRuntime) {
   app.on(['PUT', 'DELETE'], '/api/profiles/:id/activities/:activityId', (c, next) =>
     runtime.effects.runPromise(

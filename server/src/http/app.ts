@@ -75,7 +75,6 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
       const before = runtime.effects.runSync(durability.changes());
       await next();
 
-      // A save is acknowledged by its response: the WAL is flushed before it leaves.
       if (runtime.effects.runSync(durability.changes()) !== before) {
         await runtime.effects.runPromise(durability.flush());
       }
@@ -114,7 +113,6 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
 
     const response = create(FeatureResponseSchema);
 
-    // Answer each distinct name once so repeating a name cannot multiply the response.
     const names = new Set(request.params.flatMap((params) => params.param));
 
     for (const name of names) {
@@ -171,15 +169,12 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     return known;
   }
 
-  // The Zwift client expects this content type, but the body echoes request strings. Keep browsers from
-  // sniffing or running it as a document on the game origin.
   const variantHeaders = {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
   };
 
-  // The client asks for a few hundred flag names (about 9 KB), so a small limit leaves ample room.
   const variantBodyLimit = bodyLimit({ maxSize: 64 * 1024 });
 
   app.post('/experimentation/v1/machine-id-variant', variantBodyLimit, async (c) =>

@@ -167,12 +167,10 @@ function requireSafeBackupOutput(storage: string, output: string) {
   }
 }
 
-/** Copy a live SQLite database and the storage files into the CLI restore format. */
 export function backupStorage(storage: string, output: string, config: string | null) {
   return writeSnapshot(storage, output, config, true);
 }
 
-/** A private archive input is disposable. The final archive supplies the durability boundary. */
 export function stageBackup(storage: string, output: string, config: string | null, signal?: AbortSignal) {
   return writeSnapshot(storage, output, config, false, signal);
 }
@@ -196,8 +194,7 @@ async function writeSnapshot(
     throw new ConfigError(t('backup_destination_not_empty'));
   }
 
-  // A null prototype keeps file names such as __proto__ ordinary keys; Object.create returns any.
-  // oxlint-disable-next-line typescript/no-unsafe-assignment
+  // oxlint-disable-next-line typescript/no-unsafe-assignment -- A null prototype keeps file names such as __proto__ ordinary keys; Object.create returns any.
   const checksums: Record<string, string> = Object.create(null);
   const database = resolve(output, StorageFile.Database);
   const schemaVersion = await snapshotDatabase(resolve(storage, StorageFile.Database), database, signal, true);
@@ -240,7 +237,6 @@ async function writeSnapshot(
   return Object.keys(checksums).length;
 }
 
-/** Build a private snapshot off-thread and publish only while the job can still commit. */
 export async function publishBackup(
   storage: string,
   config: string | null,
@@ -253,7 +249,6 @@ export async function publishBackup(
   const archive = target + archiveSuffix;
   await mkdir(directory, { recursive: true, mode: 0o700 });
 
-  // The storage lock and serial backup runner exclude another publisher for this name.
   const stagingPrefix = `.${name}.tmp-`;
 
   for (const entry of await readdir(directory)) {
@@ -292,7 +287,6 @@ async function prepareArchive(snapshot: string, stage: string, signal?: AbortSig
   return temporary;
 }
 
-/** Create an archive for the offline CLI, without overwriting an existing backup. */
 export async function backupStorageArchive(storage: string, output: string, config: string | null) {
   requireSafeBackupOutput(storage, output);
   const directory = dirname(output);
@@ -315,7 +309,6 @@ export async function backupStorageArchive(storage: string, output: string, conf
   }
 }
 
-/** Retain the 10 newest completed nights. */
 export async function pruneNightlyBackups(storage: string) {
   const directory = backupDirectory(storage);
   const entries = await readdir(directory, { withFileTypes: true });
@@ -389,9 +382,6 @@ function validateBackup(input: string) {
   return manifest;
 }
 
-/** Close the current database with its WAL applied, so no sidecar file can be replayed
-onto the replacement.
-*/
 function closeCurrent(storage: string) {
   const path = resolve(storage, StorageFile.Database);
 
@@ -421,13 +411,6 @@ function closeCurrent(storage: string) {
   rmSync(`${path}-shm`, { force: true });
 }
 
-/** Offline restore. The caller holds the storage lock. A durable marker blocks startup
-until every required file is in place. The restored database carries the upload pause:
-a delivery can succeed after its backup was made, so no restored delivery is sent
-automatically until an operator clears the pause. The restore also ends every session:
-the backup cannot know which sessions were revoked or which riders were created after it,
-so the signing key is removed and the next start creates a new one.
-*/
 export function restoreStorage(
   storage: string,
   input: string,
@@ -499,7 +482,6 @@ function restoreDirectory(
   sync(storage, 'r');
 }
 
-/** For a manual directory copy: set the upload pause before the first start. */
 export function pauseUploads(storage: string, reason: string) {
   const db = new DatabaseSync(resolve(storage, StorageFile.Database));
 

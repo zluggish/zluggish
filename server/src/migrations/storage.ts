@@ -41,7 +41,6 @@ export const StorageFile = {
   Temporary: 'zluggish.db.migrating',
   RestoreMarker: '.restore-in-progress',
   CredentialsKey: 'credentials-key.bin',
-  /** Signs game tokens and other session tokens; created again when missing. */
   SecretKey: 'secret-key.txt',
 } as const;
 
@@ -124,9 +123,6 @@ function writeManifest(storage: string, manifest: Manifest) {
   writeDurable(resolve(storage, StorageFile.Manifest), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/** Checkpoint a source database completely and confirm that its WAL holds no unapplied
-changes. A WAL file is never deleted to pass this check.
-*/
 function checkpointSource(path: string) {
   if (!existsSync(path)) {
     return;
@@ -189,7 +185,6 @@ function copyLegacyTree(source: string, target: string, checksums: Record<string
   }
 }
 
-/** Snapshot the legacy storage while the caller owns the storage lock. */
 export function backupLegacyStorage(storage: string, prefix: string) {
   const source = resolve(storage);
   const directory = backupDirectory(source);
@@ -203,8 +198,7 @@ export function backupLegacyStorage(storage: string, prefix: string) {
 
   try {
     mkdirSync(snapshot);
-    // A null prototype keeps file names such as __proto__ ordinary keys; Object.create returns any.
-    // oxlint-disable-next-line typescript/no-unsafe-assignment
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- A null prototype keeps file names such as __proto__ ordinary keys; Object.create returns any.
     const checksums: Record<string, string> = Object.create(null);
     copyLegacyTree(source, snapshot, checksums, source);
     writeDurable(resolve(snapshot, backupManifest), `${JSON.stringify({ version: 1, checksums }, null, 2)}\n`);
@@ -250,9 +244,6 @@ const importManifest = Schema.Struct({
   state: Schema.Literals(['staged', 'publishing', 'committed']),
 });
 
-/** Legacy profile imports that stopped while publishing are rolled back, exactly as the
-previous release did at startup, before their files are imported.
-*/
 function rollbackLegacyImports(storage: string, db: DatabaseSync, report: Report) {
   for (const rider of readdirSync(storage)) {
     if (!/^\d+$/.test(rider)) {
@@ -393,7 +384,6 @@ function importRiderFiles(storage: string, db: DatabaseSync, key: Uint8Array, re
       }
       const data = readFileSync(path);
 
-      // Required progression documents must decode; invalid files stop the migration.
       if (document === 'profile.bin') {
         fromBinary(PlayerProfileSchema, data);
       } else if (document === 'streaks.bin') {
@@ -406,7 +396,6 @@ function importRiderFiles(storage: string, db: DatabaseSync, key: Uint8Array, re
             throw error;
           }
 
-          // Another credentials key wrote them. The legacy file stays; the rider enters them again.
           report.invalidOptional.push(`${name}/${document}`);
           continue;
         }
@@ -485,9 +474,6 @@ function enqueue(db: DatabaseSync, type: string, payload: Record<string, number 
   );
 }
 
-/** One canonical FIT payload in activity.fit. Required copies (column and journal) must
-agree byte for byte; export files are replaceable copies and are created again.
-*/
 function canonicalizeFit(storage: string, db: DatabaseSync, report: Report, checksums: Map<number, string>) {
   const completions = new Map(
     db
@@ -549,12 +535,7 @@ function canonicalizeFit(storage: string, db: DatabaseSync, report: Report, chec
   }
 }
 
-/** A completion with done = 0 stopped between its journal and its commit. Its streak
-snapshot replaces the rider's streaks once, only if the rider files hold the state
-it was derived from or already hold the snapshot.
-*/
 function finishCompletions(db: DatabaseSync, report: Report) {
-  // Runs after the rider files are imported: report.documents counts the new rows.
   const rows = db.prepare('SELECT * FROM activity_completion WHERE done=0 ORDER BY activity_id').all();
 
   for (const row of rows) {
@@ -712,7 +693,6 @@ function validate(source: string, destination: DatabaseSync, report: Report, che
   }
 }
 
-/** Resolve an interrupted migration from its manifest before the database opens. */
 export function resolvePendingMigration(storage: string) {
   const manifest = readManifest(storage);
 
@@ -767,11 +747,6 @@ export const MigrationStep = {
 
 export type MigrationStep = (typeof MigrationStep)[keyof typeof MigrationStep];
 
-/** Version 5 -> 6. The caller holds the storage lock; nothing else uses storage.
-backup -> import into a temporary database -> validate -> close -> manifest ->
-atomic rename -> durable manifest. Legacy stores are kept. Tests stop the process
-after a step with `reached`.
-*/
 export function migrateStorage(storage: string, reached: (step: MigrationStep) => void = () => {}) {
   const database = resolve(storage, StorageFile.Database);
   const temporary = resolve(storage, StorageFile.Temporary);
@@ -855,7 +830,6 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
   } finally {
     db.close();
 
-    // A failed import leaves the source as it was: no temporary copy, no manifest.
     if (!imported) {
       removeDatabase(temporary);
       rmSync(resolve(storage, StorageFile.Manifest), { force: true });

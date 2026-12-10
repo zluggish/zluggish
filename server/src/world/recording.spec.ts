@@ -72,7 +72,7 @@ await test('recording columns match the decoded states', () => {
 
 await test('recording nearest matches the decoded search, first minimum wins', () => {
   const queries = [
-    make(4000, 6, 3, true), // tie between 3000 and 5000: the first one (index 1) wins
+    make(4000, 6, 3, true),
     make(3000, 6, 3, true),
     make(3000, 6, 3, false),
     make(100, 6, 4, true),

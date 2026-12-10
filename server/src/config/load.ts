@@ -29,7 +29,6 @@ export function packageRoot(): string {
 
 let version: string | undefined;
 
-/** The server's own release version from package.json, shown in the launcher and on /health. */
 export function packageVersion(): string {
   version ??= Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))(
     readFileSync(resolve(packageRoot(), 'package.json'), 'utf8'),
@@ -38,7 +37,6 @@ export function packageVersion(): string {
   return version;
 }
 
-/** Supported client release from the bundled update manifest. */
 export function supportedZwiftVersion(): string {
   const manifest = readFileSync(
     resolve(packageRoot(), '../assets/cdn/gameassets/Zwift_Updates_Root/Zwift_ver_cur.xml'),
@@ -98,7 +96,6 @@ interface LoadError {
   stack: string;
 }
 
-/** The string fields of whatever a configuration module threw. */
 function loadError(cause: unknown): LoadError {
   const field = (key: string) =>
     Predicate.hasProperty(cause, key) && Predicate.isString(cause[key]) ? cause[key] : undefined;
@@ -111,7 +108,6 @@ function loadError(cause: unknown): LoadError {
   };
 }
 
-/** Report the runtime message and first operator source location without dependency stacks. */
 function describeLoadError({ name, code, message, stack }: LoadError, path: string) {
   const normalizedPath = path.replaceAll('\\', '/');
   const normalizedMessage = message.replaceAll('\\', '/');

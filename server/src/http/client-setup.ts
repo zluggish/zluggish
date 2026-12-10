@@ -4,27 +4,22 @@ import type { CertificateStatus } from '#src/services/tls.service';
 
 export const zwiftHostNames = ['us-or-rly101.zwift.com', 'secure.zwift.com', 'cdn.zwift.com', 'launcher.zwift.com'];
 
-// The first line identifies the old shared certificate in Zwift's PEM bundle.
 const legacyCertificateBody = 'MIIEQTCCAymgAwIBAgIUVPfyk0BzcKB2eYhXZ+W9WZRY5HEwDQYJKoZIhvcNAQEL';
 
 export interface SetupScript {
   readonly pem: string;
   readonly certificate: CertificateStatus;
-  /** IP address for the hosts file, or empty to leave the hosts file alone. */
   readonly address: string;
   readonly version: string;
   readonly now: Date;
 }
 
-/** The trust store file name of the shared certificate on Linux. */
 const legacyName = 'zluggish-zwift-shared';
 
-/** The OU that names this server in the subject, which setup uses to find what it installed before. */
 export function serverUnit(certificate: CertificateStatus) {
   return /OU=(Zluggish server [\da-f]+)/.exec(certificate.subject)?.[1] ?? null;
 }
 
-/** File names start with the first 8 thumbprint digits, so files from different certificates differ. */
 export function setupFileName(certificate: CertificateStatus, extension: string) {
   return `zluggish-zwift-${certificate.thumbprint.slice(0, 8).toLowerCase()}.${extension}`;
 }
@@ -45,7 +40,6 @@ function header(script: SetupScript) {
 
 const pemLines = (pem: string) => pem.trim().split(/\r?\n/);
 
-/** A batch file that runs the PowerShell below it as administrator. Windows needs CRLF line ends. */
 export function windowsSetupScript(script: SetupScript) {
   const unit = serverUnit(script.certificate) ?? '';
 
@@ -169,7 +163,6 @@ export function windowsSetupScript(script: SetupScript) {
   ].join('\r\n');
 }
 
-/** Shell variables, the switch to root and the certificate itself, checked against its thumbprint. */
 function shellPrelude(script: SetupScript, name: string) {
   return [
     'set -eu',
@@ -273,7 +266,6 @@ function shellHosts(script: SetupScript, after: Array<string>) {
   ];
 }
 
-/** A POSIX shell script for Zwift in Wine, Lutris, Bottles or Steam on Linux. */
 export function linuxSetupScript(script: SetupScript) {
   const unit = serverUnit(script.certificate);
   const name = `zluggish-zwift-${unit ? unit.slice('Zluggish server '.length) : script.certificate.thumbprint.slice(0, 12).toLowerCase()}`;
@@ -339,7 +331,6 @@ export function linuxSetupScript(script: SetupScript) {
   ].join('\n');
 }
 
-/** A POSIX shell script for Zwift on macOS. It trusts the certificate in the System keychain, for TLS only. */
 export function macosSetupScript(script: SetupScript) {
   return [
     '#!/bin/sh',

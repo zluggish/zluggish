@@ -114,7 +114,6 @@
   let page = $state(0);
   let showList = $state(false);
 
-  /** Deleting asks first, below the panel's actions. */
   let confirming = $state(false);
   let deleting = $state(false);
   let deleteFailure = $state('');
@@ -129,7 +128,6 @@
 
   const selectedId = $derived(/^\/activities\/(\d+)$/.exec(path)?.[1] ?? (showList ? null : (ordered[0]?.id ?? null)));
 
-  /** The previous activity stays on screen until the next one arrives, so switching does not flicker. */
   const loading = $derived(selectedId !== null && detail?.id !== selectedId && !failure);
 
   let hasMore = $state(false);
@@ -205,7 +203,6 @@
   const world = (a: Summary) => worlds.get(a.world) ?? (a.world ? t('world', { value1: a.world }) : '');
   const title = (a: Summary) => a.name.trim() || t('untitled_activity');
 
-  /** Average and maximum side by side. A measure the activity did not record is left out. */
   const measures = (a: Detail) =>
     (
       [
@@ -244,7 +241,6 @@
     zwift: t('zwift'),
   };
 
-  /** Only the Strava session cookie can attach images; every other service takes the FIT file alone. */
   const contents = (provider: Provider, images: number) =>
     images === 0
       ? t('fit_file')
@@ -277,7 +273,6 @@
     }
   }
 
-  /** One sentence for the closed section, so the state is visible without opening the chooser. */
   function summary(list: Array<Upload>) {
     const names = (match: (u: Upload) => boolean) => {
       const found = [...new Set(list.flatMap((u) => (match(u) ? [services[u.provider]] : [])))];
@@ -313,7 +308,6 @@
     confirming = false;
     uploadFailure = '';
 
-    // Services that do not have the activity yet start ticked; uploading again is a deliberate choice.
     if (chooser) {
       chosen = list.flatMap((u) => (uploaded(u) || inFlight(u) ? [] : [u.provider]));
     }
@@ -349,7 +343,6 @@
     sending = false;
     uploadFailure = failures.join(' ');
 
-    // The chooser stays open, so each row shows its upload on the way.
     if (!failures.length) {
       chosen = [];
     }
@@ -373,7 +366,6 @@
     }
   }
 
-  /** The chart is made by a job after the activity is saved; ask again a few times while it runs. */
   async function loadDetail(id: string, attempt = 0) {
     try {
       const body = await api(detailResponse, `/api/me/activities/${id}`);
@@ -401,10 +393,8 @@
     void loadList(page);
   });
 
-  /** The upload button shares its row with delete; without it, delete stands alone at the bottom. */
   const uploadButton = (a: Detail) => a.fit && a.endDate && uploads?.id === a.id && uploads.list.length > 0;
 
-  /** Derived, so the chart polls that replace `detail` do not close the chooser. */
   const uploadable = $derived(detail?.fit ? detail.id : null);
 
   $effect(() => {
@@ -486,14 +476,12 @@
     activities = (activities ?? []).filter((item) => item.id !== a.id);
     announcement = t('activity_deleted', { value1: title(a) });
 
-    // Beside the list the newest activity opens in its place; on a phone the list comes back.
     const narrow = matchMedia('(max-width: 61.99rem)').matches;
     showList = narrow;
     go('/activities');
     await tick();
     (narrow ? log : panel)?.focus();
 
-    // The next page moves up by one; an emptied last page steps back.
     if (activities.length === 0 && page > 0) {
       page--;
     } else {
@@ -501,7 +489,6 @@
     }
   }
 
-  /** Only the deleted row folds away; rows that leave because the page changed go at once. */
   function fold(node: Element, { id }: { id: string }) {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -867,13 +854,11 @@
     .detail .back {
       display: none;
     }
-    /* Beside the list, the previous activity fades back under the bar; the words are for screen readers. */
     .detail .stale > :not(.loading) {
       opacity: 0.45;
       transition: opacity 200ms 400ms;
     }
   }
-  /* On a phone, an open activity takes the screen; the list is one link away. */
   @media (max-width: 61.99rem) {
     .open .log,
     .activities:not(.open) .detail {
@@ -1201,7 +1186,6 @@
     font-size: 0.8125rem;
   }
 
-  /* Upload is the everyday action; delete is rare, so it sits quietly at the far end of the same row. */
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -1241,7 +1225,6 @@
     background: rgb(255 90 70 / 0.12);
   }
 
-  /* The question opens under the button that asked it, tinted so it cannot pass for the upload chooser. */
   .question {
     margin: 0.85rem 0 0;
     padding: 0.85rem 0.95rem;

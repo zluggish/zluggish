@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import type { FormResult, GameField, GameForm, GamePageModel, GameSaved } from './game-app.dto';
 
-// The annotations make the compiler check each schema against the shared contract in game-app.dto.d.ts.
-
 const gameField: z.ZodType<GameField> = z.object({
   name: z.string(),
   label: z.string(),
@@ -46,7 +44,6 @@ const gameForm: z.ZodType<GameForm> = z.object({
     .optional(),
 });
 
-/** A launcher page, as the server renders it and as a saved form returns it. */
 export const gamePageModel: z.ZodType<GamePageModel> = z.object({
   kind: z.enum(['login', 'unlock', 'dashboard', 'message']),
   title: z.string(),

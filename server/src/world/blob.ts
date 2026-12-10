@@ -16,10 +16,6 @@ import { Schema } from 'effect';
 
 type BlobConfig = ResolvedConfig['soloBlob'];
 
-/** Effort: normal -> approach -> pull -> normal (or abort without a leader/toast).
-Dropping independently peels a leader to its new slot; blocked independently
-accumulates collision time and resets after avoidance. Neither owns group mode.
-*/
 interface BlobRider {
   profile: PlayerProfile;
   slot: number;
@@ -36,12 +32,10 @@ interface BlobRider {
   wanderGap: number;
   wanderLat: number;
   blocked: number;
-  /** The rider's power is your power times this, see `blobRiderFigures`. */
   powerScale: number;
   state: PlayerState | null;
 }
 
-/** The rider the blob rides with: FTP in watts and weight in kilograms (0 when unknown). */
 export interface BlobOwner {
   ftp: number;
   weightKg: number;
@@ -95,7 +89,6 @@ export class Blob {
     { roadLimits: Blob['roadLimits']; roadWidths: Blob['roadWidths'] }
   >();
 
-  /** Static road assets load once; blobs are rebuilt on the riding path. */
   static roads(assets: string) {
     const cached = Blob.assets.get(assets);
 
@@ -314,7 +307,6 @@ export class Blob {
 
   assign(slots: Array<[number, number]>) {
     const free = new Set(slots.map((_, i) => i));
-    // Keep unchanged scattered positions with their riders before assigning new slots.
     const pending = [];
 
     for (const rider of this.riders) {

@@ -7,7 +7,6 @@ const signingKeys = Schema.Struct({
 
 export type AccessSigningKey = (typeof signingKeys.Type)['keys'][number];
 
-/** Reads a Cloudflare Access team's published signing keys. */
 export class CloudflareAccessRepository {
   async keys(teamDomain: string): Promise<ReadonlyArray<AccessSigningKey>> {
     const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, {

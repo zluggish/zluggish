@@ -14,6 +14,5 @@ export default defineConfig({
       },
     },
   },
-  // The logo and the screenshots come from the repository's media/ folder.
   server: { fs: { allow: [resolve(root, '../..')] } },
 });

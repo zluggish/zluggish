@@ -18,7 +18,6 @@
   }: {
     api: Api;
     navigate: (path: string) => Promise<void>;
-    /** The current CSRF token, for the chunk uploads that bypass the JSON helper to report progress. */
     csrf: () => string;
   } = $props();
 
@@ -32,10 +31,8 @@
   let working = $state(false);
   let dragging = $state(false);
   let fileInput = $state<HTMLInputElement>();
-  /** Asked for a new upload while a published app is in place. */
   let replacing = $state(false);
 
-  /** The upload in flight. Its bytes per second come from a smoothed average, so the time left does not jump. */
   let upload = $state<{
     name: string;
     size: number;
@@ -62,7 +59,6 @@
     publish: t('publishing'),
   };
 
-  /** Rough shares of the whole job, for the width of each stretch of the bar. Copying gigabytes dominates. */
   const weights: Record<Step, number> = {
     upload: 8,
     download: 8,
@@ -81,10 +77,8 @@
 
   const certificateReady = $derived(admin?.tlsMode === 'managed' || admin?.tlsMode === 'custom');
   const apkMirror = 'https://www.apkmirror.com/apk/zwift-inc/zwift/';
-  /** Short of the room a build needs. The upload still starts; the server refuses only one that cannot fit at all. */
   const lowSpace = $derived(!!admin && admin.disk.free !== null && admin.disk.free < admin.disk.recommended);
 
-  /** The steps a build will take, before the server says: the tool downloads only when the tools are missing. */
   const predicted = $derived<Array<ZwiftAndroidStep>>([
     'extract',
     'certificate',
@@ -98,7 +92,6 @@
     'publish',
   ]);
 
-  /** One job from the first uploaded byte to the published app: the upload in flight, or the server's build. */
   const job = $derived.by(() => {
     if (upload) {
       return {
@@ -207,7 +200,6 @@
       setTimeout(resolve, ms);
     });
 
-  /** Send one chunk, reporting its bytes as they leave. A network error is a TypeError, which the caller retries. */
   function sendChunk(url: string, file: File, offset: number, size: number, signal: AbortSignal) {
     return new Promise<z.infer<typeof zwiftAndroidUpload>>((resolve, reject) => {
       signal.throwIfAborted();
@@ -299,7 +291,6 @@
           if (!(error instanceof TypeError) || signal.aborted || retries === 5) {
             throw error;
           }
-          // Resending a chunk that did land is harmless: the server answers with how far it got.
           await pause(500 * 2 ** retries++);
         }
       }
@@ -313,7 +304,6 @@
       const cancel = url;
 
       if (cancel && !finished) {
-        // An in-flight chunk may still hold the server's lock for a moment.
         await api(ignored, cancel, 'DELETE', {}).catch(async () => {
           await pause(1000);
           await api(ignored, cancel, 'DELETE', {}).catch(() => undefined);
@@ -326,7 +316,6 @@
   }
 
   const busy = $derived(!!upload || admin?.activity?.state === 'running');
-  /** Whether a job ran during this visit. An earlier job is not shown: the app's details already cover it. */
   let watched = $state(false);
 
   $effect(() => {
@@ -334,7 +323,6 @@
       watched = true;
     }
   });
-  /** A published app keeps the upload behind a button, unless uploading is the only way to bring it up to date. */
   const uploadOpen = $derived(!admin?.app || replacing || !!uploadError || (!admin.app.current && !admin.original));
 
   async function openUpload() {
@@ -612,7 +600,6 @@
     color: var(--alarm);
   }
 
-  /* Once an app is published, a new upload is one plain button under the app's details. */
   button.replace {
     display: inline-flex;
     align-items: center;

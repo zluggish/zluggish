@@ -14,7 +14,6 @@ export class Profiles {
 
   private readonly replayOwners = new Map<bigint, number>();
 
-  // Each committed change advances the source version and replaces the cache entry.
   private readonly cache = new Map<number, PlayerProfile>();
 
   private readonly versions = new Map<number, number>();
@@ -26,7 +25,6 @@ export class Profiles {
     private readonly documents: RiderDocuments,
   ) {}
 
-  /** Media and replaceable exports stay in the rider folder. */
   folder(id: number) {
     return resolve(this.storage, String(id));
   }
@@ -83,7 +81,6 @@ export class Profiles {
     return clone(PlayerProfileSchema, profile);
   }
 
-  /** Database reads are short lookups; the asynchronous form keeps session loads uniform. */
   load(id: number): Promise<PlayerProfile> {
     return Promise.try(() => this.get(id));
   }
@@ -120,10 +117,8 @@ export class Profiles {
     });
   }
 
-  /** The profile and the account names commit together: they cannot differ after a crash. */
   save(id: number, profile: PlayerProfile) {
     profile.id = BigInt(id);
-    // Inside a caller's transaction the commit is not known yet: only invalidate.
     const joined = this.db.isTransaction;
     atomic(this.db, () => {
       this.documents.put(id, 'profile.bin', toBinary(PlayerProfileSchema, profile));
@@ -136,7 +131,6 @@ export class Profiles {
     }
   }
 
-  /** Call after any change to the stored profile or account names outside save(). */
   invalidate(id: number) {
     this.versions.set(id, this.version(id) + 1);
     this.cache.delete(id);

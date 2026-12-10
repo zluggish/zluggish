@@ -469,7 +469,6 @@ await test('backup and restore preserve complete setup and operation results and
   assert.equal(store.complete(), true);
   assert.equal(restored.get(owner.player_id)!.role, 'administrator');
   assert.deepEqual(JSON.parse(store.operation(owner.player_id, operation)!.result!), result);
-  // The restore ends every session, so the next start signs with a new key.
   const sessions = SessionsService.open(restored);
   assert.notDeepEqual(sessions.secret, secret);
   assert.equal(sessions.browsers.size, 0);
@@ -620,7 +619,6 @@ await test('web sessions are capped per rider and a disabled rider leaves none b
   const rider = f.accounts.get(created.player_id)!;
   const identity = f.accounts.identityOf(rider);
 
-  // Repeated sign-ins keep only the rider's newest 20 sessions; the oldest end first.
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   const opened = [];
@@ -642,10 +640,8 @@ await test('web sessions are capped per rider and a disabled rider leaves none b
   assert.equal(Effect.runSync(service.sessions.find(opened[29])), null);
   assert.ok(Effect.runSync(service.sessions.find(opened[30])));
   assert.ok(Effect.runSync(service.sessions.find(opened[49])));
-  // Other riders keep their sessions.
   assert.ok(Effect.runSync(service.sessions.find(admin.id)));
 
-  // Disabling the rider removes every one of their sessions, in memory and on disk.
   await f.effects.runPromise(
     service.mutate(admin.id, rider.player_id, 'disable', { revision: rider.revision, operation: crypto.randomUUID() }),
   );
@@ -658,7 +654,6 @@ await test('web sessions are capped per rider and a disabled rider leaves none b
     0,
   );
 
-  // A session left on disk by a stale identity is not loaded back after a restart.
   const stale = Effect.runSync(service.sessions.create(identity)).id;
   sessions.clear();
   assert.equal(Effect.runSync(service.sessions.find(stale)), null);

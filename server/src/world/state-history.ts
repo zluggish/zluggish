@@ -6,10 +6,6 @@ import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire';
 const ghostPlayerField = 1;
 const ghostStatesField = 2;
 
-/**
-A rider's ride history, kept as encoded states. A decoded PlayerState costs about 15x its wire size,
-and a history holds up to `limit` samples for every rider who rode since the last restart.
-*/
 export class StateHistory {
   private encoded: Array<Uint8Array> = [];
 
@@ -55,7 +51,6 @@ export class StateHistory {
     return this.encoded.filter((_, index) => (this.times[index] ?? 0n) > worldTime);
   }
 
-  /** The history as a Ghost recording, without decoding it. */
   ghost(playerId: number) {
     const writer = new BinaryWriter().tag(ghostPlayerField, WireType.Varint).int32(playerId);
 

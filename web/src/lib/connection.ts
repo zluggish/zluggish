@@ -31,7 +31,6 @@ function disconnected() {
   publish();
 }
 
-/** Never retries a request: a lost mutation response may already have committed. */
 export async function request(url: string, init: RequestInit = {}) {
   let response: Response;
 
@@ -48,7 +47,6 @@ export async function request(url: string, init: RequestInit = {}) {
     throw new ConnectionError();
   }
 
-  // A 5xx with the server's own JSON error is an answer with a message, not a lost connection.
   if (response.status >= 500 && !response.headers.get('Content-Type')?.startsWith('application/json')) {
     disconnected();
     throw new ConnectionError();

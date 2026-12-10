@@ -30,7 +30,6 @@ const newUserFields = {
 
 const { password: _password, ...oneTimeFields } = newUserFields;
 
-/** One-time: the server makes the password, and the rider chooses their own at their first sign-in to the web app. */
 export const newUser = Schema.Union([
   Strict(newUserFields),
   Strict({ ...oneTimeFields, one_time: Schema.Literal(true) }),
@@ -58,7 +57,6 @@ export const mutationRequest = Strict({
   role: Schema.optional(Schema.Literals(['rider', 'administrator'])),
 });
 
-/** The administrator types the login name: deleting cannot be undone. */
 export const deleteUserRequest = Strict({
   revision: Schema.Int.check(Schema.isGreaterThan(0)),
   operation: Schema.String.check(Schema.isUUID()),
@@ -103,7 +101,6 @@ export const eventRequest = Strict({
   changes: Schema.optional(inputChanges),
 });
 
-/** Chat commands that change bots for every user. Only the management area may send them. */
 export const botCommand = Schema.Literals([
   'group',
   'groupall',

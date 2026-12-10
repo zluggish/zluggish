@@ -7,7 +7,6 @@ import { readCatalog, compareCatalogs } from './i18n-catalog.mjs';
 import { createTranslator } from '../web/src/lib/i18n/translate.ts';
 import { candidates } from './i18n-source.mjs';
 
-// Exercise the guards that make extraction safe for both UI text and wire values.
 test('finds Svelte text, interpolation, accessibility labels, and script errors', () => {
   const source = `<script lang="ts">const error = 'Could not save.';</script>
     <button aria-label="Retry upload">Retry in {seconds}s</button>`;

@@ -25,7 +25,6 @@ const config: ResolvedConfig['pelotons'][number] = {
   id: 'test',
 };
 
-// Peloton only calls pool.profile(id, spec); skip the constructor, which reads asset files.
 const pool: RiderPool = Object.assign(Object.create(RiderPool.prototype), {
   profile: (id: bigint) => create(PlayerProfileSchema, { id, isMale: true }),
 });
@@ -67,7 +66,6 @@ await test('peloton tick output is independent of the per-tick decode cache', ()
   for (let tick = 0; tick < 3; tick++) {
     cached.pacer.position = reference.pacer.position = 5 + tick;
     const left = cached.tick(tick, 1000n);
-    // Mutating output must not leak into the next tick through the cache.
 
     for (const state of left) {
       state.x = -1;

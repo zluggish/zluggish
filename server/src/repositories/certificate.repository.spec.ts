@@ -15,7 +15,6 @@ const repository = new CertificateRepository();
 const now = new Date();
 const material = await repository.create({ serverId: '0123456789ab', years: 5, now });
 
-/** Whether a TLS client that trusts only `ca` accepts the server for `servername`. */
 async function handshake(ca: string, servername: string) {
   const server = createServer({ cert: material.cert, key: material.key });
   server.listen(0, '127.0.0.1');
@@ -54,7 +53,6 @@ await test('the generated certificate is a self-signed ECDSA P-256 end-entity ce
   assert.deepEqual(certificate.keyUsage, ['1.3.6.1.5.5.7.3.1']);
   assert.ok(certificate.checkHost('secure.zwift.com'));
   assert.equal(certificate.checkHost('example.com'), undefined);
-  // Valid from a little before creation, for five years.
   assert.ok(certificate.validFromDate < now && now.getTime() - certificate.validFromDate.getTime() <= 10 * 60_000);
   const expires = new Date(now);
   expires.setUTCFullYear(expires.getUTCFullYear() + 5);

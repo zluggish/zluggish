@@ -89,12 +89,10 @@ await test(
       await setImmediate();
     }
 
-    // A query with several questions is dropped rather than resolved one by one.
     send(client, port, 200, [
       { type: 'A', name: 'slow-a.invalid' },
       { type: 'A', name: 'slow-b.invalid' },
     ]);
-    // With every slot held, a further upstream name is dropped without another lookup.
     send(client, port, 201, [{ type: 'A', name: 'slow-extra.invalid' }]);
 
     assert.deepEqual(await ask(client, port, 2, { type: 'A', name: 'secure.zwift.com' }), ['192.0.2.42']);

@@ -192,7 +192,6 @@ function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFra
   return result;
 }
 
-/** Companion JSON is a separate protocol from protobuf's standard JSON mapping. */
 export class ProfileJsonService extends Context.Service<ProfileJsonService, Record<never, never>>()(
   'zluggish/ProfileJsonService',
 ) {

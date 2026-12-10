@@ -11,9 +11,6 @@ import { Schema } from 'effect';
 
 const row = Schema.Struct({ data: Schema.instanceOf(Uint8Array), encrypted: Schema.Finite });
 
-/** Rider state in the main database. Secrets are encrypted with the credentials key,
-which stays in a file outside the database: a database backup alone cannot decrypt them.
-*/
 export class RiderDocuments {
   private readonly executor: SqliteExecutor;
 
@@ -95,7 +92,6 @@ export class RiderDocuments {
     );
   }
 
-  /** Published import stages; a stage publishes once. */
   imported(stage: string) {
     return !!this.executor.get(query.selectFrom('rider_import').select('stage').where('stage', '=', stage));
   }
@@ -104,7 +100,6 @@ export class RiderDocuments {
     this.executor.run(query.insertInto('rider_import').values({ stage, player_id: player }));
   }
 
-  /** One relay key's nonce history as JSON, or null when the key has none. */
   relayHistory(player: number, digest: string) {
     return (
       this.executor.get(

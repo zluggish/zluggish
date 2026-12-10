@@ -110,7 +110,6 @@ export interface Sample {
   sign: number;
 }
 
-/** Recent road geometry measured in metres. A road/lap boundary never interpolates road coordinates. */
 export class Trail {
   entries: Array<Snapshot> = [];
 
@@ -377,7 +376,6 @@ export class Trail {
     const fraction = (target - a.distance) / Math.max(0.001, b.distance - a.distance);
 
     const state = interpolate(a.state, b.state, fraction);
-    // World coordinates remain continuous through a junction, even when roadTime changes units.
     state.x = lerp(a.state.x, b.state.x, fraction);
     state.z = lerp(a.state.z, b.state.z, fraction);
     state.yAltitude = lerp(a.state.yAltitude, b.state.yAltitude, fraction);

@@ -4,10 +4,7 @@ import { constants, flockSync, lockFileExSync, unlockFileExSync } from 'fs-ext-e
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-/** Same OS lock as Python FileLock; the descriptor stays open for the owner's lifetime. */
-
 export class LockRepository {
-  // Unowned -> descriptor locked -> released. Release latches once; OS ownership is authoritative.
   acquireStorageLock(storage: string): Promise<() => Promise<void>> {
     return Promise.try(() => {
       mkdirSync(storage, { recursive: true });

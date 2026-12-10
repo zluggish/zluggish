@@ -12,7 +12,6 @@ const journalSchema = Schema.NullOr(
   }),
 );
 
-/** Synchronous publication at existing paths. Recovery must finish before serving any files or listings. */
 export class WorkoutPublication {
   private readonly journal: string;
 
@@ -46,7 +45,6 @@ export class WorkoutPublication {
         }
         if (entry.previous === null) {
           this.files.rmSync(path, { force: true });
-          // Deletion must reach disk before clearing the journal.
           if (this.files.existsSync(dirname(path))) {
             this.files.syncDirectory(dirname(path));
           }
@@ -55,7 +53,6 @@ export class WorkoutPublication {
         }
       }
     }
-    // A durable tombstone avoids relying on unlink durability. Recovery is repeatable.
     this.files.writeDurable(this.journal, 'null', true);
   }
 

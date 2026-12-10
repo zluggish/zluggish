@@ -54,8 +54,6 @@ await test('all rider state files stage, cancel, publish and recover with durabl
   const fresh = f.accounts.get(user.player_id);
   assert.ok(fresh);
 
-  // A crash after the publication commit leaves its stage behind: recovery removes it,
-  // and the stage cannot apply a second time.
   const repeated = f.effects.runSync(imports.prepare(fresh, { 'streaks.bin': old }));
   const folder = f.effects.runSync(imports.folder(fresh, repeated));
   const manifest = f.effects.runSync(imports.inspect(fresh, repeated));
@@ -202,7 +200,6 @@ await test('automatic home and Android login sync coalesce, preserve UUIDs and e
       return Promise.resolve(new Response(xml));
     }
     if (!String(input).includes('/events?')) {
-      // The athlete settings (FTP, zones) a sync reads besides the events.
       return Promise.resolve(Response.json({}));
     }
     eventRequests++;
@@ -349,7 +346,6 @@ await test('automatic sync deadline aborts provider work and never publishes a l
         );
       }),
   );
-  // Keep this test alive until the unref'ed AbortSignal timer fires.
   const keepAlive = setInterval(() => {}, 1000);
 
   try {

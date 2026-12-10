@@ -10,10 +10,6 @@ const completion = Schema.Struct({
   done: Schema.Finite,
 });
 
-/** One record per completed activity. The payload is the activity without FIT bytes:
-activity.fit holds the canonical payload. A record exists only after the completion
-transaction commits.
-*/
 export class Completions {
   private readonly executor: SqliteExecutor;
 

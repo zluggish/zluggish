@@ -19,20 +19,15 @@
     children,
   }: {
     title: string;
-    /** False keeps the title for screen readers only, when the page is already named elsewhere. */
     heading?: boolean;
     page: string;
     back?: { href: string; label: string } | undefined;
-    /** A small link above the heading to the page this one sits under, such as Apps above a setup. */
     crumb?: { href: string; label: string } | undefined;
     version: string;
     zwiftVersion?: string | undefined;
-    /** Contents of the side menu behind the bar's menu button. The game app has none. */
     menu?: Snippet | undefined;
-    /** Sits beside the logo in the bar, such as the launcher's link out to the web app. */
     aside?: Snippet | undefined;
     onhome?: (() => void) | undefined;
-    /** Follows the back link or crumb inside the page instead of loading it again. */
     onback?: (() => void) | undefined;
     children: Snippet;
   } = $props();
@@ -211,7 +206,6 @@
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
   }
-  /* Round outlined controls like Zwift's header buttons: the menu button, its close button and back. */
   .round {
     flex: none;
     display: grid;
@@ -402,7 +396,6 @@
     align-items: flex-start;
     gap: 0;
   }
-  /* The way up stays quiet beside the heading: the back button's chevron, small, turning orange like it does. */
   .crumb {
     display: inline-flex;
     align-items: center;
@@ -431,7 +424,6 @@
   .crumb:hover::before {
     background: var(--orange);
   }
-  /* A round outlined button like Zwift's header controls, holding a left chevron. */
   .bar .version {
     margin-left: auto;
   }

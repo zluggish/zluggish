@@ -29,7 +29,6 @@ await test('a request that saves waits for the flush before its response; a read
   const f = await mediumFixture(t);
   const durability = f.effects.runSync(DurabilityService);
   f.effects.runSync(durability.start());
-  // The fixture disposes the runtime first: the close runs on the service itself.
   t.after(() => Effect.runPromise(durability.close()));
   const gate = Promise.withResolvers<void>();
   const flushes = t.mock.method(DurabilityRepository.prototype, 'flush', () => gate.promise);
@@ -70,7 +69,6 @@ await test('a delivery flushes its sending state before the provider request', a
   const f = await mediumFixture(t);
   const durability = f.effects.runSync(DurabilityService);
   f.effects.runSync(durability.start());
-  // The fixture disposes the runtime first: the close runs on the service itself.
   t.after(() => Effect.runPromise(durability.close()));
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
   const order: Array<string> = [];

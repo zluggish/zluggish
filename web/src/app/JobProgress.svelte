@@ -4,7 +4,6 @@
   import { onDestroy } from 'svelte';
   import { megabytes } from './companion';
 
-  /** A server job, or the upload that leads into one, read like a ride: one big number, a few figures, the route. */
   let {
     id,
     job,
@@ -15,7 +14,6 @@
     upload = null,
     children,
   }: {
-    /** The heading's ID, which labels the whole readout. */
     id: string;
     job: {
       state: 'running' | 'waiting' | 'done' | 'failed';
@@ -27,14 +25,10 @@
       finishedAt: number | null;
     };
     labels: Record<Step, string>;
-    /** Rough shares of the whole job, for the width of each stretch of the bar. */
     weights: Record<Step, number>;
     headline: string;
-    /** The line under the headline, or a failed job's message when the server gave none. */
     detail: string;
-    /** The bytes of an upload in flight, for its speed and time left. */
     upload?: { size: number; sent: number; rate: number | null } | null;
-    /** The job's buttons and notes. */
     children?: Snippet;
   } = $props();
 
@@ -73,7 +67,6 @@
     return job.state === 'failed' ? 'failed' : 'current';
   }
 
-  /** The share of the whole job that is done, weighting each step by how long it usually takes. */
   const overall = $derived.by(() => {
     if (job.state === 'done') {
       return 1;

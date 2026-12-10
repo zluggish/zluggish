@@ -5,10 +5,6 @@ import { Schema } from 'effect';
 
 const report = Schema.Struct({ walBytes: Schema.Finite, durationMs: Schema.NullOr(Schema.Finite) });
 
-/** Checkpoint ownership: while the runtime runs, a worker thread checkpoints the WAL
-with its own connection and the main connection does not auto-checkpoint. At shutdown
-the main connection truncates the WAL once.
-*/
 export class CheckpointRepository {
   private worker: Worker | null = null;
 
@@ -40,7 +36,6 @@ export class CheckpointRepository {
       }
     });
     worker.on('error', () => {
-      // Fall back to automatic checkpoints on the main connection.
       if (this.db.isOpen) {
         this.db.exec('PRAGMA wal_autocheckpoint=1000');
       }

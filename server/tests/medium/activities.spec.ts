@@ -450,7 +450,6 @@ for (const discard of [false, true]) {
     );
 
     assert.equal(deleted.status, 200);
-    // The rows go with the request; a cleanup job removes the files.
     await f.effects.runPromise(JobsService.use((service) => service.drain()));
 
     assert.equal(existsSync(folder), false);

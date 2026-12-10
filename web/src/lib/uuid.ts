@@ -1,4 +1,3 @@
-/** Generate a UUID v4, including on LAN HTTP origins where randomUUID is unavailable. */
 export function randomUUID(): string {
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

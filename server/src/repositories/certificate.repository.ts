@@ -3,7 +3,6 @@ import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { existsSync, readFileSync } from 'node:fs';
 
-/** The Zwift host names that the client reaches over HTTPS. */
 export const zwiftHosts = ['*.zwift.com', 'zwift.com'] as const;
 
 export interface CertificateMaterial {
@@ -12,13 +11,10 @@ export interface CertificateMaterial {
 }
 
 export interface CertificateRequest {
-  /** Names this server in the subject, so a client setup script can find the certificates it installed before. */
   readonly serverId: string;
   readonly years: number;
   readonly now: Date;
 }
-
-// DER encoding of the few ASN.1 types an X.509 certificate needs.
 
 function length(size: number) {
   if (size < 0x80) {
@@ -74,7 +70,6 @@ function oid(dotted: string) {
   return element(0x06, Buffer.from(bytes));
 }
 
-/** UTCTime through 2049, GeneralizedTime after, as RFC 5280 requires. */
 function time(date: Date) {
   const iso = date.toISOString().replaceAll(/[-:T]/g, '').slice(0, 14);
 
@@ -101,13 +96,11 @@ function bounds(der: Uint8Array, at: number) {
   return { start, end: start + size };
 }
 
-/** The key bits of a DER SubjectPublicKeyInfo, which the key identifier hashes (RFC 5280, 4.2.1.2). */
 function subjectPublicKey(spki: Uint8Array) {
   const info = bounds(spki, 0);
   const algorithm = bounds(spki, info.start);
   const key = bounds(spki, algorithm.end);
 
-  // The first content byte of the BIT STRING counts its unused bits.
   return spki.subarray(key.start + 1, key.end);
 }
 
@@ -126,21 +119,14 @@ export class CertificateRepository {
     private readonly files = new AssetFiles(),
   ) {}
 
-  /** A new ECDSA P-256 key and a self-signed certificate for the Zwift host names.
-
-  The certificate is an end-entity certificate: its key usage cannot sign other certificates, and its extended
-  key usage is TLS server authentication only. A client that trusts it trusts nothing else.
-  */
   async create(request: CertificateRequest): Promise<CertificateMaterial> {
     const { publicKey, privateKey } = await this.crypto.generateEcKeyPair();
     const keyId = this.crypto.sha1(subjectPublicKey(publicKey));
     const serial = this.crypto.randomBytes(16);
     serial[0] = (serial[0] ?? 0) & 0x7f;
-    // A few minutes of slack for clients whose clock runs behind the server's.
     const notBefore = new Date(Math.floor(request.now.getTime() / 1000) * 1000 - 5 * 60_000);
     const notAfter = new Date(request.now);
     notAfter.setUTCFullYear(notAfter.getUTCFullYear() + request.years);
-    // ecdsa-with-SHA256 takes no parameters (RFC 5758, 3.2).
     const signature = sequence(oid('1.2.840.10045.4.3.2'));
 
     const name = sequence(
@@ -160,7 +146,6 @@ export class CertificateRepository {
       explicit(
         3,
         sequence(
-          // digitalSignature only: never keyCertSign.
           extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true),
           extension('2.5.29.37', sequence(oid('1.3.6.1.5.5.7.3.1'))),
           extension('2.5.29.17', sequence(...zwiftHosts.map((host) => element(0x82, Buffer.from(host, 'ascii'))))),
@@ -175,10 +160,6 @@ export class CertificateRepository {
     return { cert: certificatePem(certificate), key: privateKey };
   }
 
-  /** A new ECDSA P-256 key and a self-signed certificate that signs the server's rebuilt Android apps.
-
-  Android checks only that every later version is signed by the same certificate, never its dates or issuer.
-  */
   async createApkSigner(request: CertificateRequest): Promise<CertificateMaterial> {
     const { publicKey, privateKey } = await this.crypto.generateEcKeyPair();
     const keyId = this.crypto.sha1(subjectPublicKey(publicKey));
@@ -213,7 +194,6 @@ export class CertificateRepository {
     return { cert: certificatePem(certificate), key: privateKey };
   }
 
-  /** The stored key and certificate, or null when the server has none yet. Throws on a damaged file. */
   read(path: string): CertificateMaterial | null {
     if (!existsSync(path)) {
       return null;
@@ -229,7 +209,6 @@ export class CertificateRepository {
     return { cert, key };
   }
 
-  /** Replace the stored key and certificate in one atomic write, readable by the server's user only. */
   async write(path: string, material: CertificateMaterial) {
     await this.files.writeDurableAsync(path, material.key + material.cert, true);
   }

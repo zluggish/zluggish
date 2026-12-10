@@ -9,7 +9,6 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { basename, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** Legacy files that nothing reads after the storage merge. */
 const obsolete = new Set(['last_activity.bin']);
 
 export type LegacyFile = { path: string; bytes: number };
@@ -18,10 +17,6 @@ export type LegacyPlan = { removable: Array<LegacyFile>; kept: Array<{ path: str
 
 const crypto = new CryptoRepository();
 
-/** Legacy stores after a published storage migration. A file is removable only when
-the migration backup holds its exact bytes, and the database holds its data (or
-nothing reads it). Changed files, unknown files and orphaned riders are kept.
-*/
 export function legacyPlan(storage: string): LegacyPlan {
   const manifest = readManifest(storage);
 
@@ -70,7 +65,6 @@ export function legacyPlan(storage: string): LegacyPlan {
     const document = db.prepare('SELECT data, encrypted FROM rider_document WHERE player_id=? AND name=?');
     const bookmark = db.prepare('SELECT 1 FROM bookmark WHERE player_id=? AND course=? AND sport=? AND name=?');
 
-    // The database holds the document; a later change there is newer than the file.
     const stored = (player: number, name: string) => {
       const row = document.get(player, name);
 

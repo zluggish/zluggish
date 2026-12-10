@@ -93,7 +93,6 @@ export class FitnessRepository {
     );
   }
 
-  /** A repeated power-curve job replaces its own rows. */
   deleteActivityPowerCurve(activity: number) {
     return this.executor.run(query.deleteFrom('power_curve').where('activity_id', '=', activity));
   }

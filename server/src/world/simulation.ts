@@ -31,9 +31,6 @@ interface GhostPlayback {
   id: bigint;
 }
 
-/** Loading and playback are independent: manual regroup may precede lazy loading.
-Exhaustion is position >= recording.length per recording; regroup can revive it.
-*/
 interface RiderGhosts {
   lastRoadTime: number;
   loading: 'waiting' | 'loading' | 'loaded';
@@ -76,7 +73,6 @@ export class Simulation {
 
   lastBot = 0;
 
-  /** Resolves after the first replay load. Later reloads replace replays atomically. */
   readonly ready: Promise<void>;
 
   private readonly files = new AssetFiles();
@@ -112,7 +108,6 @@ export class Simulation {
     this.ready = this.reload();
   }
 
-  /** Run a background load. Failures are logged; they never stop the simulation. */
   private track(work: Promise<void>) {
     const tracked = work.catch(() => {
       this.runtime.world.lifecycle.log.warn('simulation.load_failed', 'Simulation storage load failed');
@@ -131,7 +126,6 @@ export class Simulation {
     await this.recording.queue;
   }
 
-  /** One tick. A failed tick is logged and skipped: the world keeps moving and the server keeps running. */
   private readonly tickOnce = Effect.sync(() => this.tick()).pipe(
     Effect.catchDefect((error) =>
       Effect.sync(() => {
@@ -142,7 +136,6 @@ export class Simulation {
     ),
   );
 
-  /** Tick every 500 ms on a fixed cadence, starting 500 ms from now, and record how late each tick runs. */
   private loop() {
     let expected = performance.now() + 500;
 
@@ -258,7 +251,6 @@ export class Simulation {
       }
     }
 
-    // A newer reload started during the reads; its result replaces this one.
     if (generation !== this.reloads || this.closed) {
       return;
     }
@@ -496,9 +488,6 @@ export class Simulation {
     ghosts.lastRoadTime = state.roadTime;
   }
 
-  /** Read recordings without blocking packets. A result attaches only to the
-  session and ghost state that requested it; a new login retries the load.
-  */
   private async loadGhosts(id: bigint, ghosts: RiderGhosts, directories: Set<string>, generation: number) {
     const recordings: Array<Recording> = [];
 
@@ -721,7 +710,6 @@ export class Simulation {
       return t('bookmark_saved');
     }
 
-    // These change the world for every rider. Only the management area sends them, on behalf of a rider.
     if (!administrator && Schema.is(botCommand)(name)) {
       return t('simulation_management_hint');
     }
@@ -852,14 +840,10 @@ export class Simulation {
     return t('invalid_command', { value1: command });
   }
 
-  /** Off -> tracking; switching rider resets the road/direction checkpoint. */
   private trackGroup(id: bigint, all: boolean) {
     this.autoGroup = { id, all, road: -1, forward: false };
   }
 
-  /** Append a blob recording line off the main thread. A slow disk drops lines
-  instead of growing the queue without limit.
-  */
   private record(line: string) {
     if (this.recording.size >= 1000) {
       return;

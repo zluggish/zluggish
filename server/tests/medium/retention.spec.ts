@@ -24,7 +24,6 @@ function write(path: string, data = 'data', ageMs = 0) {
   utimesSync(path, time, time);
 }
 
-/** A rider with one completed activity and every kind of retention candidate. */
 async function storage(t: TestContext) {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
@@ -59,7 +58,6 @@ async function storage(t: TestContext) {
 
   write(resolve(folder, 'activities', '2026-01-01T000000Z_999', 'activity.fit'));
   write(resolve(activity, 'images', '999.jpg'));
-  // Files the folder migration could not match are kept for the operator.
   write(resolve(folder, 'activities', 'orphaned', '3 - 2026-08-15-09-10-45.fit'), 'data', 400 * day);
 
   const reserved = Number(
@@ -83,7 +81,6 @@ async function storage(t: TestContext) {
   write(resolve(activity, 'videos', `${fresh}.mp4`));
   write(resolve(folder, 'profile.bin.abc.tmp'), 'data', 2 * day);
   write(resolve(folder, 'recent.tmp'));
-  // Unfinished ride recovery data is never a cleanup candidate, however old.
   write(resolve(folder, 'ride-recovery.bin'), 'samples', 400 * day);
 
   for (const [name, age] of [

@@ -8,7 +8,6 @@ import { request } from 'node:https';
 import { test } from 'node:test';
 import { Schema } from 'effect';
 
-// These integration tests intentionally bind loopback ephemeral ports only.
 await test('Node adapter serves HTTPS, binary bodies, forms, and actual peer addresses', async (t) => {
   const app = new Hono();
   app.get('/peer', (c) => c.text(getConnInfo(c).remote.address ?? ''));
