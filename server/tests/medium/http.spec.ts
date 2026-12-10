@@ -45,6 +45,28 @@ await test('machine variant endpoint consumes and returns protobuf, including un
   assert.equal(decoded.variants[1]?.name, 'missing');
 });
 
+await test('variant responses that echo request names cannot run as a document in a browser', async () => {
+  const request = toBinary(
+    FeatureRequestSchema,
+    create(FeatureRequestSchema, { params: [{ param: ['<i>markup</i>'] }] }),
+  );
+
+  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain', Origin: 'https://other.invalid' },
+    body: request,
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'text/html; charset=utf-8');
+  assert.equal(response.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox; frame-ancestors 'none'");
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(
+    fromBinary(FeatureResponseSchema, new Uint8Array(await response.arrayBuffer())).variants[0]?.name,
+    '<i>markup</i>',
+  );
+});
+
 await test('malformed binary input fails without a stack trace', async () => {
   const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',

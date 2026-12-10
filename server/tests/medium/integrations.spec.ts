@@ -262,6 +262,9 @@ await test('per-rider variants override the base set and unknown names stay expl
     ),
   });
 
+  assert.equal(response.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox; frame-ancestors 'none'");
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+
   const decoded = fromBinary(FeatureResponseSchema, new Uint8Array(await response.arrayBuffer()));
 
   assert.deepEqual(
