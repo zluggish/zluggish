@@ -13,6 +13,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -280,6 +281,8 @@ export class AssetFiles {
   readdirSync = readdirSync;
 
   readFileSync = readFileSync;
+
+  realpathSync = realpathSync;
 
   rmSync = rmSync;
 

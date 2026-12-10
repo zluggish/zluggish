@@ -1490,6 +1490,7 @@
   "workout_intervals_credentials_unreadable": "The saved Intervals.icu credentials cannot be read. Enter them again in Integrations.",
   "workout_provider_required": "Configure a workout provider first.",
   "workout_today_badge": "Workout today: {value1}",
+  "workout_trainingpeaks_folder_in_storage": "The TrainingPeaks export folder must be outside the server storage folder.",
   "workout_trainingpeaks_folder_missing": "TrainingPeaks bridge folder is missing.",
   "world": "World {value1}",
   "world_settings": "World settings",

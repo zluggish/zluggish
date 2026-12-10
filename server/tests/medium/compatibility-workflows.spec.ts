@@ -289,7 +289,7 @@ await test('automatic home and Android login sync coalesce, preserve UUIDs and e
 await test('automatic TrainingPeaks home refresh imports exported workouts without contacting a provider', async (t) => {
   const f = runtimeFixture(t);
   const user = await f.accounts.create('Bridge Rider', 'test-password');
-  const folder = resolve(f.config.storageDir, 'bridge');
+  const folder = resolve(f.config.storageDir, '../bridge');
   mkdirSync(folder);
   new AssetFiles().writeDurable(resolve(folder, 'tempo.zwo'), xml);
   f.settings.save(user.player_id, { 'workouts.trainingpeaks.bridgeFolder': folder });
@@ -303,7 +303,7 @@ await test('automatic TrainingPeaks home refresh imports exported workouts witho
 await test('a failed TrainingPeaks refresh retains all previously published files and zfile metadata', async (t) => {
   const f = runtimeFixture(t);
   const user = await f.accounts.create('Bridge Rider', 'test-password');
-  const folder = resolve(f.config.storageDir, 'bridge');
+  const folder = resolve(f.config.storageDir, '../bridge');
   mkdirSync(folder);
   new AssetFiles().writeDurable(resolve(folder, 'first.zwo'), xml);
   f.settings.save(user.player_id, { 'workouts.trainingpeaks.bridgeFolder': folder });

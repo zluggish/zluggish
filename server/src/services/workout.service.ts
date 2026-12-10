@@ -8,7 +8,7 @@ import type { WorkoutSummary } from '#src/world/workout-summary';
 import { UnreadableCredentialsError } from '#src/errors';
 import { SettingsService } from '#src/services/settings.service';
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { decodeOwned, withDefault } from '#src/schema';
 
@@ -670,10 +670,17 @@ const make = Effect.gen(function* () {
   function importBridge(id: number, signal = AbortSignal.timeout(30_000)) {
     const settings = SettingsService.resolveRiderSettings(runtime.config.riderDefaults, runtime.settings.read(id));
 
-    const folder = settings.workouts.trainingpeaks.bridgeFolder;
+    const configured = settings.workouts.trainingpeaks.bridgeFolder;
 
-    if (!folder || !repositories.filesRepository.existsSync(folder)) {
+    if (!configured || !repositories.filesRepository.existsSync(configured)) {
       return t('workout_trainingpeaks_folder_missing');
+    }
+    const folder = repositories.filesRepository.realpathSync(configured);
+    const inStorage = relative(repositories.filesRepository.realpathSync(runtime.config.storageDir), folder);
+
+    // Server storage holds every rider's private files, so an export folder never reads from it.
+    if (inStorage === '' || (inStorage !== '..' && !inStorage.startsWith(`..${sep}`) && !isAbsolute(inStorage))) {
+      return t('workout_trainingpeaks_folder_in_storage');
     }
     const imports: Array<{ filename: string; content: Buffer }> = [];
 
