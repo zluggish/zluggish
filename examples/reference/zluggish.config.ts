@@ -30,6 +30,11 @@ export default defineConfig({
       // Requests are then accepted only from this exact origin, and an https address marks sign-in cookies Secure.
       // No path allowed. null accepts any origin with the request's host and sets Secure only on direct https.
       publicUrl: null,
+      // A reverse proxy or tunnel in front of the web app, such as cloudflared on the same machine:
+      // { addresses: ['127.0.0.1'], header: 'CF-Connecting-IP' }. The sign-in attempt limit then counts each client
+      // by the address in header ('X-Forwarded-For' or 'CF-Connecting-IP') instead of by the proxy's address. Only
+      // peers in addresses (IPs or CIDR ranges) can set it. null counts every request by the address that connected.
+      trustedProxy: null,
       // Let launchers sign in through the Cloudflare Access application in front of publicUrl, which must be https.
       // Such as { teamDomain: 'example.cloudflareaccess.com', audience: '<the application's AUD tag>' }.
       // The launcher then lists only the riders of the email that signed in. null turns the sign-in off.

@@ -9,7 +9,7 @@ Zluggish listens on `127.0.0.1` by default, so only the server itself can connec
 
 To give the web app HTTPS or reach Zluggish from outside your local network, you have several options:
 
-- A reverse proxy with a TLS certificate gives the web app HTTPS. Set `network.web.publicUrl` to the proxy's address. This is only safe if the proxy stays on your local network, since Zluggish is not designed for the public internet.
+- A reverse proxy with a TLS certificate gives the web app HTTPS. Set `network.web.publicUrl` to the proxy's address and [`network.web.trustedProxy`](../reference/configuration.md#behind-a-reverse-proxy) to the address the proxy connects from. This is only safe if the proxy stays on your local network, since Zluggish is not designed for the public internet.
 - With a VPN such as WireGuard or Tailscale, remote devices reach the server over the VPN as if they were on the local network.
 - With Cloudflare Tunnel, the web app gets an HTTPS address behind Cloudflare Access, and you and your friends can run Zwift from any location. Cloudflare Access also lets each household's launcher show only its own riders.
 
@@ -36,6 +36,12 @@ Riders open the web app in a browser from anywhere. They pass Cloudflare Access 
 
 4. In the route's **Additional application settings**, turn on **Protect with Access**. Select your Zero Trust team and the Access application's audience tag, then save the route. See [Cloudflare's tunnel setup for Access](https://developers.cloudflare.com/reference-architecture/design-guides/identity-gated-edge/#remotely-managed-tunnel).
 5. In `zluggish.config.ts`, set `network.web.publicUrl` to the HTTPS origin, such as `https://zluggish.example.com`. Restart Zluggish.
+
+6. So that one person's failed sign-ins do not lock everyone else out, let Zluggish read the client address that the tunnel forwards. If `cloudflared` runs on the server, add this under `network.web` and restart Zluggish. If it runs on another machine, use that machine's IP instead of `127.0.0.1`. See [Behind a reverse proxy](../reference/configuration.md#behind-a-reverse-proxy).
+
+   ```ts
+   trustedProxy: { addresses: ['127.0.0.1'], header: 'CF-Connecting-IP' },
+   ```
 
 Open the HTTPS address, pass Cloudflare Access, and sign in with your Zluggish account. Cloudflare handles HTTPS for the browser. Zluggish uses `publicUrl` to check the origin of requests that change data and to mark its session cookies secure.
 
