@@ -13,3 +13,5 @@ To use all-time leaderboards for both:
 2. Start the server again.
 
 Jerseys are still valid for 60 minutes. Zluggish gives a jersey only for a new all-time record.
+
+Live results show rider names and times to anyone who can reach the server. Weight, heart rate and the activity behind a result are only included for signed-in riders.

@@ -38,6 +38,10 @@ import { NumberFromInput } from '#src/schema';
 
 const timestamp = (value: number | null) => (value ? new Date(value + 1_414_016_075_000).toISOString() : '');
 
+const anonymousHiddenFields = SegmentResultSchema.fields.filter((field) =>
+  ['weightInGrams', 'avgHr', 'activityId'].includes(field.localName),
+);
+
 const fastest = (results: Array<SegmentResult>) => [...results].sort((a, b) => Number(a.elapsedMs - b.elapsedMs));
 
 function resultJSON(result: SegmentResult, count: number) {
@@ -313,12 +317,21 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
         const since = runtime.config.leaderboards.allTime ? null : worldTime() - 3_600_000n;
 
+        const signedIn = Boolean(c.get('user'));
+
         for (const row of yield* recordsService.segmentLeaderboard(segment ? BigInt(segment) : null, since)) {
           const result = yield* recordDataService.decode(SegmentResultSchema, row);
           const key = `${result.segmentId}:${result.playerId}`;
 
           if (best.has(key)) {
             continue;
+          }
+
+          // Callers without an account still see names and times, but not body or activity data.
+          if (!signedIn) {
+            for (const descriptor of anonymousHiddenFields) {
+              clearField(result, descriptor);
+            }
           }
 
           if (runtime.config.leaderboards.allTime && result.worldTime <= worldTime() - 3_600_000n) {
