@@ -1,7 +1,13 @@
 import { Schema } from 'effect';
 import { ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { ApkRepository } from '#src/repositories/apk.repository';
-import { AppReleaseRepository } from '#src/repositories/app-release.repository';
+import {
+  AppReleaseRepository,
+  releaseSources,
+  skipSignatureCheckVariable,
+} from '#src/repositories/app-release.repository';
+import { CertificateRepository } from '#src/repositories/certificate.repository';
+import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { ManagementService } from '#src/services/management.service';
 import { TlsService } from '#src/services/tls.service';
 import { mediumWeb } from '#tests/medium/support';
@@ -10,7 +16,8 @@ import { responseStatus } from '#tests/support/html';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -38,6 +45,34 @@ const unpatched = zip([
 ]);
 
 const otherApp = zip([['AndroidManifest.xml', binaryManifest('com.example.other', '1.0', 1, 28), true]]);
+
+/** A key to sign test APKs with, and the SHA-256 fingerprint of its certificate. */
+async function apkSigner(serverId: string) {
+  const material = await new CertificateRepository().createApkSigner({ serverId, years: 1, now: new Date() });
+  const certificate = Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64');
+
+  return {
+    key: material.key,
+    certificate,
+    publicKey: new CryptoRepository().certificatePublicKey(material.cert),
+    fingerprint: new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
+  };
+}
+
+/** The unpatched Companion APK signed with APK Signature Scheme v2 by `signer`. */
+async function signedBy(signer: Awaited<ReturnType<typeof apkSigner>>) {
+  const unsigned = unpatched;
+  const folder = mkdtempSync(resolve(tmpdir(), 'zluggish-companion-'));
+
+  try {
+    writeFileSync(resolve(folder, 'in.apk'), unsigned);
+    await new ApkRepository().rewrite(resolve(folder, 'in.apk'), resolve(folder, 'out.apk'), signer);
+
+    return readFileSync(resolve(folder, 'out.apk'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 async function administrator(f: ReturnType<typeof runtimeFixture>) {
   const service = f.effects.runSync(ManagementService);
@@ -276,10 +311,11 @@ await test('the administrator sees new releases and has the server download and 
         })
       : Promise.reject(new Error('APKPure answered with status 403.')),
   );
+  let served = patched;
   t.mock.method(AppReleaseRepository.prototype, 'download', (_url: string, output: string) => {
-    writeFileSync(output, patched);
+    writeFileSync(output, served);
 
-    return Promise.resolve(patched.length);
+    return Promise.resolve(served.length);
   });
 
   assert.equal(await responseStatus(web.request('/api/manage/app-releases')), 403);
@@ -316,11 +352,58 @@ await test('the administrator sees new releases and has the server download and 
   );
   assert.equal(off.enabled, false);
 
-  assert.equal(await responseStatus(admin.request('/api/manage/companion/download', 'POST', {})), 202);
-  const done = await settled(admin, 'download');
-  assert.equal(done.activity?.state, 'done', done.activity?.message ?? 'The Companion download did not complete');
-  assert.deepEqual(done.activity.steps, ['download', 'inspect', 'sign', 'publish']);
-  assert.equal(done.app?.versionName, '3.91.0');
-  assert.deepEqual(done.original, { name: 'Example Companion_3.91.0_APKPure.apk', bytes: patched.length });
-  assert.equal(companionStatus(await json(web.request('/api/companion'))).app?.current, true);
+  // Stand-ins for Zwift's signing key and for someone else's, so the test can sign packages as either.
+  const zwift = await apkSigner('0123456789ab');
+  const stranger = await apkSigner('ba9876543210');
+  t.mock.property(releaseSources.companion, 'publishers', [zwift.fingerprint]);
+  t.mock.method(ToolchainRepository.prototype, 'state', () =>
+    Promise.resolve({
+      java: { source: 'managed' as const, command: 'java', version: '21' },
+      editor: true,
+      downloadBytes: 0,
+      supported: true,
+    }),
+  );
+  t.mock.method(ToolchainRepository.prototype, 'editor', () => Promise.reject(new Error('Reached the rebuild')));
+
+  const download = async () => {
+    assert.equal(await responseStatus(admin.request('/api/manage/companion/download', 'POST', {})), 202);
+
+    return settled(admin, 'download');
+  };
+  const logged = () => f.world.lifecycle.log.recentEntries().join('\n');
+
+  // A package Zwift did not sign is never patched, signed or published, whatever it calls itself.
+  for (const unsigned of [patched, unpatched, await signedBy(stranger)]) {
+    served = unsigned;
+    const refused = await download();
+    assert.equal(refused.activity?.state, 'failed');
+    assert.match(refused.activity.message ?? '', /not signed by Zwift/);
+    assert.equal(refused.app, null);
+    assert.equal(refused.original, null);
+    assert.equal(await responseStatus(web.request('/api/companion/app')), 404);
+  }
+
+  served = await signedBy(zwift);
+  const genuine = await download();
+  assert.equal(genuine.activity?.message, 'Reached the rebuild', 'a package Zwift signed goes on to be patched');
+  assert.deepEqual(genuine.original, { name: 'Example Companion_3.91.0_APKPure.apk', bytes: served.length });
+  assert.match(logged(), /companion\.publisher_verified/);
+  assert.doesNotMatch(logged(), /companion\.download_unverified/);
+
+  // An administrator can turn the check off, and every download then logs a warning.
+  process.env[skipSignatureCheckVariable] = 'true';
+  t.after(() => delete process.env[skipSignatureCheckVariable]);
+  served = unpatched;
+  const skipped = await download();
+  assert.equal(skipped.activity?.message, 'Reached the rebuild');
+  assert.match(logged(), /WARN.*companion\.download_unverified/);
+  assert.match(logged(), /ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK/);
+
+  // The mirror never serves an already patched app, so one is refused even then.
+  served = patched;
+  const alreadyPatched = await download();
+  assert.equal(alreadyPatched.activity?.state, 'failed');
+  assert.match(alreadyPatched.activity.message ?? '', /com\.zluggish\.companion, not Zwift Companion/);
+  assert.equal(alreadyPatched.app, null);
 });

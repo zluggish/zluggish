@@ -36,7 +36,7 @@ If Android's **Private DNS** setting bypasses your chosen DNS server, turn it of
 An administrator does this once per app version.
 
 1. On the Zluggish server riders will connect to, open **Manage → Android apps → Companion** as an administrator.
-2. Select **Download and build** if offered. The server fetches the app from APKPure and patches it.
+2. Select **Download and build** if offered. The server fetches the app from APKPure, [checks that Zwift signed it](#signature-check-for-downloads) and patches it.
 3. To upload instead, use **Upload Companion**. The server accepts an APK or a split bundle (`.apks`, `.xapk` or `.apkm`). It can also rebuild a [zoffline-companion release](https://github.com/fatsbrown/zoffline-companion/releases/latest) or replace the certificate in an existing Zluggish Companion APK. Keep the page open until the upload finishes.
 4. Wait for Zluggish to patch and sign the app. The server builds it in the background and shows its progress on the same page.
 5. When the build finishes, open **Apps → Zwift Companion → Android** on the Android device, then [download and install the patched app](#install-companion) from this server.
@@ -44,6 +44,27 @@ An administrator does this once per app version.
 The server keeps the last upload so **Build again** can rebuild it.
 
 If you replace an older build that used the official app ID, upload it again. Riders install the new app separately and sign in again.
+
+### Signature check for downloads
+
+APKPure is a third-party mirror. Before **Download and build** patches and signs a download with the server's key, Zluggish checks the APK's v2 or v3 signature and compares the signing certificate with Zwift's. It refuses a download that is unsigned, changed after signing or signed by anyone else, and keeps nothing from it. The build status then says the download is not signed by Zwift. The download must also be Zwift's own app, not an already patched Zluggish build. Redirects to an address without HTTPS are refused.
+
+The check applies only to downloads. Files you upload are not checked, so upload only files you trust.
+
+If Zwift starts signing its apps with a new key, downloads fail until Zluggish is updated. Meanwhile, upload the app yourself, or an administrator can turn the check off by setting `ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK` to `true` in the server's environment:
+
+```yaml
+services:
+  zluggish:
+    environment:
+      ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK: 'true'
+```
+
+:::danger
+
+With the check off, the server signs whatever the mirror serves and offers it to riders as this server's app. If the mirror or a download host serves altered code, riders install it and give it their sign-in. Every download then logs a warning. Remove the variable as soon as you can.
+
+:::
 
 ### Build tools and backups
 

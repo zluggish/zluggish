@@ -1,12 +1,22 @@
 import { ManagementService } from '#src/services/management.service';
 import { TlsService } from '#src/services/tls.service';
 import { ToolchainRepository } from '#src/repositories/toolchain.repository';
+import { ApkRepository } from '#src/repositories/apk.repository';
+import {
+  AppReleaseRepository,
+  releaseSources,
+  skipSignatureCheckVariable,
+} from '#src/repositories/app-release.repository';
+import { CertificateRepository } from '#src/repositories/certificate.repository';
+import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { ZwiftAndroidService, zwiftAndroidChunkSize } from '#src/services/zwift-android.service';
 import { mediumWeb } from '#tests/medium/support';
 import { binaryManifest, zip } from '#tests/support/apk';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { X509Certificate } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -174,4 +184,114 @@ await test('Android build preparation owns admission and releases it on failure'
   }
   const upload = await android.begin('rider', 'game.apkm', 1);
   await android.cancel('rider', upload.id);
+});
+
+await test('the server builds a Zwift download only when Zwift signed every APK in it', async (t) => {
+  const fixture = runtimeFixture(t);
+  await fixture.effects.runPromise(fixture.effects.runSync(TlsService).start());
+  const management = fixture.effects.runSync(ManagementService);
+  const owner = await fixture.effects.runPromise(
+    management.setup({
+      mode: 'new',
+      key: fixture.effects.runSync(management.issueSetupKey())!,
+      username: 'owner',
+      first_name: 'First',
+      last_name: 'Rider',
+      password: 'test-password',
+    }),
+  );
+  const admin = mediumWeb(fixture, owner);
+
+  // A stand-in for Zwift's signing key.
+  const material = await new CertificateRepository().createApkSigner({
+    serverId: '0123456789ab',
+    years: 1,
+    now: new Date(),
+  });
+  const certificate = Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64');
+  const signer = {
+    key: material.key,
+    certificate,
+    publicKey: new CryptoRepository().certificatePublicKey(material.cert),
+  };
+  t.mock.property(releaseSources.zwift, 'publishers', [
+    new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
+  ]);
+  const folder = await mkdtemp(resolve(tmpdir(), 'zluggish-android-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const signed = async (name: string, unsigned: Buffer) => {
+    await writeFile(resolve(folder, `${name}.unsigned`), unsigned);
+    await new ApkRepository().rewrite(resolve(folder, `${name}.unsigned`), resolve(folder, name), signer);
+
+    return readFile(resolve(folder, name));
+  };
+
+  const zwift = 'com.zwift.zwiftgame';
+  const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
+  const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
+  // Android 7 is too old for the standalone app, so an accepted download stops at that check.
+  const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
+  const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
+  const bundle = (apks: Array<Buffer>) =>
+    zip([
+      ['base.apk', apks[0]!, false],
+      ['split_config.arm64_v8a.apk', apks[1]!, true],
+      [`Android/obb/${zwift}/main.124.${zwift}.obb`, obb, true],
+    ]);
+  const genuine = bundle([await signed('base.apk', base), await signed('split.apk', split)]);
+  const halfSigned = bundle([await signed('base-again.apk', base), split]);
+  const unsigned = bundle([base, split]);
+
+  t.mock.method(AppReleaseRepository.prototype, 'apkpure', () =>
+    Promise.resolve({
+      versionName: '1.24.0',
+      versionCode: 124,
+      bytes: null,
+      filename: 'Example_1.24.0 (124)_APKPure.xapk',
+      url: 'https://files.example.test/zwift.xapk',
+    }),
+  );
+  let served = unsigned;
+  t.mock.method(AppReleaseRepository.prototype, 'download', async (_url: string, output: string) => {
+    await writeFile(output, served);
+
+    return served.length;
+  });
+  const download = async () => {
+    const started = await admin.request('/api/manage/zwift-android/download', 'POST', {});
+    assert.equal(started.status, 202);
+
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const response = await admin.request('/api/manage/zwift-android');
+      const status: { activity: Activity; original: { name: string } | null; app: unknown } = await response.json();
+      if (status.activity.state !== 'running') {
+        return status;
+      }
+      await sleep(20);
+    }
+    throw new Error('The download did not finish.');
+  };
+  const logged = () => fixture.world.lifecycle.log.recentEntries().join('\n');
+
+  for (const refused of [unsigned, halfSigned]) {
+    served = refused;
+    const status = await download();
+    assert.equal(status.activity.state, 'failed');
+    assert.match(status.activity.message ?? '', /not signed by Zwift/);
+    assert.equal(status.original, null, 'a download Zwift did not sign is not kept for a rebuild');
+    assert.equal(status.app, null);
+  }
+
+  served = genuine;
+  const accepted = await download();
+  assert.match(accepted.activity.message ?? '', /too old/);
+  assert.equal(accepted.original?.name, 'Example_1.24.0 (124)_APKPure.xapk');
+  assert.match(logged(), /android\.publisher_verified/);
+
+  process.env[skipSignatureCheckVariable] = '1';
+  t.after(() => delete process.env[skipSignatureCheckVariable]);
+  served = unsigned;
+  const skipped = await download();
+  assert.match(skipped.activity.message ?? '', /too old/);
+  assert.match(logged(), /WARN.*android\.download_unverified/);
 });

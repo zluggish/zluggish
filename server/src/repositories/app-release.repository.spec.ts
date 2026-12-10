@@ -1,5 +1,12 @@
-import { AppReleaseRepository } from '#src/repositories/app-release.repository';
+import {
+  AppReleaseRepository,
+  releaseSources,
+  skipSignatureCheckVariable,
+} from '#src/repositories/app-release.repository';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 const { compareVersions, parseMirrorFeed, parsePureLink } = AppReleaseRepository;
@@ -62,4 +69,82 @@ await test('compares version names part by part', () => {
   assert.equal(compareVersions('1.10.0', '1.9.0'), 1);
   assert.equal(compareVersions('3.91.2', '3.92.0'), -1);
   assert.equal(compareVersions('3.92', '3.92.0'), 0);
+});
+
+await test('accepts only an https download link', () => {
+  assert.equal(parsePureLink('http://files.example.test/APK/abc?filename=Example+Companion_3.91.2_APKPure.apk'), null);
+});
+
+await test('accepts a download only when Zwift signed it', async () => {
+  const [zwift = ''] = releaseSources.companion.publishers;
+
+  assert.deepEqual(await AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve([zwift])), [zwift]);
+  await assert.rejects(
+    AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve(['ab'.repeat(32)])),
+    /not signed by Zwift/,
+  );
+  await assert.rejects(
+    AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve([zwift, 'ab'.repeat(32)])),
+    /not signed by Zwift/,
+  );
+  // The game's certificate does not vouch for Companion.
+  await assert.rejects(
+    AppReleaseRepository.verifyPublisher('companion', () => Promise.resolve(releaseSources.zwift.publishers)),
+    /not signed by Zwift/,
+  );
+  await assert.rejects(
+    AppReleaseRepository.verifyPublisher('zwift', () => Promise.reject(new Error('The APK has no signature'))),
+    /not signed by Zwift/,
+  );
+});
+
+await test('the signature check is skipped only when the administrator says so', () => {
+  const skipped = (value?: string) =>
+    AppReleaseRepository.signatureCheckSkipped({ [skipSignatureCheckVariable]: value });
+
+  assert.equal(skipSignatureCheckVariable, 'ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK');
+  assert.equal(skipped('true'), true);
+  assert.equal(skipped('1'), true);
+  assert.equal(skipped(' TRUE '), true);
+  assert.equal(skipped(), false);
+  assert.equal(skipped(''), false);
+  assert.equal(skipped('0'), false);
+  assert.equal(skipped('false'), false);
+  assert.equal(skipped('yes please'), false);
+});
+
+await test('follows download redirects only to https addresses', async (t) => {
+  const folder = mkdtempSync(resolve(tmpdir(), 'zluggish-release-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const hops: Array<string> = [];
+  let insecure = true;
+  t.mock.method(globalThis, 'fetch', (input: URL) => {
+    hops.push(input.href);
+
+    if (input.pathname === '/first') {
+      return Promise.resolve(
+        new Response(null, { status: 302, headers: { Location: insecure ? 'http://cdn.example.test/file' : '/file' } }),
+      );
+    }
+
+    return Promise.resolve(new Response('apk bytes', { headers: { 'Content-Length': '9' } }));
+  });
+  const repository = new AppReleaseRepository();
+  const signal = new AbortController().signal;
+
+  await assert.rejects(
+    repository.download('https://files.example.test/first', resolve(folder, 'a'), 100, signal),
+    /does not use HTTPS/,
+  );
+  assert.deepEqual(hops, ['https://files.example.test/first']);
+  await assert.rejects(
+    repository.download('http://files.example.test/first', resolve(folder, 'b'), 100, signal),
+    /does not use HTTPS/,
+  );
+
+  insecure = false;
+  hops.length = 0;
+  assert.equal(await repository.download('https://files.example.test/first', resolve(folder, 'c'), 100, signal), 9);
+  assert.deepEqual(hops, ['https://files.example.test/first', 'https://files.example.test/file']);
+  assert.equal(readFileSync(resolve(folder, 'c'), 'utf8'), 'apk bytes');
 });

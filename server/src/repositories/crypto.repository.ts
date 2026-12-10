@@ -2,6 +2,7 @@ import { t } from '#src/i18n/index';
 import { UnreadableCredentialsError } from '#src/errors';
 import { argon2id, hash as argon2Hash, verify as argon2Verify } from 'argon2';
 import {
+  constants,
   createHash,
   createHmac,
   createCipheriv,
@@ -244,6 +245,63 @@ export class CryptoRepository {
     }
 
     return hash.digest();
+  }
+
+  hashBytes(algorithm: 'sha256' | 'sha512', ...parts: Array<Uint8Array>) {
+    const hash = createHash(algorithm);
+
+    for (const part of parts) {
+      hash.update(part);
+    }
+
+    return hash.digest();
+  }
+
+  /** Whether a DER certificate holds the DER SubjectPublicKeyInfo `publicKey`. */
+  certificateHasPublicKey(certificate: Uint8Array, publicKey: Uint8Array) {
+    try {
+      const actual = new X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' });
+
+      return Buffer.compare(actual, publicKey) === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+  Check one APK Signature Scheme v2 or v3 signature over `data` with a DER SubjectPublicKeyInfo key. `algorithm` is
+  the scheme's signature algorithm ID. Returns null for an algorithm this check does not support.
+  */
+  verifyApkSignature(algorithm: number, data: Uint8Array, signature: Uint8Array, publicKey: Uint8Array) {
+    const schemes = new Map<number, { hash: string; pss?: number }>([
+      [0x01_01, { hash: 'sha256', pss: 32 }],
+      [0x01_02, { hash: 'sha512', pss: 64 }],
+      [0x01_03, { hash: 'sha256' }],
+      [0x01_04, { hash: 'sha512' }],
+      [0x02_01, { hash: 'sha256' }],
+      [0x02_02, { hash: 'sha512' }],
+      [0x03_01, { hash: 'sha256' }],
+    ]);
+    const scheme = schemes.get(algorithm);
+
+    if (!scheme) {
+      return null;
+    }
+
+    try {
+      const key = createPublicKey({ key: Buffer.from(publicKey), format: 'der', type: 'spki' });
+
+      return scheme.pss === undefined
+        ? verify(scheme.hash, data, key, signature)
+        : verify(
+            scheme.hash,
+            data,
+            { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: scheme.pss },
+            signature,
+          );
+    } catch {
+      return false;
+    }
   }
 
   certificatePublicKey(pem: string) {

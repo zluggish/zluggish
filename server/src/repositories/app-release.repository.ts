@@ -3,17 +3,31 @@ import { createWriteStream } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-/** Where each patched app's releases appear. APKMirror's feed only tells what exists; APKPure also hands out files. */
+/**
+Where each patched app's releases appear. APKMirror's feed only tells what exists; APKPure also hands out files.
+`publishers` are the SHA-256 fingerprints of the certificates Zwift signs each app with: a download from the mirror
+is used only when one of them signed it.
+*/
 export const releaseSources = {
   zwift: {
     packageName: 'com.zwift.zwiftgame',
     feed: 'https://www.apkmirror.com/apk/zwift-inc/zwift/feed/',
+    // CN=zwift coder
+    publishers: ['58956ae1b271546ab954ea7ce688ac9082f0406a97cd87b4f3da624018ae9450'] as ReadonlyArray<string>,
   },
   companion: {
     packageName: 'com.zwift.android.prod',
     feed: 'https://www.apkmirror.com/apk/zwift-inc/zwift-companion/feed/',
+    // O=Zwift LLC, L=New York, ST=NY, C=US
+    publishers: ['9a5367a49fbd86391168d51fdb66f398f1222a53a13a70deaf61abbcef7db5bf'] as ReadonlyArray<string>,
   },
 } as const;
+
+/** Set to `true` or `1` to use mirror downloads without checking that Zwift signed them. */
+export const skipSignatureCheckVariable = 'ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK';
+
+/** A download follows at most this many redirects, each to an HTTPS address. */
+const redirectLimit = 5;
 
 export type ReleaseApp = keyof typeof releaseSources;
 
@@ -57,6 +71,35 @@ function decode(text: string) {
 }
 
 export class AppReleaseRepository {
+  /** Whether an administrator turned off the check that Zwift signed a mirror download. */
+  static signatureCheckSkipped(env: Readonly<Record<string, string | undefined>> = process.env) {
+    return /^(?:1|true)$/i.test(env[skipSignatureCheckVariable]?.trim() ?? '');
+  }
+
+  /**
+  Check that Zwift signed a download for `app`: `signers` reads the fingerprints of the certificates that signed it,
+  verifying the signature on the way. Returns them, or throws when the download has no valid signature or another
+  key signed it.
+  */
+  static async verifyPublisher(app: ReleaseApp, signers: () => Promise<ReadonlyArray<string>>) {
+    const expected = releaseSources[app].publishers;
+    let found: ReadonlyArray<string>;
+
+    try {
+      found = await signers();
+    } catch (error) {
+      throw new Error(t('app_release_publisher_mismatch', { value1: 'APKPure' }), { cause: error });
+    }
+
+    if (found.length === 0 || found.some((fingerprint) => !expected.includes(fingerprint))) {
+      throw new Error(t('app_release_publisher_mismatch', { value1: 'APKPure' }), {
+        cause: new Error(t('app_release_signed_by', { value1: found.join(', ') })),
+      });
+    }
+
+    return found;
+  }
+
   /** Compare dotted version names part by part as numbers, so 1.10.0 is newer than 1.9.0. */
   static compareVersions(a: string, b: string) {
     const left = versionParts(a);
@@ -116,6 +159,10 @@ export class AppReleaseRepository {
     } catch {
       return null;
     }
+
+    if (url.protocol !== 'https:') {
+      return null;
+    }
     const filename = url.searchParams.get('filename') ?? '';
     const version = /_(\d+(?:\.\d+)+)(?:\s*\((\d+)\))?_APKPure\.(?:xapk|apk)$/i.exec(filename);
 
@@ -161,7 +208,9 @@ export class AppReleaseRepository {
     return AppReleaseRepository.parsePureLink(location);
   }
 
-  /** Stream a release to `output`, refusing anything larger than `limit`. Progress moves in whole percents. */
+  /** Stream a release to `output`, refusing anything larger than `limit`. Progress moves in whole percents. Every
+  address on the way, redirects included, must use HTTPS.
+  */
   async download(
     url: string,
     output: string,
@@ -169,7 +218,26 @@ export class AppReleaseRepository {
     signal: AbortSignal,
     progress?: (fraction: number) => void,
   ) {
-    const response = await fetch(url, { headers: pureHeaders, signal });
+    let address = new URL(url);
+    let response: Response;
+
+    for (let redirects = 0; ; redirects++) {
+      if (address.protocol !== 'https:') {
+        throw new Error(t('app_release_redirect_insecure', { value1: 'APKPure' }));
+      }
+      response = await fetch(address, { headers: pureHeaders, redirect: 'manual', signal });
+      const location = response.headers.get('location');
+
+      if (response.status < 300 || response.status >= 400 || location === null) {
+        break;
+      }
+      await response.body?.cancel();
+
+      if (redirects >= redirectLimit) {
+        throw new Error(t('app_release_redirect_limit', { value1: 'APKPure' }));
+      }
+      address = new URL(location, address);
+    }
 
     if (!response.ok || !response.body) {
       await response.body?.cancel();
