@@ -184,7 +184,7 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
     };
   };
 
-  return { app, request, hold };
+  return { app, request, hold, cookie: `zluggish_web_session=${id}` };
 }
 
 /** The folder of an activity in the new layout; assigns its name like the server does. */

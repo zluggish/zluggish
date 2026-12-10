@@ -66,12 +66,15 @@ Nightly and manual backups are gzip-compressed tar archives. Each one has a cons
 
 A backup cannot know which deliveries the providers received after the backup. For this reason, a restore pauses the uploads.
 
+A backup also cannot know which sessions were revoked or which riders were added after it. For this reason, a restore ends every session. It removes `storage/secret-key.txt`, and the server creates a new key at the next start. Every rider signs in again in the game, the launcher and the web app, as after a password change.
+
 ## Copy the storage manually
 
-If you copy the storage directory manually, pause the uploads before the first start:
+If you copy the storage directory manually, pause the uploads and remove the session key before the first start:
 
 ```sh
 node server/dist/src/cli/bin.js --storage-dir ./storage uploads pause
+rm -f ./storage/secret-key.txt
 ```
 
 ## Activity files

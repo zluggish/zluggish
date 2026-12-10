@@ -423,7 +423,7 @@ await test('world settings and administrator event changes use revisions and dur
   assert.throws(() => f.effects.runSync(EventsService.use((service) => service.read(String(id)))));
 });
 
-await test('backup and restore preserve complete setup, operation results and the fingerprint key', async (t) => {
+await test('backup and restore preserve complete setup and operation results and replace the signing key', async (t) => {
   const f = runtimeFixture(t);
   const service = f.effects.runSync(ManagementService);
 
@@ -469,8 +469,9 @@ await test('backup and restore preserve complete setup, operation results and th
   assert.equal(store.complete(), true);
   assert.equal(restored.get(owner.player_id)!.role, 'administrator');
   assert.deepEqual(JSON.parse(store.operation(owner.player_id, operation)!.result!), result);
+  // The restore ends every session, so the next start signs with a new key.
   const sessions = SessionsService.open(restored);
-  assert.deepEqual(sessions.secret, secret);
+  assert.notDeepEqual(sessions.secret, secret);
   assert.equal(sessions.browsers.size, 0);
   restored.close();
 });

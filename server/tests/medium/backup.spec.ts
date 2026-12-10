@@ -6,6 +6,11 @@ import { BackupService } from '#src/services/backup.service';
 import { ManagementService } from '#src/services/management.service';
 import { ActivitiesService } from '#src/services/activities.service';
 import { makeAppRuntime } from '#src/layers';
+import { createGameApp } from '#src/http/app';
+import { createWebApp } from '#src/http/web-app';
+import type { User } from '#src/repositories/accounts.repository';
+import { SessionsService } from '#src/services/browser-session.service';
+import { WebSessionsService } from '#src/services/web-session.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { decodeOwned } from '#src/schema';
 import { Schema } from 'effect';
@@ -17,6 +22,7 @@ import { AccountsService } from '#src/services/auth.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { activityFolderOf, binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import type { runtimeFixture } from '#tests/support/runtime';
 import { create } from '@bufbuild/protobuf';
 import { responseStatus } from '#tests/support/html';
 import assert from 'node:assert/strict';
@@ -102,6 +108,90 @@ await test('a restored backup sends no delivery that was sent after the backup',
   restored.accounts.repositories.systemFlagsRepository.clear('uploads.paused');
   await restored.effects.runPromise(restored.jobs.drain());
   assert.equal(sends.mock.callCount(), 1);
+});
+
+/** Game tokens and a web app cookie issued before a restore, replayed against a server started on the result. */
+async function issuedSessions(f: ReturnType<typeof runtimeFixture>, rider: User) {
+  const tokens = f.sessions.tokens(rider, f.tokens);
+  const web = mediumWeb(f, rider);
+  assert.equal(await responseStatus(web.request('/api/companion')), 200);
+
+  return async (restored: ReturnType<typeof runtimeFixture>) => {
+    const app = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, restored);
+    const profile = await app.request('/api/profiles/me', {
+      headers: { Authorization: `Bearer ${tokens.access_token}` },
+    });
+
+    const refresh = await app.request('/auth/realms/zwift/protocol/openid-connect/token', {
+      method: 'POST',
+      body: new URLSearchParams({ refresh_token: tokens.refresh_token }),
+    });
+
+    const cookie = await createWebApp(restored).request('http://local:8080/api/companion', {
+      headers: { Cookie: web.cookie },
+    });
+
+    return [profile.status, refresh.status, cookie.status];
+  };
+}
+
+await test('a restore ends every session issued before it, including one for a reused player ID', async (t) => {
+  const f = await mediumFixture(t);
+  const backup = mkdtempSync(resolve(tmpdir(), 'zluggish-backup-'));
+  t.after(() => rmSync(backup, { recursive: true, force: true }));
+  const signedOut = f.effects.runSync(
+    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.other))),
+  );
+  await backupStorage(f.config.storageDir, backup, null);
+
+  // After the backup: the rider's sessions are revoked, the other rider signs out of the web app
+  // and a new rider signs in. The restore rolls all of this back.
+  const revoked = await issuedSessions(f, f.rider);
+  await f.accounts.changePassword(f.rider.player_id, 'changed-password');
+  assert.deepEqual(await revoked(f), [401, 401, 401]);
+  f.effects.runSync(WebSessionsService.use((sessions) => sessions.end(signedOut.id)));
+  const later = await f.accounts.create('Later Rider', 'test-password');
+  const vanished = await issuedSessions(f, later);
+  f.accounts.close();
+
+  restoreStorage(f.config.storageDir, backup, null);
+  // As after a restore onto empty storage: nothing keeps the vanished rider's ID from being given out again.
+  rmSync(resolve(f.config.storageDir, String(later.player_id)), { recursive: true, force: true });
+  const accounts = AccountsService.open(f.config.storageDir);
+  const restored = {
+    ...f,
+    accounts,
+    settings: accounts.repositories.settingsRepository,
+    sessions: SessionsService.open(accounts),
+  };
+  const effects = makeAppRuntime(restored);
+  Object.assign(restored, { effects });
+  t.after(async () => {
+    await effects.dispose();
+    accounts.close();
+  });
+
+  assert.equal(accounts.get(later.player_id), null);
+  const next = await accounts.create('Different Rider', 'test-password');
+  assert.equal(next.player_id, later.player_id);
+  assert.equal(next.auth_version, later.auth_version);
+
+  assert.deepEqual(await revoked(restored), [401, 401, 401]);
+  assert.deepEqual(await vanished(restored), [401, 401, 401]);
+  const cookie = await createWebApp(restored).request('http://local:8080/api/companion', {
+    headers: { Cookie: `zluggish_web_session=${signedOut.id}` },
+  });
+  assert.equal(cookie.status, 401);
+
+  const fresh = restored.sessions.tokens(next, f.tokens).access_token;
+  const app = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, restored);
+  assert.equal(
+    await responseStatus(app.request('/api/profiles/me', { headers: { Authorization: `Bearer ${fresh}` } })),
+    200,
+  );
+  assert.equal(await responseStatus(mediumWeb(restored, f.other).request('/api/companion')), 200);
+  assert.equal(existsSync(resolve(f.config.storageDir, StorageFile.SecretKey)), true);
+  assert.notDeepEqual(restored.sessions.secret, f.sessions.secret);
 });
 
 await test('a restore without the credentials key stops with a clear error', async (t) => {

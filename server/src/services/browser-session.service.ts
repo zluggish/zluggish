@@ -70,7 +70,8 @@ export interface OpenedSession {
 }
 
 /** The launcher's browser sessions for an account database. Tokens are signed with the storage
-folder's secret key, created on first use.
+folder's secret key, created on first use. A new key ends every session, so it also ends the
+stored web app sign-ins; a restore removes the key for this reason.
 */
 function openSessions(accounts: AccountsService['Service']) {
   const repositories = accounts.repositories;
@@ -84,6 +85,7 @@ function openSessions(accounts: AccountsService['Service']) {
     secret = repositories.filesRepository.readFileSync(path);
   } else {
     secret = repositories.cryptoRepository.randomBytes(32);
+    accounts.db.exec('DELETE FROM web_session');
     repositories.filesRepository.writeDurable(path, secret);
   }
 
