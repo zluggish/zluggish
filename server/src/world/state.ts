@@ -31,6 +31,14 @@ export interface RelayHistory {
   udp: Array<[number, number, number]>;
 }
 
+/** Connection identifiers one relay key may use per transport. Each login brings a new key,
+so this bounds the history that every nonce reservation persists. Refused connections
+throw RelayLimitError.
+*/
+export const RELAY_CONNECTION_LIMIT = 256;
+
+export class RelayLimitError extends Error {}
+
 export class Relay {
   tcpConnection = 0;
 
@@ -74,6 +82,9 @@ export class Relay {
     if (previous && sequence <= previous[1]) {
       throw new Error(t('replayed_udp_packet'));
     }
+    if (!previous && this.history.udp.length >= RELAY_CONNECTION_LIMIT) {
+      throw new RelayLimitError(t('relay_connection_limit'));
+    }
     const entry: [number, number, number] = previous ?? [connection, -1, 0];
     if (!previous) {
       this.history.udp.push(entry);
@@ -89,6 +100,9 @@ export class Relay {
     if (hello) {
       if (sequence !== 0 || this.history.tcp.includes(connection)) {
         throw new Error(t('reused_tcp_connection'));
+      }
+      if (this.history.tcp.length >= RELAY_CONNECTION_LIMIT) {
+        throw new RelayLimitError(t('relay_connection_limit'));
       }
       // Burn the entire TCP connection ID before any reply. After a restart
       // its implicit output counter cannot be reconstructed safely.

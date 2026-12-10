@@ -244,6 +244,8 @@ export interface Database {
   config_migration: { id: string };
   world_settings: { id: string; value: string; revision: Generated<Integer> };
   rider_document: { player_id: Integer; name: string; data: Uint8Array; encrypted: Generated<Integer> };
+  /** JSON relay nonce history for one relay key, by SHA-256 digest of the key. */
+  relay_nonce: { player_id: Integer; key_digest: string; history: string };
   bookmark: { player_id: Integer; course: Integer; sport: Integer; name: string; state: Uint8Array };
   rider_import: { stage: string; player_id: Integer };
   job: {

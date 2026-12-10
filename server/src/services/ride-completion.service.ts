@@ -36,20 +36,19 @@ const make = Effect.gen(function* () {
   const receipts = new Map<number, Receipt>();
 
   const protectedRelays = new WeakSet<Relay>();
-  const historySchema = Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      tcp: Schema.Array(Schema.Int),
-      udp: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.Int])),
-    }),
-  );
+  const historySchema = Schema.Struct({
+    tcp: Schema.Array(Schema.Int),
+    udp: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.Int])),
+  });
 
   function protectRelay(player: number, relay: Relay, fresh: boolean = false) {
     if (protectedRelays.has(relay)) {
       return;
     }
     const documents = repositories.riderDocuments;
-    const write = (ledger: Record<string, RelayHistory>) => {
+    const digest = repositories.cryptoRepository.sha256(relay.key);
+    // Each relay key has its own row, so a reservation rewrites only this key's history.
+    const write = (history: RelayHistory) => {
       const db = context.accounts.db;
       if (db.isTransaction) {
         throw new Error(t('ride_completion_nonce_reservation_uncommitted'));
@@ -64,30 +63,19 @@ const make = Effect.gen(function* () {
         if (mode < 2) {
           db.exec('PRAGMA synchronous=FULL');
         }
-        documents.put(player, 'relay-nonce-history', JSON.stringify(ledger));
+        documents.putRelayHistory(player, digest, JSON.stringify(history));
       } finally {
         if (mode < 2) {
           db.exec(mode === 0 ? 'PRAGMA synchronous=OFF' : 'PRAGMA synchronous=NORMAL');
         }
       }
     };
-    const read = (): Record<string, RelayHistory> => {
-      const stored = Schema.decodeUnknownSync(historySchema)(
-        JSON.parse(documents.text(player, 'relay-nonce-history') ?? '{}'),
-      );
-      return Object.fromEntries(
-        Object.entries(stored).map(([digest, history]) => [
-          digest,
-          {
-            tcp: [...history.tcp],
-            udp: history.udp.map(([connection, read, write]): [number, number, number] => [connection, read, write]),
-          },
-        ]),
-      );
+    const stored = documents.relayHistory(player, digest);
+    const decoded = stored === null ? null : Schema.decodeUnknownSync(historySchema)(JSON.parse(stored));
+    const history: RelayHistory | null = decoded && {
+      tcp: [...decoded.tcp],
+      udp: decoded.udp.map(([connection, read, write]): [number, number, number] => [connection, read, write]),
     };
-    const ledger = read();
-    const digest = repositories.cryptoRepository.sha256(relay.key);
-    const history = ledger[digest];
     const oldKey = documents.get(player, 'encryption_key.bin');
     if (!history && (!fresh || (oldKey && Buffer.from(oldKey).equals(relay.key)))) {
       throw new ApplicationError({
@@ -95,14 +83,10 @@ const make = Effect.gen(function* () {
         message: t('ride_completion_nonce_history_unavailable'),
       });
     }
-    relay.protect(history ?? { tcp: [], udp: [] }, (updated) => {
-      const current = read();
-      current[digest] = updated;
-      write(current);
-    });
+    const current = history ?? { tcp: [], udp: [] };
+    relay.protect(current, write);
     // Reserve the key before accepting any traffic, including before a crash.
-    ledger[digest] = history ?? { tcp: [], udp: [] };
-    write(ledger);
+    write(current);
     protectedRelays.add(relay);
   }
 

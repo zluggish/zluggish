@@ -12,6 +12,7 @@ import {
   indexesSQL,
   lastLoginSQL,
   passwordChangeSQL,
+  relayNonceSQL,
   storageSchemaSQL,
   webSessionSQL,
 } from '#src/db/ddl';
@@ -45,6 +46,7 @@ const migrations: Array<{ version: number; up: (db: DatabaseSync, storage: strin
   { version: 14, up: (db) => db.exec(dropAccessGatewaySQL) },
   { version: 15, up: (db) => db.exec(passwordChangeSQL) },
   { version: 16, up: (db) => db.exec(lastLoginSQL) },
+  { version: 17, up: (db) => db.exec(relayNonceSQL) },
 ];
 
 export const SCHEMA_VERSION = STORAGE_VERSION + migrations.length;

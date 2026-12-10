@@ -294,6 +294,35 @@ await test('nonce history survives database reopen, key changes and service rest
   }
 });
 
+await test('a nonce reservation writes only the current key row, however many keys the rider used', async (t) => {
+  const f = runtimeFixture(t);
+  const user = await f.accounts.create('Many Keys', 'test-password');
+  const id = user.player_id;
+  const db = f.accounts.db;
+  const old = JSON.stringify({ tcp: [1, 2, 3], udp: [[1, 10, 10]] });
+  const insert = db.prepare('INSERT INTO relay_nonce (player_id, key_digest, history) VALUES (?, ?, ?)');
+  db.exec('BEGIN');
+  for (let index = 0; index < 5000; index++) {
+    insert.run(id, `old-${index}`, old);
+  }
+  db.exec('COMMIT');
+  const relay = new Relay(Buffer.alloc(16, 21));
+  f.effects.runSync(RideCompletionService.use((service) => service.protectRelay(id, relay, true)));
+  relay.acceptUdp(4, 4, 0);
+  const before = Number(db.prepare('SELECT total_changes() AS n').get()?.n);
+  assert.equal(relay.nextUdp(), 0);
+  assert.equal(Number(db.prepare('SELECT total_changes() AS n').get()?.n) - before, 1);
+  const digest = f.accounts.repositories.cryptoRepository.sha256(relay.key);
+  assert.deepEqual(JSON.parse(f.accounts.repositories.riderDocuments.relayHistory(id, digest) ?? ''), {
+    tcp: [],
+    udp: [[4, 0, 1]],
+  });
+  assert.equal(
+    db.prepare('SELECT count(*) AS n FROM relay_nonce WHERE player_id=? AND history=?').get(id, old)?.n,
+    5000,
+  );
+});
+
 // Port 0 is confined to this test adapter; operator configuration rejects it.
 await test(
   'live relay pairs Companion, replies to stateless UDP messages and shares subsequent riding state with HTTP',

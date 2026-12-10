@@ -80,4 +80,7 @@ any request that changed the database, and a delivery waits for it after it comm
 `sending`. Work that acknowledges a save outside HTTP must also wait for `flush()`.
 Relay nonce reservations temporarily use `synchronous=FULL` and commit outside any
 transaction before a synchronous socket send. This prevents power loss from rolling
-back a nonce that has already been used. Offline commands keep `synchronous=FULL`.
+back a nonce that has already been used. Each relay key has its own `relay_nonce` row,
+so a reservation rewrites only that key's history, and `Relay` caps the connection IDs
+per key. Rows are never deleted while the rider exists: a key without a row counts as
+new, so deleting one would let its nonces start over. Offline commands keep `synchronous=FULL`.
