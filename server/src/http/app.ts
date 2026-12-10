@@ -170,17 +170,25 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     return known;
   }
 
+  // The Zwift client expects this content type, but the body echoes request strings. Keep browsers from
+  // sniffing or running it as a document on the game origin.
+  const variantHeaders = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+  };
+
   app.post('/experimentation/v1/machine-id-variant', async (c) =>
-    c.body(variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(null)), 200, {
-      'Content-Type': 'text/html; charset=utf-8',
-    }),
+    c.body(variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(null)), 200, variantHeaders),
   );
 
   if (runtime) {
     app.post('/experimentation/v1/variant', async (c) =>
-      c.body(variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(authenticated(c))), 200, {
-        'Content-Type': 'text/html; charset=utf-8',
-      }),
+      c.body(
+        variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(authenticated(c))),
+        200,
+        variantHeaders,
+      ),
     );
   }
   app.onError((error, c) => {
