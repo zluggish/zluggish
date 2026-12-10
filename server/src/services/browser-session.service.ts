@@ -12,6 +12,8 @@ export interface BrowserSession {
   touched: number;
   /** Set while this launcher signs in through Cloudflare Access; the returning ticket must name it. */
   accessState?: string | undefined;
+  /** The network peer that opened this session before sign-in; anonymous sessions are limited per peer. */
+  peer?: string | undefined;
 }
 
 type BrowserEvent = { type: 'login'; identity: string } | { type: 'clear-selection' };
@@ -29,6 +31,39 @@ export const REFRESH_SECONDS = 90 * 86_400;
 
 export const REMEMBER_SECONDS = 90 * 86_400;
 
+/** Anonymous sessions one network peer may hold. Opening another one ends that peer's oldest anonymous session, so a
+single peer cannot fill the store that every launcher shares.
+*/
+export const ANONYMOUS_SESSIONS_PER_PEER = 64;
+
+/** The bucket a peer's anonymous sessions count against: an IPv4 address, or the /64 network of an IPv6 address,
+since one IPv6 host can use any address in its /64.
+*/
+function peerBucket(address: string) {
+  const plain = address.replace(/%.*$/, '').toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(plain);
+
+  if (mapped?.[1]) {
+    return mapped[1];
+  }
+
+  if (!plain.includes(':')) {
+    return plain;
+  }
+  const [head = '', tail] = plain.split('::', 2);
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups =
+    tail === undefined
+      ? left
+      : [...left, ...Array.from({ length: Math.max(0, 8 - left.length - right.length) }, () => '0'), ...right];
+
+  return `${groups
+    .slice(0, 4)
+    .map((group) => Number.parseInt(group || '0', 16).toString(16))
+    .join(':')}::/64`;
+}
+
 export interface OpenedSession {
   id: string;
   session: BrowserSession;
@@ -40,6 +75,8 @@ folder's secret key, created on first use.
 function openSessions(accounts: AccountsService['Service']) {
   const repositories = accounts.repositories;
   const browsers = new Map<string, BrowserSession>();
+  // Each peer's anonymous session ids, least recently used first.
+  const anonymous = new Map<string, Set<string>>();
   let secret: Buffer;
   const path = resolve(accounts.storage, 'secret-key.txt');
 
@@ -50,7 +87,10 @@ function openSessions(accounts: AccountsService['Service']) {
     repositories.filesRepository.writeDurable(path, secret);
   }
 
-  function open(id?: string): OpenedSession {
+  /** Opens the live session named by id, or a new one. A new session opened for a peer counts against that peer's
+  anonymous limit until it ends.
+  */
+  function open(id?: string, peer?: string): OpenedSession {
     const now = Date.now();
 
     // Map insertion order tracks last use. Reclaim only a bounded batch per request;
@@ -71,9 +111,23 @@ function openSessions(accounts: AccountsService['Service']) {
       if (now - previous.touched <= 86_400_000) {
         previous.touched = now;
         browsers.set(id, previous);
+        track(id, previous);
 
         return { id, session: previous };
       }
+    }
+    const bucket = peer === undefined ? undefined : peerBucket(peer);
+    const held = bucket === undefined ? undefined : anonymous.get(bucket);
+
+    // Recycle this peer's own least recently used anonymous session rather than take another slot.
+    while (held && held.size >= ANONYMOUS_SESSIONS_PER_PEER) {
+      const [oldest] = held;
+
+      if (oldest === undefined) {
+        break;
+      }
+      held.delete(oldest);
+      end(oldest);
     }
 
     if (browsers.size >= 10_000) {
@@ -87,11 +141,37 @@ function openSessions(accounts: AccountsService['Service']) {
       identity: null,
       selected: false,
       touched: now,
+      peer: bucket,
     };
 
     browsers.set(token, session);
+    track(token, session);
 
     return { id: token, session };
+  }
+
+  /** Moves an anonymous session to the most recently used end of its peer's list. */
+  function track(id: string, session: BrowserSession) {
+    if (session.peer === undefined) {
+      return;
+    }
+    const held = anonymous.get(session.peer) ?? new Set<string>();
+    held.delete(id);
+    held.add(id);
+    anonymous.set(session.peer, held);
+  }
+
+  function untrack(id: string, session: BrowserSession | undefined) {
+    const held = session?.peer === undefined ? undefined : anonymous.get(session.peer);
+
+    if (!held || session?.peer === undefined) {
+      return;
+    }
+    held.delete(id);
+
+    if (held.size === 0) {
+      anonymous.delete(session.peer);
+    }
   }
 
   /** Identity and launch selection are independent session dimensions. */
@@ -111,6 +191,7 @@ function openSessions(accounts: AccountsService['Service']) {
   }
 
   function end(id: string) {
+    untrack(id, browsers.get(id));
     browsers.delete(id);
   }
 
@@ -250,6 +331,7 @@ function openSessions(accounts: AccountsService['Service']) {
   return {
     secret,
     browsers,
+    peerBucket,
     accounts,
     open,
     transition,

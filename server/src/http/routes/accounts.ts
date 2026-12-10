@@ -112,6 +112,21 @@ function launcherIdentity(c: Context<RuntimeEnv>, runtime: Runtime): LauncherIde
   return runtime.effects.runSync(AccessGroupsService).identify(getCookie(c, ACCESS_COOKIE));
 }
 
+/** The paths the Zwift launcher opens to sign in and start a ride. They all lead to the rider picker. */
+const launchAliases = [
+  '/launcher',
+  '/launcher/ride',
+  '/launcher/realms/zwift/protocol/openid-connect/auth',
+  '/auth/realms/zwift/protocol/openid-connect/auth',
+  '/auth/realms/zwift/login-actions/request/login',
+  '/auth/realms/zwift/login-actions/startriding',
+  '/auth/realms/zwift/tokens/login',
+  '/ride',
+];
+
+/** The pages that may open a new launcher session for a visitor without one. */
+const launcherPages = new Set(['/login/', '/login/access', ...launchAliases]);
+
 export function peerAddress(c: Context) {
   try {
     return getConnInfo(c).remote.address ?? '';
@@ -154,13 +169,15 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const previous = existing ? sessions.browsers.get(existing) : undefined;
     const live = previous !== undefined && Date.now() - previous.touched <= 86_400_000;
 
+    // Only the launcher's own pages start a session. Every other path, including the token and logout endpoints,
+    // keeps using a live session named by the cookie and otherwise stays stateless.
     const persistent =
       !authorization &&
       !c.req.path.startsWith('/static/launcher-ui/') &&
-      (passive ? live : browserPage || (existing !== undefined && sessions.browsers.has(existing)));
+      (passive ? live : launcherPages.has(c.req.path) || (existing !== undefined && sessions.browsers.has(existing)));
 
     const opened = persistent
-      ? sessions.open(existing)
+      ? sessions.open(existing, peerAddress(c))
       : {
           id: '',
           session: {
@@ -564,17 +581,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
     return c.body(null, 204);
   });
-
-  const launchAliases = [
-    '/launcher',
-    '/launcher/ride',
-    '/launcher/realms/zwift/protocol/openid-connect/auth',
-    '/auth/realms/zwift/protocol/openid-connect/auth',
-    '/auth/realms/zwift/login-actions/request/login',
-    '/auth/realms/zwift/login-actions/startriding',
-    '/auth/realms/zwift/tokens/login',
-    '/ride',
-  ];
 
   app.on(['GET', 'POST'], launchAliases, (c) => {
     const user = c.get('user');
