@@ -6,7 +6,7 @@ import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { openRuntime } from '#src/runtime';
 import { legacyDatabase } from '#tests/support/legacy';
 import { ManagementService } from '#src/services/management.service';
-import { TlsService, legacyCertificateThumbprint } from '#src/services/tls.service';
+import { TlsService, legacyCertificateThumbprint, zwiftHostNames } from '#src/services/tls.service';
 import { createWebApp } from '#src/http/web-app';
 import { mediumWeb } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
@@ -149,7 +149,7 @@ await test('riders download the certificate and setup scripts, and only administ
   const before = await json(web.request('/api/tls'));
   assert.equal(before.mode, 'managed');
   const hostNames: Array<string> = before.zwiftHostNames;
-  assert.ok(hostNames.includes('secure.zwift.com'));
+  assert.deepEqual(hostNames, zwiftHostNames);
 
   const operation = crypto.randomUUID();
   assert.equal(await responseStatus(web.request('/api/manage/server/certificate', 'POST', { operation })), 403);
