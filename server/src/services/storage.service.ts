@@ -1,3 +1,4 @@
+import { ActivityStorage } from '#src/activity-storage';
 import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
 import type { Achievements } from '#src/protocol/generated/profile_pb';
@@ -25,6 +26,25 @@ function safeName(value: string) {
   }
 
   return value;
+}
+
+/** Rider folders that the server writes and reads itself, such as ghost recordings. */
+const reservedFolders = new Set(['ghosts', ActivityStorage.Directory]);
+
+/**
+Compares the way case-insensitive file systems and Windows resolve names: `Ghosts`, `ghosts.`
+and `ghosts::$INDEX_ALLOCATION` all open the ghosts folder there.
+*/
+function reserved(folder: string) {
+  return (
+    folder.startsWith('.') ||
+    reservedFolders.has(
+      folder
+        .replace(/:.*$/s, '')
+        .replace(/[. ]+$/, '')
+        .toLowerCase(),
+    )
+  );
 }
 
 const make = Effect.gen(function* () {
@@ -136,7 +156,7 @@ const make = Effect.gen(function* () {
   ) {
     const folder = safeName(upload.folder);
 
-    if (folder.startsWith('.')) {
+    if (reserved(folder)) {
       return yield* new ApplicationError({ status: 400 });
     }
     const name = safeName(upload.filename);
