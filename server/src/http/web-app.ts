@@ -103,26 +103,33 @@ export function createWebApp(runtime: HttpRuntime) {
     c.req.method === 'PUT' && /^\/api\/manage\/zwift-android\/uploads\/[^/]+$/.test(c.req.path);
 
   app.use('*', async (c: Context<WebEnv, string>, next: Next) => {
-    const upload = c.req.method === 'POST' && c.req.path === '/api/me/import';
+    // Raw uploads are streamed to disk and counted there. bodyLimit would hold the whole file in memory before the
+    // administrator check below runs, so only the declared length is checked here.
+    if (androidChunk(c) || companionUpload(c)) {
+      const length = Number(c.req.header('Content-Length'));
 
-    if (androidChunk(c)) {
-      if (Number(c.req.header('Content-Length')) > zwiftAndroidChunkSize) {
+      if (companionUpload(c) && length > companionUploadLimit) {
+        return c.json({ message: t('apk_upload_size_limit') }, 413);
+      }
+
+      if (androidChunk(c) && length > zwiftAndroidChunkSize) {
         return c.json({ message: t('web_app_upload_chunk_size_limit') }, 413);
       }
 
-      // The service counts bytes while writing to disk, including requests without Content-Length.
       return next();
     }
 
-    if (companionUpload(c)) {
-      return bodyLimit({ maxSize: companionUploadLimit })(c, next);
-    }
-
+    // bodyLimit reads a body sent without Content-Length into memory before the session and CSRF checks, so the
+    // larger caps are only for callers who are already signed in.
+    const upload = c.req.method === 'POST' && c.req.path === '/api/me/import';
     const avatar =
       c.req.method === 'PUT' &&
       (c.req.path === '/api/me/avatar' || /^\/api\/manage\/users\/\d+\/avatar$/.test(c.req.path));
+    const signedIn = (upload || avatar) && !!runtime.effects.runSync(sessions.find(getCookie(c, cookie)));
 
-    return bodyLimit({ maxSize: upload ? 81 * 1024 * 1024 : avatar ? 2 * 1024 * 1024 : 64 * 1024 })(c, next);
+    return bodyLimit({
+      maxSize: signedIn && upload ? 81 * 1024 * 1024 : signedIn && avatar ? 2 * 1024 * 1024 : 64 * 1024,
+    })(c, next);
   });
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
