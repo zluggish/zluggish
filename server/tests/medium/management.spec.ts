@@ -589,3 +589,79 @@ await test('setup reports the Zwift version from the bundled update manifest', a
   assert.equal(state.status, 200);
   assert.match(body.zwiftVersion, new RegExp(String.raw`^\d+\.\d+\.\d+ \(${build}\)$`));
 });
+
+await test('web sessions are capped per rider and a disabled rider leaves none behind', async (t) => {
+  const f = runtimeFixture(t);
+  const service = f.effects.runSync(ManagementService);
+  const sessions = service.sessions.sessions;
+  const db = f.accounts.db;
+  const rows = (player: number) =>
+    Number(db.prepare("SELECT count(*) AS n FROM web_session WHERE identity LIKE ? || ':%'").get(String(player))?.n);
+
+  const administrator = await f.effects.runPromise(
+    service.setup({
+      mode: 'new',
+      key: f.effects.runSync(service.issueSetupKey())!,
+      username: 'owner',
+      first_name: 'First',
+      last_name: 'Rider',
+      password: 'test-password',
+    }),
+  );
+  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(administrator), Date.now() + 900_000));
+  const created = await f.effects.runPromise(
+    service.create(
+      admin.id,
+      { username: 'second', first_name: 'Second', last_name: 'Rider', password: 'test-password' },
+      crypto.randomUUID(),
+    ),
+  );
+  const rider = f.accounts.get(created.player_id)!;
+  const identity = f.accounts.identityOf(rider);
+
+  // Repeated sign-ins keep only the rider's newest 20 sessions; the oldest end first.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const opened = [];
+
+  for (let i = 0; i < 50; i++) {
+    now += 1000;
+    opened.push(Effect.runSync(service.sessions.create(identity)).id);
+    assert.ok(rows(rider.player_id) <= 20);
+  }
+  assert.equal(rows(rider.player_id), 20);
+  assert.equal(
+    sessions
+      .values()
+      .filter((session) => session.identity === identity)
+      .toArray().length,
+    20,
+  );
+  assert.equal(Effect.runSync(service.sessions.find(opened[0])), null);
+  assert.equal(Effect.runSync(service.sessions.find(opened[29])), null);
+  assert.ok(Effect.runSync(service.sessions.find(opened[30])));
+  assert.ok(Effect.runSync(service.sessions.find(opened[49])));
+  // Other riders keep their sessions.
+  assert.ok(Effect.runSync(service.sessions.find(admin.id)));
+
+  // Disabling the rider removes every one of their sessions, in memory and on disk.
+  await f.effects.runPromise(
+    service.mutate(admin.id, rider.player_id, 'disable', { revision: rider.revision, operation: crypto.randomUUID() }),
+  );
+  assert.equal(rows(rider.player_id), 0);
+  assert.equal(
+    sessions
+      .values()
+      .filter((session) => session.identity === identity)
+      .toArray().length,
+    0,
+  );
+
+  // A session left on disk by a stale identity is not loaded back after a restart.
+  const stale = Effect.runSync(service.sessions.create(identity)).id;
+  sessions.clear();
+  assert.equal(Effect.runSync(service.sessions.find(stale)), null);
+  assert.equal(sessions.size, 0);
+  assert.equal(rows(rider.player_id), 0);
+  assert.ok(Effect.runSync(service.sessions.find(admin.id)));
+});

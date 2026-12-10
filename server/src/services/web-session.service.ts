@@ -19,6 +19,10 @@ const make = Effect.gen(function* () {
 
   const sessions = new Map<string, WebSession>();
 
+  /** Web sessions kept in all, and for one rider; a rider's newest sign-in ends their oldest session. */
+  const limit = 10_000;
+  const perRider = 20;
+
   function token() {
     return repositories.cryptoRepository.randomBytes(32).toString('base64url');
   }
@@ -34,6 +38,13 @@ const make = Effect.gen(function* () {
     )(accounts.db.prepare('SELECT csrf, identity, expires FROM web_session WHERE id_hash = ?').get(hash(id)) ?? null);
 
     if (!row) {
+      return;
+    }
+
+    // A session of a disabled, deleted or revoked rider is never loaded back.
+    if (!accounts.identity(row.identity)) {
+      accounts.db.prepare('DELETE FROM web_session WHERE id_hash = ?').run(hash(id));
+
       return;
     }
     const session: WebSession = { ...row, confirmedUntil: 0 };
@@ -61,6 +72,63 @@ const make = Effect.gen(function* () {
     return session;
   }
 
+  /** Ends every session whose identity no longer signs in: the account was disabled, deleted,
+  its sessions revoked or its password changed. Only one rider's sessions when a player is given.
+  */
+  function prune(player?: number) {
+    const prefix = player === undefined ? '' : `${player}:`;
+    const identities = new Set(
+      Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ identity: Schema.String })))(
+        accounts.db
+          .prepare('SELECT DISTINCT identity FROM web_session WHERE substr(identity, 1, length(?)) = ?')
+          .all(prefix, prefix),
+      ).map((row) => row.identity),
+    );
+
+    for (const value of sessions.values()) {
+      if (value.identity.startsWith(prefix)) {
+        identities.add(value.identity);
+      }
+    }
+
+    for (const identity of identities) {
+      if (accounts.identity(identity)) {
+        continue;
+      }
+      accounts.db.prepare('DELETE FROM web_session WHERE identity = ?').run(identity);
+
+      for (const [key, value] of sessions) {
+        if (value.identity === identity) {
+          sessions.delete(key);
+        }
+      }
+    }
+  }
+
+  /** Keeps a rider's newest sessions, leaving room for one more. */
+  function trim(identity: string) {
+    const old = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id_hash: Schema.String })))(
+      accounts.db
+        .prepare('SELECT id_hash FROM web_session WHERE identity = ? ORDER BY expires DESC LIMIT -1 OFFSET ?')
+        .all(identity, perRider - 1),
+    ).map((row) => row.id_hash);
+
+    if (old.length === 0) {
+      return;
+    }
+    const evicted = new Set(old);
+
+    for (const id_hash of evicted) {
+      accounts.db.prepare('DELETE FROM web_session WHERE id_hash = ?').run(id_hash);
+    }
+
+    for (const [key, value] of sessions) {
+      if (value.identity === identity && evicted.has(hash(key))) {
+        sessions.delete(key);
+      }
+    }
+  }
+
   function create(identity: string, confirmedUntil = 0) {
     const now = Date.now();
 
@@ -71,7 +139,18 @@ const make = Effect.gen(function* () {
     }
     accounts.db.prepare('DELETE FROM web_session WHERE expires <= ?').run(now);
 
-    if (sessions.size >= 10_000) {
+    const player = Number(identity.split(':', 1)[0]);
+
+    if (Number.isSafeInteger(player)) {
+      prune(player);
+    }
+    trim(identity);
+
+    if (sessions.size >= limit) {
+      prune();
+    }
+
+    if (sessions.size >= limit) {
       throw new ApplicationError({ status: 503, message: t('too_many_web_sessions') });
     }
     const id = token();
@@ -153,6 +232,10 @@ const make = Effect.gen(function* () {
 
     end: Effect.fn('WebSessionsService.end')(function* (id: string) {
       return end(id);
+    }),
+
+    prune: Effect.fn('WebSessionsService.prune')(function* (player?: number) {
+      return prune(player);
     }),
 
     user: Effect.fn('WebSessionsService.user')(function* (id: string) {

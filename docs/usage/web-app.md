@@ -22,6 +22,8 @@ On a local network, open the web app at `http://<server-address>:8080` using the
 | Settings     | Toggle ghosts and regenerate power curves.                                                                                     |
 | Apps         | Set up Zwift for Windows, macOS, Linux or Android, or [install Companion on Android](../install/clients/companion-android.md). |
 
+A web app sign-in lasts 24 hours. Each account keeps at most 20 web app sign-ins at once. A 21st sign-in ends the oldest one.
+
 ## Administrator pages
 
 Open **Manage** in the sidebar.
