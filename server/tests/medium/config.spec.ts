@@ -332,6 +332,23 @@ await test('custom TLS files are resolved and validated without creating storage
   assert.equal(existsSync(loaded.config.storageDir), false);
 });
 
+await test('a trusted web proxy needs IP addresses or CIDR ranges and a known client header', () => {
+  const proxy = (trustedProxy: { addresses: Array<string>; header: 'X-Forwarded-For' | 'CF-Connecting-IP' }) =>
+    validateConfig({ network: { web: { trustedProxy } } }).network.web.trustedProxy;
+  assert.equal(validateConfig({}).network.web.trustedProxy, null);
+  assert.deepEqual(proxy({ addresses: ['127.0.0.1', '172.16.0.0/12', '::1', 'fd00::/8'], header: 'X-Forwarded-For' }), {
+    addresses: ['127.0.0.1', '172.16.0.0/12', '::1', 'fd00::/8'],
+    header: 'X-Forwarded-For',
+  });
+  assert.deepEqual(proxy({ addresses: ['127.0.0.1'], header: 'CF-Connecting-IP' })?.header, 'CF-Connecting-IP');
+
+  for (const addresses of [[], ['localhost'], ['10.0.0.0/33'], ['::/129'], ['10.0.0.0/8/8'], ['10.0.0.0/']]) {
+    assert.throws(() => proxy({ addresses, header: 'X-Forwarded-For' }), Error, JSON.stringify(addresses));
+  }
+  // @ts-expect-error -- Only the two documented headers are accepted.
+  assert.throws(() => proxy({ addresses: ['127.0.0.1'], header: 'X-Real-IP' }));
+});
+
 await test('the web public URL is reduced to its origin, and paths or other schemes are refused', () => {
   const web = (publicUrl: string) => validateConfig({ network: { web: { publicUrl } } }).network.web.publicUrl;
   assert.equal(validateConfig({}).network.web.publicUrl, null);

@@ -1125,6 +1125,7 @@
   "schema_interval_invalid": "Use 0 or at least 10 seconds",
   "schema_iso_date_invalid": "Expected an ISO date",
   "schema_origin_invalid": "Expected an origin without a path",
+  "schema_proxy_address_invalid": "Expected an IP address or a CIDR range such as 172.16.0.0/12",
   "schema_string_required": "Expected a non-empty string",
   "schema_unknown_property": "Expected no excess property",
   "schema_url_invalid": "Expected a URL",

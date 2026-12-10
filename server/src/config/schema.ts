@@ -38,6 +38,20 @@ const listenerHost = Schema.String.check(
   }, t('schema_hostname_required')),
 );
 
+/** One IP address or an IP range in CIDR notation, such as `172.16.0.0/12`. */
+const proxyAddress = Schema.String.check(
+  satisfies((value: string) => {
+    const [address = '', prefix, ...rest] = value.split('/');
+    const family = isIP(address);
+
+    if (family === 0 || rest.length > 0) {
+      return false;
+    }
+
+    return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
+  }, t('schema_proxy_address_invalid')),
+);
+
 const httpUrl = Schema.String.check(
   satisfies(
     (value: string) => URL.canParse(value) && /^https?:$/.test(new URL(value).protocol),
@@ -209,6 +223,17 @@ export const configSchema = Schema.Struct({
             encode: SchemaGetter.passthrough(),
           }),
         ),
+      ).pipe(withDefault(null)),
+      /** A reverse proxy or tunnel in front of the web app. The sign-in attempt limit then counts each client by
+      the address this proxy forwards in `header`, instead of the proxy's own address. Null turns it off.
+      */
+      trustedProxy: Schema.NullOr(
+        Schema.Struct({
+          /** The addresses or CIDR ranges the proxy connects from. Only these peers' forwarded headers count. */
+          addresses: Schema.Array(proxyAddress).check(Schema.isMinLength(1)),
+          /** The header that carries the client address: the last X-Forwarded-For entry, or CF-Connecting-IP. */
+          header: Schema.Literals(['X-Forwarded-For', 'CF-Connecting-IP']),
+        }),
       ).pipe(withDefault(null)),
       /** Let launchers sign in through the Cloudflare Access app in front of `publicUrl`. Null turns it off. */
       cloudflareAccess: Schema.NullOr(

@@ -34,7 +34,7 @@ import type { HttpRuntime } from '#src/http/runtime';
 import { climbDetails, climbFacts, readClimbProfiles, readClimbSegments, readClimbs } from '#src/http/climbs';
 import { peerAddress } from '#src/http/routes/accounts';
 import { WORLD_TIME_EPOCH_MS } from '#src/world/state';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { packageRoot, packageVersion, supportedZwiftVersion } from '#src/config/load';
 
@@ -62,6 +62,50 @@ function sameOrigin(origin: string | undefined, url: string, publicUrl: string |
   }
 }
 
+/** An IPv4 client written as IPv4-mapped IPv6 counts as the same client. */
+function plainAddress(address: string) {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+
+  return mapped ?? address.toLowerCase();
+}
+
+/** The address that sign-in attempts are counted by. Behind a configured trusted proxy this is the client address
+the proxy forwards. A forwarded header from any other peer is ignored, and a missing or malformed one leaves the
+request counted under the proxy's own address.
+*/
+function attemptAddress(trustedProxy: HttpRuntime['config']['network']['web']['trustedProxy']) {
+  if (!trustedProxy) {
+    return peerAddress;
+  }
+
+  const proxies = new BlockList();
+
+  for (const entry of trustedProxy.addresses) {
+    const [address = '', prefix] = entry.split('/', 2);
+    const family = isIP(address) === 4 ? 'ipv4' : 'ipv6';
+
+    if (prefix === undefined) {
+      proxies.addAddress(address, family);
+    } else {
+      proxies.addSubnet(address, Number(prefix), family);
+    }
+  }
+
+  return (c: Context) => {
+    const peer = peerAddress(c);
+    const family = isIP(peer);
+
+    if (family === 0 || !proxies.check(peer, family === 4 ? 'ipv4' : 'ipv6')) {
+      return peer;
+    }
+
+    // A proxy appends the address it received the request from, so only the last entry is the proxy's own word.
+    const forwarded = c.req.header(trustedProxy.header)?.split(',').at(-1)?.trim() ?? '';
+
+    return isIP(forwarded) ? plainAddress(forwarded) : peer;
+  };
+}
+
 export function createWebApp(runtime: HttpRuntime) {
   const app = new Hono<WebEnv>();
   const appRoutes = effectRoutes(app, runtime);
@@ -78,6 +122,7 @@ export function createWebApp(runtime: HttpRuntime) {
   const cookie = 'zluggish_web_session';
   const csrfCookie = 'zluggish_web_csrf';
   const { publicUrl } = runtime.config.network.web;
+  const clientAddress = attemptAddress(runtime.config.network.web.trustedProxy);
 
   const cookieOptions = (c: Context<WebEnv>) => ({
     httpOnly: true,
@@ -212,7 +257,7 @@ export function createWebApp(runtime: HttpRuntime) {
           attempts.delete(key);
         }
       }
-      const key = peerAddress(c);
+      const key = clientAddress(c);
       const limit = attempts.get(key) ?? { count: 0, until: now + 60_000 };
 
       if (limit.count >= 10 || attempts.size >= 10_000) {

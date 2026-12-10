@@ -51,6 +51,11 @@ export default defineConfig({
       // Requests are then accepted only from this exact origin, and an https address marks sign-in cookies Secure.
       // No path allowed. null accepts any origin with the request's host and sets Secure only on direct https.
       publicUrl: null,
+      // A reverse proxy or tunnel in front of the web app, such as cloudflared on the same machine:
+      // { addresses: ['127.0.0.1'], header: 'CF-Connecting-IP' }. The sign-in attempt limit then counts each client
+      // by the address in header ('X-Forwarded-For' or 'CF-Connecting-IP') instead of by the proxy's address. Only
+      // peers in addresses (IPs or CIDR ranges) can set it. null counts every request by the address that connected.
+      trustedProxy: null,
       // Let launchers sign in through the Cloudflare Access application in front of publicUrl, which must be https.
       // Such as { teamDomain: 'example.cloudflareaccess.com', audience: '<the application's AUD tag>' }.
       // The launcher then lists only the riders of the email that signed in. null turns the sign-in off.
@@ -400,6 +405,24 @@ network: {
 ```
 
 For the effect of `enabled` and `publicUrl`, see [Web app](../usage/web-app.md).
+
+### Behind a reverse proxy
+
+The web app allows 10 sign-in and setup attempts per minute from each client address. Behind a reverse proxy or Cloudflare Tunnel, every request comes from the proxy's address, so one person's attempts can make everyone else wait a minute. Set `trustedProxy` so Zluggish counts each client by the address that the proxy forwards:
+
+```ts
+network: {
+  web: {
+    publicUrl: 'https://zluggish.example.com',
+    trustedProxy: { addresses: ['127.0.0.1'], header: 'X-Forwarded-For' },
+  },
+},
+```
+
+- `addresses` lists the IP addresses or CIDR ranges that the proxy connects from, such as `'172.16.0.0/12'` for a proxy in another Docker container. Only requests from these addresses can name a client address. Zluggish ignores the header on requests from any other address, including requests that reach the web listener directly.
+- `header` is `'CF-Connecting-IP'` for Cloudflare Tunnel, or `'X-Forwarded-For'` for a proxy such as nginx or Caddy. Zluggish uses the last `X-Forwarded-For` entry, which is the address the proxy received the request from. In nginx, set `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Caddy sets the header by default.
+
+A request from the proxy without a valid client address counts under the proxy's address. If your proxy can limit requests itself, also limit `POST` requests to `/api/session` and `/api/setup` there. The game listeners do not use this setting.
 
 ## Logging
 

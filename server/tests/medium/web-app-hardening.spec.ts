@@ -344,6 +344,61 @@ await test('a public URL pins the accepted origin and marks https cookies Secure
   assert.equal(await responseStatus(check('https://zluggish.example.com')), 200);
 });
 
+await test('behind a trusted proxy, sign-in attempts count per forwarded client and forged headers are ignored', async (t) => {
+  const f = await mediumFixture(t);
+  t.mock.method(f.accounts, 'verify', (_user: unknown, password: string) =>
+    Promise.resolve(password === 'test-password'),
+  );
+  t.mock.method(f.accounts.repositories.cryptoRepository, 'hashPassword', () => Promise.resolve(''));
+
+  const config = validateConfig({
+    storageDir: f.config.storageDir,
+    network: { web: { trustedProxy: { addresses: ['127.0.0.1'], header: 'X-Forwarded-For' } } },
+  });
+
+  const web = createWebApp({ ...f, config });
+  const state = await web.request('http://local:8080/api/setup');
+  const { csrf } = await state.json();
+  const csrfCookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+
+  // Failures use unknown names, so only the per-client limit applies and not the per-account one.
+  const signIn = (peer: string, forwarded: string | null, username = 'nobody', password = 'wrong') =>
+    responseStatus(
+      web.request(
+        'http://local:8080/api/session',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'http://local:8080',
+            Cookie: csrfCookie,
+            'X-CSRF-Token': csrf,
+            ...(forwarded && { 'X-Forwarded-For': forwarded }),
+          },
+          body: JSON.stringify({ username, password }),
+        },
+        { incoming: { socket: { remoteAddress: peer, remotePort: 12_345, remoteFamily: 'IPv4' } } },
+      ),
+    );
+
+  // One client behind the proxy uses up its own attempts.
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await signIn('127.0.0.1', '192.0.2.1', `nobody-${i}`), 401);
+  }
+  assert.equal(await signIn('127.0.0.1', '192.0.2.1', f.rider.username, 'test-password'), 429);
+  // The proxy appends the address it saw, so a client cannot pick its own key with an earlier entry.
+  assert.equal(await signIn('127.0.0.1', '192.0.2.50, 192.0.2.1', f.rider.username, 'test-password'), 429);
+  // Another client behind the same proxy, including one the proxy reaches over IPv4-mapped IPv6, still signs in.
+  assert.equal(await signIn('127.0.0.1', '192.0.2.2', f.rider.username, 'test-password'), 200);
+  assert.equal(await signIn('::ffff:127.0.0.1', '192.0.2.3', f.rider.username, 'test-password'), 200);
+
+  // A peer that is not the proxy cannot choose its key with a forwarded header.
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await signIn('198.51.100.7', `192.0.2.${100 + i}`, `nobody-${i}`), 401);
+  }
+  assert.equal(await signIn('198.51.100.7', '192.0.2.200', f.rider.username, 'test-password'), 429);
+});
+
 await test('imported activities without completion records rebuild missing charts from their FIT payload', async (t) => {
   const f = await mediumFixture(t);
   const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
