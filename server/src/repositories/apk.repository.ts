@@ -79,6 +79,7 @@ const localSignature = 0x04_03_4b_50;
 
 // APK Signature Scheme v2: https://source.android.com/docs/security/features/apksigning/v2
 const v2BlockId = 0x71_09_87_1a;
+const v3BlockId = 0xf0_53_68_c0;
 const ecdsaSha256 = 0x02_01;
 const chunkSize = 1024 * 1024;
 const signingBlockMagic = Buffer.from('APK Sig Block 42', 'ascii');
@@ -114,6 +115,31 @@ const u64 = (value: number) => {
 };
 
 /** A length-prefixed value, as every field of a v2 signature block is. */
+/** A uint32 length-prefixed field at `offset`, as the APK Signing Block nests them, and where the next one starts. */
+function lengthPrefixed(bytes: Buffer, offset: number) {
+  const length = bytes.readUInt32LE(offset);
+  const next = offset + 4 + length;
+
+  if (next > bytes.length) {
+    throw new RangeError(t('apk_signature_invalid'));
+  }
+
+  return { value: bytes.subarray(offset + 4, next), next };
+}
+
+/** A length-prefixed field holding a sequence of length-prefixed items, read as the items. */
+function lengthPrefixedList(bytes: Buffer) {
+  const items: Array<Buffer> = [];
+
+  for (let offset = 0; offset < bytes.length; ) {
+    const item = lengthPrefixed(bytes, offset);
+    items.push(item.value);
+    offset = item.next;
+  }
+
+  return items;
+}
+
 const prefixed = (...parts: Array<Uint8Array>) => {
   const body = Buffer.concat(parts);
 
@@ -625,6 +651,231 @@ export class ApkRepository {
     } finally {
       await handle.close();
     }
+  }
+
+  /**
+  The SHA-256 fingerprints, as lowercase hex, of the certificates that signed an APK, after checking its APK Signature
+  Scheme v3 signature, or v2 without one, and the content digests it covers. Throws when the APK has neither scheme or
+  any signer fails the check, as Android would refuse to install it. JAR (v1) signatures alone are not accepted.
+  */
+  async signerCertificates(path: string) {
+    await using handle = await open(path, 'r');
+    const { size } = await handle.stat();
+    const tailLength = Math.min(size, 65_557);
+    const tail = await readAt(handle, size - tailLength, tailLength);
+    let at = -1;
+
+    for (let index = tail.length - 22; index >= 0; index--) {
+      if (tail.readUInt32LE(index) === eocdSignature && index + 22 + tail.readUInt16LE(index + 20) === tail.length) {
+        at = index;
+        break;
+      }
+    }
+
+    if (at === -1) {
+      throw new Error(t('apk_archive_invalid'));
+    }
+    const eocd = Buffer.from(tail.subarray(at));
+    const eocdOffset = size - tailLength + at;
+    const directoryOffset = eocd.readUInt32LE(16);
+    const directoryLength = eocd.readUInt32LE(12);
+
+    if (directoryOffset + directoryLength !== eocdOffset || directoryOffset < 32) {
+      throw new Error(t('apk_signature_missing'));
+    }
+    const footer = await readAt(handle, directoryOffset - 24, 24);
+
+    if (!footer.subarray(8).equals(signingBlockMagic)) {
+      throw new Error(t('apk_signature_missing'));
+    }
+    const blockSize = Number(footer.readBigUInt64LE(0));
+
+    if (
+      !Number.isSafeInteger(blockSize) ||
+      blockSize < 24 ||
+      blockSize > 64 * 1024 ** 2 ||
+      blockSize + 8 > directoryOffset
+    ) {
+      throw new Error(t('apk_signature_invalid'));
+    }
+    const blockOffset = directoryOffset - blockSize - 8;
+    const block = await readAt(handle, blockOffset, blockSize + 8);
+
+    if (Number(block.readBigUInt64LE(0)) !== blockSize) {
+      throw new Error(t('apk_signature_invalid'));
+    }
+
+    const schemes = new Map<number, Buffer>();
+
+    for (let position = 8; position < block.length - 24; ) {
+      if (position + 12 > block.length - 24) {
+        throw new Error(t('apk_signature_invalid'));
+      }
+      const length = Number(block.readBigUInt64LE(position));
+
+      if (!Number.isSafeInteger(length) || length < 4 || position + 8 + length > block.length - 24) {
+        throw new Error(t('apk_signature_invalid'));
+      }
+      schemes.set(block.readUInt32LE(position + 8), block.subarray(position + 12, position + 8 + length));
+      position += 8 + length;
+    }
+
+    const v3 = schemes.get(v3BlockId);
+    const scheme = v3 ?? schemes.get(v2BlockId);
+
+    if (!scheme) {
+      throw new Error(t('apk_signature_missing'));
+    }
+
+    // The digests cover the entries, the central directory and the end record pointing where the block starts.
+    const end = Buffer.from(eocd.subarray(0, 22));
+    end.writeUInt32LE(blockOffset, 16);
+    const directory = await readAt(handle, directoryOffset, directoryLength);
+    const contentDigests = new Map<'sha256' | 'sha512', Buffer>();
+    const contentDigest = async (algorithm: 'sha256' | 'sha512') => {
+      const known = contentDigests.get(algorithm);
+
+      if (known) {
+        return known;
+      }
+      const chunks: Array<Buffer> = [];
+      const chunk = (bytes: Uint8Array) => {
+        chunks.push(this.crypto.hashBytes(algorithm, Buffer.from([0xa5]), u32(bytes.length), bytes));
+      };
+
+      for (let offset = 0; offset < blockOffset; offset += chunkSize) {
+        chunk(await readAt(handle, offset, Math.min(chunkSize, blockOffset - offset)));
+      }
+
+      for (const section of [directory, end]) {
+        for (let offset = 0; offset < section.length; offset += chunkSize) {
+          chunk(section.subarray(offset, offset + chunkSize));
+        }
+      }
+      const digest = this.crypto.hashBytes(algorithm, Buffer.from([0x5a]), u32(chunks.length), ...chunks);
+      contentDigests.set(algorithm, digest);
+
+      return digest;
+    };
+
+    const fingerprints: Array<string> = [];
+    let signers: Array<Buffer>;
+
+    try {
+      signers = lengthPrefixedList(lengthPrefixed(scheme, 0).value);
+    } catch (error) {
+      throw new Error(t('apk_signature_invalid'), { cause: error });
+    }
+
+    if (signers.length === 0) {
+      throw new Error(t('apk_signature_missing'));
+    }
+
+    for (const signer of signers) {
+      fingerprints.push(await this.verifySigner(signer, v3 !== undefined, contentDigest));
+    }
+
+    return fingerprints;
+  }
+
+  /** Check one v2 or v3 signer: its signatures over its signed data and the content digests they vouch for. */
+  private async verifySigner(
+    signer: Buffer,
+    v3: boolean,
+    contentDigest: (algorithm: 'sha256' | 'sha512') => Promise<Buffer>,
+  ) {
+    try {
+      const signedData = lengthPrefixed(signer, 0);
+      let next = signedData.next;
+
+      if (v3) {
+        // The minimum and maximum SDK the signer is for.
+        next += 8;
+      }
+      const signatureList = lengthPrefixed(signer, next);
+      const publicKey = lengthPrefixed(signer, signatureList.next).value;
+      const digestList = lengthPrefixed(signedData.value, 0);
+      const certificateList = lengthPrefixed(signedData.value, digestList.next);
+      const [certificate] = lengthPrefixedList(certificateList.value);
+      const digests = new Map(
+        lengthPrefixedList(digestList.value).map((entry) => [entry.readUInt32LE(0), lengthPrefixed(entry, 4).value]),
+      );
+      let verified = 0;
+
+      for (const entry of lengthPrefixedList(signatureList.value)) {
+        const algorithm = entry.readUInt32LE(0);
+        const valid = this.crypto.verifyApkSignature(
+          algorithm,
+          signedData.value,
+          lengthPrefixed(entry, 4).value,
+          publicKey,
+        );
+
+        if (valid === null) {
+          continue;
+        }
+        const expected = digests.get(algorithm);
+
+        if (!valid || !expected) {
+          throw new Error(t('apk_signature_invalid'));
+        }
+        const actual = await contentDigest([0x01_02, 0x01_04, 0x02_02].includes(algorithm) ? 'sha512' : 'sha256');
+
+        if (!actual.equals(expected)) {
+          throw new Error(t('apk_signature_invalid'));
+        }
+        verified++;
+      }
+
+      if (verified === 0 || !certificate || !this.crypto.certificateHasPublicKey(certificate, publicKey)) {
+        throw new Error(t('apk_signature_invalid'));
+      }
+
+      return this.crypto.sha256Bytes(certificate).toString('hex');
+    } catch (error) {
+      // A field that runs past its container.
+      throw error instanceof RangeError ? new Error(t('apk_signature_invalid'), { cause: error }) : error;
+    }
+  }
+
+  /**
+  The signer fingerprints of a downloaded APK, or of every split APK in a bundle, which must all have the same signers.
+  Each split is extracted to `folder` to be checked, then removed.
+  */
+  async downloadSigners(path: string, folder: string, signal: AbortSignal) {
+    await using handle = await open(path, 'r');
+    const entries = await centralDirectory(handle, true);
+
+    if (entries.some((entry) => entry.name === 'AndroidManifest.xml')) {
+      return await this.signerCertificates(path);
+    }
+    // Every APK in the bundle, wherever it sits, so no build can pick one that was not checked.
+    const apks = entries.filter((entry) => entry.name.endsWith('.apk'));
+    let signers: Array<string> | null = null;
+    await mkdir(folder, { recursive: true });
+
+    try {
+      for (const [index, entry] of apks.entries()) {
+        const target = resolve(folder, `${index}.apk`);
+        await this.extractBundleEntry(path, handle, entry, target, 512 * 1024 ** 2, signal);
+        const certificates = await this.signerCertificates(target);
+        const found = certificates.toSorted();
+        await rm(target, { force: true });
+
+        if (signers !== null && found.join(',') !== signers.join(',')) {
+          throw new Error(t('apk_bundle_signers_differ'));
+        }
+        signers = found;
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+
+    if (!signers) {
+      throw new Error(t('apk_signature_missing'));
+    }
+
+    return signers;
   }
 
   /** Extract one Zwift expansion from an APKM without extracting its APKs or trusting archive paths. */

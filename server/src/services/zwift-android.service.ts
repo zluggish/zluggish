@@ -3,7 +3,11 @@ import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
 import type { ApkSigner } from '#src/repositories/apk.repository';
 import { ApkRepository, standaloneZwiftPackage } from '#src/repositories/apk.repository';
-import { AppReleaseRepository, releaseSources } from '#src/repositories/app-release.repository';
+import {
+  AppReleaseRepository,
+  releaseSources,
+  skipSignatureCheckVariable,
+} from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
@@ -605,6 +609,25 @@ const make = Effect.gen(function* () {
           meter('download'),
         );
         job.info('downloaded', 'Downloaded Zwift from APKPure', { bytes });
+
+        // Checked before the download is kept, so a later rebuild never starts from a file Zwift did not sign.
+        if (AppReleaseRepository.signatureCheckSkipped()) {
+          log.warn(
+            'android.download_unverified',
+            `${skipSignatureCheckVariable} is set, so the download is used without checking that Zwift signed it`,
+            {
+              variable: skipSignatureCheckVariable,
+              file: release.filename,
+            },
+          );
+        } else {
+          const signers = await AppReleaseRepository.verifyPublisher('zwift', () =>
+            apk.downloadSigners(resolve(session.workspace, 'upload'), resolve(session.workspace, 'verify'), signal),
+          );
+          job.info('publisher_verified', 'Zwift signed every APK in the download', {
+            certificates: signers.join(', '),
+          });
+        }
       } catch (error) {
         await apk.removeTree(session.workspace).catch(reportCleanupFailure);
         throw error;

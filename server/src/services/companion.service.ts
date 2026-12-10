@@ -3,7 +3,11 @@ import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
 import type { ApkSigner, ApkUpload } from '#src/repositories/apk.repository';
 import { ApkRepository, originalCompanionPackage, standaloneCompanionPackage } from '#src/repositories/apk.repository';
-import { AppReleaseRepository, releaseSources } from '#src/repositories/app-release.repository';
+import {
+  AppReleaseRepository,
+  releaseSources,
+  skipSignatureCheckVariable,
+} from '#src/repositories/app-release.repository';
 import type { CertificateMaterial } from '#src/repositories/certificate.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
@@ -657,7 +661,30 @@ const make = Effect.gen(function* () {
       );
       job.info('downloaded', 'Downloaded Zwift Companion from APKPure', { bytes });
       advance('inspect');
+
+      if (AppReleaseRepository.signatureCheckSkipped()) {
+        log.warn(
+          'companion.download_unverified',
+          `${skipSignatureCheckVariable} is set, so the download is used without checking that Zwift signed it`,
+          {
+            variable: skipSignatureCheckVariable,
+            file: release.filename,
+          },
+        );
+      } else {
+        const signers = await AppReleaseRepository.verifyPublisher('companion', () =>
+          apk.downloadSigners(path, resolve(workspace, 'verify'), signal),
+        );
+        job.info('publisher_verified', 'Zwift signed the download', { certificates: signers.join(', ') });
+      }
       plan = await inspect(path);
+
+      // The mirror serves Zwift's own app; an already patched one did not come from Zwift.
+      if (plan.rekey.length > 0) {
+        throw new Error(
+          t('companion_apk_app_mismatch', { value1: standaloneCompanionPackage, value2: originalCompanionPackage }),
+        );
+      }
 
       try {
         await keepOriginal(path, release.filename);

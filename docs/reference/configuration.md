@@ -405,6 +405,14 @@ For the effect of `enabled` and `publicUrl`, see [Web app](../usage/web-app.md).
 
 Set the log level under `logging`. See [Logging](../troubleshooting/logging.md).
 
+## Environment variables
+
+These settings come from the server's environment, not the config file. In Docker Compose, set them under `environment:` and recreate the container.
+
+| Variable                                 | Effect                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK` | `true` or `1` builds apps that **Download and build** fetches from APKPure without checking that Zwift signed them. Riders could then install altered code as this server's app. Each such download logs a warning. See [Signature check for downloads](../install/clients/companion-android.md#signature-check-for-downloads). |
+
 ## Other settings
 
 Most features have their settings on their own page:

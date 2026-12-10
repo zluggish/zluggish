@@ -37,6 +37,8 @@ An administrator does this once per app version.
 4. Wait for Zluggish to patch and sign the app. The server builds it in the background and shows its progress on the same page.
 5. When the build finishes, open **Apps → Zwift → Android** on the Android device, then [download and install the patched app](#install-zwift) from this server.
 
+If **Download and build** is offered, the server can fetch the latest release from APKPure instead. It builds the download only when Zwift signed every APK in it, as for [Companion downloads](companion-android.md#signature-check-for-downloads), and the same `ZLUGGISH_SKIP_DOWNLOAD_SIGNATURE_CHECK` setting turns the check off. APK signatures do not cover the expansion (OBB) file.
+
 The build status shows the recommended free space. The first build may download Java and APKEditor, which the [Companion patcher](companion-android.md#build-tools-and-backups) also uses. The server keeps the last upload so **Build again** can rebuild it.
 
 The upload, published app and signing key are excluded from [server backups](../../maintenance/backup-and-restore.md). Save `storage/zwift-android/signer.pem` separately if you need to install future builds over existing copies.

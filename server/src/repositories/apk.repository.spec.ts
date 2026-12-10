@@ -3,7 +3,7 @@ import { ApkRepository, isJarSignature } from '#src/repositories/apk.repository'
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import assert from 'node:assert/strict';
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -502,4 +502,158 @@ await test('signs a standalone APK with the original dex, bootstrap dex and a st
   assert.match(contents(apk, 'classes2.dex').toString('ascii', 0, 8), /^dex\n/);
   assert.deepEqual(contents(apk, 'assets/zluggish/expansion.obb'), expansionData);
   assert.equal(listEntries(apk).get('assets/zluggish/expansion.obb')?.method, 0);
+});
+
+const fingerprint = (certificate: Uint8Array) => createHash('sha256').update(certificate).digest('hex');
+const lengthPrefix = (...parts: Array<Uint8Array>) => {
+  const body = Buffer.concat(parts);
+
+  return Buffer.concat([u32(body.length), body]);
+};
+
+/** Sign the unsigned `original` with one APK Signature Scheme v3 signer using ECDSA with SHA-512, from the spec. */
+function signV3(key: { key: string; certificate: Buffer; publicKey: Uint8Array }) {
+  const archive = original;
+  const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  const directory = archive.readUInt32LE(eocd + 16);
+  const entries = archive.subarray(0, directory);
+  const central = archive.subarray(directory, eocd);
+  const end = Buffer.from(archive.subarray(eocd));
+  const chunks: Array<Buffer> = [];
+
+  for (const section of [entries, central, end]) {
+    for (let at = 0; at < section.length; at += 1024 * 1024) {
+      const chunk = section.subarray(at, at + 1024 * 1024);
+      chunks.push(
+        createHash('sha512')
+          .update(Buffer.from([0xa5]))
+          .update(u32(chunk.length))
+          .update(chunk)
+          .digest(),
+      );
+    }
+  }
+  const digest = createHash('sha512')
+    .update(Buffer.from([0x5a]))
+    .update(u32(chunks.length))
+    .update(Buffer.concat(chunks))
+    .digest();
+  const sdk = Buffer.concat([u32(24), u32(0x7f_ff_ff_ff)]);
+  const signedData = Buffer.concat([
+    lengthPrefix(lengthPrefix(u32(0x02_02), lengthPrefix(digest))),
+    lengthPrefix(lengthPrefix(key.certificate)),
+    sdk,
+    lengthPrefix(),
+  ]);
+  const signature = sign('sha512', signedData, createPrivateKey(key.key));
+  const signer = Buffer.concat([
+    lengthPrefix(signedData),
+    sdk,
+    lengthPrefix(lengthPrefix(u32(0x02_02), lengthPrefix(signature))),
+    lengthPrefix(key.publicKey),
+  ]);
+  const value = lengthPrefix(lengthPrefix(signer));
+  const pair = Buffer.concat([Buffer.alloc(8), u32(0xf0_53_68_c0), value]);
+  pair.writeBigUInt64LE(BigInt(4 + value.length));
+  const size = BigInt(pair.length + 24);
+  const sizeBytes = Buffer.alloc(8);
+  sizeBytes.writeBigUInt64LE(size);
+  const block = Buffer.concat([sizeBytes, pair, sizeBytes, Buffer.from('APK Sig Block 42', 'ascii')]);
+  end.writeUInt32LE(directory + block.length, 16);
+
+  return Buffer.concat([entries, block, central, end]);
+}
+
+const original = zip([
+  ['AndroidManifest.xml', manifest, true],
+  ['classes.dex', Buffer.from('original code '.repeat(200)), false],
+  ['resources.arsc', Buffer.alloc(1001, 2), true],
+]);
+
+await test('reads who signed an APK with v2 and refuses one changed after signing or never signed', async () => {
+  using space = workspace();
+  const input = resolve(space.folder, 'in.apk');
+  const signed = resolve(space.folder, 'signed.apk');
+  writeFileSync(input, original);
+  await repository.rewrite(input, signed, signer);
+
+  assert.deepEqual(await repository.signerCertificates(signed), [fingerprint(signer.certificate)]);
+
+  const changed = readFileSync(signed);
+  const code = changed.indexOf('original code');
+  changed.write('modified', code);
+  const tampered = resolve(space.folder, 'tampered.apk');
+  writeFileSync(tampered, changed);
+  await assert.rejects(repository.signerCertificates(tampered), /does not match its contents/);
+
+  await assert.rejects(repository.signerCertificates(input), /no APK Signature Scheme v2 or v3 signature/);
+});
+
+await test('checks a v3 signer with SHA-512 digests', async () => {
+  using space = workspace();
+  const path = resolve(space.folder, 'v3.apk');
+  writeFileSync(path, signV3(signer));
+
+  assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
+
+  // Another key's signature under this certificate does not count.
+  const other = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
+  const forged = signV3({ ...signer, key: other.key, publicKey: crypto.certificatePublicKey(other.cert) });
+  writeFileSync(path, forged);
+  await assert.rejects(repository.signerCertificates(path), /does not match its contents/);
+});
+
+await test('reads the signers of every split in a downloaded bundle', async () => {
+  using space = workspace();
+  const signedSplit = async (name: string, data: Buffer, key = signer) => {
+    const input = resolve(space.folder, `${name}.unsigned`);
+    const output = resolve(space.folder, name);
+    writeFileSync(input, data);
+    await repository.rewrite(input, output, key);
+
+    return readFileSync(output);
+  };
+  const base = await signedSplit('base.apk', original);
+  const config = await signedSplit(
+    'config.arm64_v8a.apk',
+    zip([['AndroidManifest.xml', binaryManifest('com.zwift.android.prod', '3.91.0', 2175, 28, 'config'), true]]),
+  );
+  const bundle = resolve(space.folder, 'bundle.xapk');
+  const verify = resolve(space.folder, 'verify');
+  const signal = new AbortController().signal;
+
+  writeFileSync(
+    bundle,
+    zip([
+      ['manifest.json', Buffer.from('{}'), true],
+      ['com.zwift.android.prod.apk', base, false],
+      ['config.arm64_v8a.apk', config, true],
+    ]),
+  );
+  assert.deepEqual(await repository.downloadSigners(bundle, verify, signal), [fingerprint(signer.certificate)]);
+
+  // An unsigned split, even one tucked into a folder, fails the whole bundle.
+  writeFileSync(
+    bundle,
+    zip([
+      ['com.zwift.android.prod.apk', base, false],
+      ['extra/config.xxhdpi.apk', original, false],
+    ]),
+  );
+  await assert.rejects(repository.downloadSigners(bundle, verify, signal), /no APK Signature Scheme/);
+
+  const otherMaterial = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
+  const other = {
+    key: otherMaterial.key,
+    certificate: Buffer.from(otherMaterial.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
+    publicKey: crypto.certificatePublicKey(otherMaterial.cert),
+  };
+  writeFileSync(
+    bundle,
+    zip([
+      ['com.zwift.android.prod.apk', base, false],
+      ['config.arm64_v8a.apk', await signedSplit('other.apk', original, other), false],
+    ]),
+  );
+  await assert.rejects(repository.downloadSigners(bundle, verify, signal), /not all signed by the same key/);
 });
