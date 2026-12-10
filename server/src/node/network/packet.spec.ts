@@ -38,7 +38,6 @@ await test('packet authentication rejects tampered packets, wrong keys and wrong
     sequence: 42,
   });
 
-  // Cover every optional header field, the ciphertext and the authentication tag.
   for (const offset of [1, 5, 7, 11, packet.length - 1]) {
     const modified = Buffer.from(packet);
     modified[offset] = (modified[offset] ?? 0) ^ 1;

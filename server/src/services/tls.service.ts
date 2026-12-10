@@ -7,12 +7,6 @@ import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { Context, Effect, Layer } from 'effect';
 import { resolve } from 'node:path';
 
-/** How the API listener serves TLS.
-
-- `managed`: the server generated its own key, kept in storage.
-- `legacy`: a configured or stored copy of the old shared Zwift certificate. Its private key is public.
-- `custom`: the files named by `tls.certFile` and `tls.keyFile`.
-*/
 export type TlsMode = 'managed' | 'legacy' | 'custom';
 
 interface TlsState {
@@ -20,7 +14,6 @@ interface TlsState {
   readonly material: CertificateMaterial | null;
 }
 
-/** The certificate facts the web app shows. Dates are ISO strings. */
 export interface CertificateStatus {
   readonly fingerprint256: string;
   readonly thumbprint: string;
@@ -28,7 +21,6 @@ export interface CertificateStatus {
   readonly notBefore: string;
   readonly notAfter: string;
   readonly hosts: ReadonlyArray<string>;
-  /** The key algorithm and size, such as `ECDSA P-256`. */
   readonly key: string;
 }
 
@@ -36,12 +28,10 @@ export interface TlsStatus {
   readonly mode: TlsMode;
   readonly canRotate: boolean;
   readonly certificate: CertificateStatus | null;
-  /** The address a client's hosts file points the Zwift names at, unless the rider picks another. */
   readonly serverAddress: string;
   readonly lifetimeYears: number;
 }
 
-/** Identifies the old shared Zwift certificate, whose private key is public. */
 export const legacyCertificateThumbprint = '9FF8BF63AAB8B21B6A45BAEC612A6DB6531CDE88';
 
 const expiryWarningMs = 90 * 86_400_000;
@@ -72,7 +62,6 @@ const make = Effect.gen(function* () {
   let legacy = facts()?.thumbprint === legacyCertificateThumbprint;
   const mode = (): TlsMode => (legacy ? 'legacy' : source);
 
-  /** The subject's server ID of the current managed certificate, so rotation keeps it. */
   function serverId() {
     const current = mode() === 'managed' ? /OU=Zluggish server ([\da-f]+)/.exec(facts()?.subject ?? '')?.[1] : null;
 
@@ -146,7 +135,6 @@ const make = Effect.gen(function* () {
   }
 
   return {
-    /** The current key and certificate, or null before first-start generation completes. */
     material: () => material,
     mode,
     status: Effect.fn('TlsService.status')(function* () {
@@ -157,7 +145,6 @@ const make = Effect.gen(function* () {
 
       return () => listeners.delete(listener);
     },
-    /** Generate the managed certificate on first start, including after a storage migration. */
     start: Effect.fn('TlsService.start')(function* () {
       if (source === 'managed' && !material) {
         const { fingerprint } = yield* Effect.promise(generate);
@@ -169,7 +156,6 @@ const make = Effect.gen(function* () {
       }
       checkExpiry();
     }),
-    /** Replace the key and certificate managed by this server. */
     rotate: Effect.fn('TlsService.rotate')(function* (operation: string) {
       if (source !== 'managed') {
         throw new ApplicationError({
@@ -178,7 +164,6 @@ const make = Effect.gen(function* () {
         });
       }
 
-      // A retried request, or a second click while the key is generated, rotates once.
       if (operation !== lastOperation) {
         rotating ??= generate()
           .then(({ previous, fingerprint }) => {

@@ -12,10 +12,6 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { backupLegacyStorage } from '#src/migrations/storage';
 
-/** Explicit legacy upgrade: backup -> transactional identity/schema conversion ->
-commit -> publish current filename. Rollback preserves the old DB; reruns retain
-current hashes and revoke only identities whose password protection changes.
-*/
 export function migrateAccounts(storage: string, soloPlayer?: number) {
   const destination = resolve(storage, 'zluggish.db');
   const legacyPath = resolve(storage, 'zwift-offline.db');
@@ -39,7 +35,6 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
         throw new ConfigError(t('accounts_activity_database_version_unsupported'));
       }
 
-      // A current account schema is already migrated. Never recreate legacy permissions.
       if (found >= 8) {
         db.exec(
           "BEGIN IMMEDIATE; DELETE FROM rider_document WHERE name IN ('encryption_key.bin','relay-auth-version') AND player_id IN (SELECT player_id FROM user WHERE pass_hash IS NOT NULL AND pass_hash NOT LIKE '$argon2id$%'); UPDATE user SET pass_hash=NULL,auth_version=auth_version+1,revision=revision+1 WHERE pass_hash IS NOT NULL AND pass_hash NOT LIKE '$argon2id$%'; COMMIT;",
@@ -54,7 +49,6 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
         return;
       }
 
-      // A merged database keeps its version; the next start upgrades older ones.
       version = Math.max(found, 5);
     }
 
@@ -100,8 +94,6 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
     }
 
     db.exec(createSchemaSQL);
-    // Legacy passwords are intentionally discarded. Keep current hashes on reruns
-    // and revoke sessions belonging to riders whose password protection changed.
     db.exec(
       "UPDATE user SET pass_hash=NULL, auth_version=auth_version+1 WHERE pass_hash IS NOT NULL AND pass_hash NOT LIKE '$argon2id$%'",
     );

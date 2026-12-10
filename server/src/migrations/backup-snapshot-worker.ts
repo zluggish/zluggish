@@ -14,7 +14,6 @@ export const snapshotResult = Schema.Union([
   Schema.Struct({ type: Schema.Literal('failed'), message: Schema.String }),
 ]);
 
-/** One worker per attempt. Its exit is the barrier before the stage can be reused or removed. */
 export class BackupSnapshotWorker {
   async run(request: typeof snapshotRequest.Type, signal: AbortSignal) {
     signal.throwIfAborted();

@@ -38,10 +38,6 @@ interface Follower {
   preference: string;
 }
 
-/** Followers use cumulative route distance, including grade and bounded relative motion.
-Slot shuffles are synchronous swaps admitted by nextShuffle; replay wrap is owned
-by Simulation.tick. previous=null initializes motion, not a paused rider state.
-*/
 export class Peloton {
   readonly riders: Array<Follower> = [];
 
@@ -59,7 +55,6 @@ export class Peloton {
 
   nextShuffle = 0;
 
-  /** Decoded pacer states of the current tick only; riders cluster on a few indices. */
   private readonly decoded = new Map<number, PlayerState>();
 
   constructor(
@@ -254,7 +249,6 @@ export class Peloton {
         throw new Error(t('empty_pacer_route'));
       }
 
-      // a and b are only read: interpolate() clones before it mutates.
       const a = this.at(index);
       const b = this.at((index + 1) % this.pacer.recording.length);
 

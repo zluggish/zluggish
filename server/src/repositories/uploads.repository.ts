@@ -21,10 +21,6 @@ const remoteIdRow = Schema.Struct({
   remote_id: Schema.String,
 });
 
-/** Delivery records, separate from completion. pending -> sending (attempt token) ->
-sent | failed | ambiguous; pending | failed | ambiguous -> cancelled. Only the attempt
-that committed sending records its result. Records outlive their jobs.
-*/
 export class UploadsRepository {
   private readonly executor: SqliteExecutor;
 
@@ -47,7 +43,6 @@ export class UploadsRepository {
     );
   }
 
-  /** Deliveries that wait for a send or a decision, for operator review during an upload pause. */
   waiting() {
     return this.executor.all(
       query
@@ -82,19 +77,14 @@ export class UploadsRepository {
     return row ? Schema.decodeUnknownSync(delivery)(row) : null;
   }
 
-  /** Commit sending before the provider request. */
   begin(activity: number, provider: string, attempt: string) {
     return this.update(activity, provider, ['pending'], { state: 'sending', attempt, last_error: null });
   }
 
-  /** A send that may have reached the provider, with no known result. */
   abandon(activity: number, provider: string) {
     return this.update(activity, provider, ['sending'], { state: 'ambiguous', last_error: 'interrupted' });
   }
 
-  /** Record the outcome of this attempt. A confirmed result also resolves an attempt that
-  another handler marked ambiguous after the lease expired.
-  */
   record(
     activity: number,
     provider: string,
@@ -115,7 +105,6 @@ export class UploadsRepository {
     );
   }
 
-  /** Persist a confirmed step of a multi-request delivery before the next request. */
   progress(activity: number, provider: string, attempt: string, step: string, remoteId: string) {
     return (
       this.executor.run(
@@ -130,7 +119,6 @@ export class UploadsRepository {
     );
   }
 
-  /** Remember the id of the activity the provider created, before the delivery is recorded as sent. */
   setRemote(activity: number | bigint, provider: string, attempt: string, remoteId: string): boolean {
     return (
       this.executor.run(
@@ -145,7 +133,6 @@ export class UploadsRepository {
     );
   }
 
-  /** Remote ids of sent deliveries for the given activities belonging to the player. */
   remoteIds(
     activities: Array<number>,
     player: number,
@@ -168,7 +155,6 @@ export class UploadsRepository {
     return rows.map((row) => Schema.decodeUnknownSync(remoteIdRow)(row));
   }
 
-  /** Old confirmed or cancelled deliveries. Failed and ambiguous ones wait for a decision. */
   private finished(before: number) {
     return query
       .deleteFrom('activity_upload')
@@ -190,7 +176,6 @@ export class UploadsRepository {
     return this.executor.run(this.finished(before)).changes;
   }
 
-  /** A rider's deliveries that wait for a send. */
   pendingFor(player: number) {
     return this.executor.all(
       query
@@ -206,9 +191,6 @@ export class UploadsRepository {
     return this.update(activity, provider, ['pending', 'failed', 'ambiguous'], { state: 'cancelled' });
   }
 
-  /** A rider's request to upload again. A delivery that was sent starts over, so a multi-request
-  provider creates a new remote activity instead of updating the earlier one.
-  */
   requeue(activity: number, provider: string, from: UploadState) {
     return (
       this.executor.run(
@@ -227,7 +209,6 @@ export class UploadsRepository {
     );
   }
 
-  /** At startup no request is in flight: an earlier send has an unknown result. */
   interrupted() {
     return this.executor.run(
       query
@@ -237,7 +218,6 @@ export class UploadsRepository {
     ).changes;
   }
 
-  /** Failed deliveries, and ambiguous ones only on explicit request, become pending. */
   retry(player: number, ambiguous: boolean) {
     const states: Array<UploadState> = ambiguous ? ['failed', 'ambiguous'] : ['failed'];
 

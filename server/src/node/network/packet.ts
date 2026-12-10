@@ -54,7 +54,6 @@ export function encodePacket(payload: Uint8Array, key: Uint8Array, iv: Initializ
   return Buffer.concat([header, new CryptoRepository().encryptPacketPayload(payload, key, nonce(iv), header)]);
 }
 
-/** Authenticate the packet header and body before returning plaintext. */
 export function decodePacket(data: Uint8Array, key: Uint8Array, iv: InitializationVector) {
   const buffer = Buffer.from(data);
   const flags = buffer[0];
@@ -109,11 +108,9 @@ export function decodePacket(data: Uint8Array, key: Uint8Array, iv: Initializati
   };
 }
 
-/** Bounded accumulator for length-prefixed TCP frames, independent of chunk boundaries. */
 export class FrameDecoder {
   private pending = Buffer.alloc(0);
 
-  /** Header/payload states are derived from buffered bytes; no duplicate length flag. */
   get state() {
     return this.pending.length < 2 ? 'header' : 'payload';
   }

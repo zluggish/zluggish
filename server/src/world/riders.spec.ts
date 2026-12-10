@@ -22,7 +22,6 @@ await test('riders file entries carry their rank, specialty and a build that fit
     file,
     JSON.stringify({
       riders: [
-        // A ranked climber whose real build is known but whose body was drawn large.
         {
           first_name: 'Giulio',
           last_name: 'Climber',
@@ -33,7 +32,6 @@ await test('riders file entries carry their rank, specialty and a build that fit
           weight_in_grams: 58_000,
           height_in_millimeters: 1760,
         },
-        // An unranked sprinter with the placeholder build of the riders file.
         {
           first_name: 'Tim',
           last_name: 'Sprinter',
@@ -53,7 +51,6 @@ await test('riders file entries carry their rank, specialty and a build that fit
   assert.equal(climber.bodyType, (6194 & ~0x18_00) | 0x8_00);
 
   const sprinter = pool.profile(8_000_002n);
-  // Without a rank the place in the file counts: second among the men.
   assert.deepEqual(pool.traitsOf(sprinter.id), { rank: 1, specialty: 'sprinter' });
   assert.ok(sprinter.weightInGrams >= 70_000 && sprinter.weightInGrams <= 80_000);
 });

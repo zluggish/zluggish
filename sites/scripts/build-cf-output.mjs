@@ -2,15 +2,13 @@ import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Package a static site build/ directory as cf Build Output for `cf deploy --prebuilt`.
-// Shared by the sites in sites/. Run it from a site directory. Adapted from Kondis: sites/kondis.org/scripts/build-cf-output.mjs.
+// Adapted from Kondis: sites/kondis.org/scripts/build-cf-output.mjs.
 const projectRoot = process.cwd();
 const buildDir = join(projectRoot, 'build');
 const outputRoot = join(projectRoot, '.cloudflare/output/v0');
 const workerOutput = join(outputRoot, 'workers/default');
 
 const { default: config } = await import(pathToFileURL(join(projectRoot, 'cloudflare.config.ts')).href);
-// `--preview` packages a branch Preview for `cf previews deploy --prebuilt`.
 const isPreview = process.argv.includes('--preview');
 const resolvedConfig = typeof config === 'function' ? await config({ isPreview, mode: undefined }) : config;
 

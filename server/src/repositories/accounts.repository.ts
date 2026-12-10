@@ -68,9 +68,6 @@ export class AccountsRepository {
     return row ? Schema.decodeUnknownSync(riderSchema)(row) : null;
   }
 
-  /** SQLite lower() folds only ASCII, so imported names compare in JavaScript after
-  normalizeLoginName. Two imported names that normalize alike match only exactly.
-  */
   byUsername(username: string): User | null {
     const exact = this.executor.get(this.selection().where('username', '=', username));
 
@@ -96,7 +93,6 @@ export class AccountsRepository {
     return this.executor.run(query.insertInto('user').values(rider));
   }
 
-  // Offline recovery preserves disabled state unless administrator access is requested.
   setPassword(id: number, hash: string | null, admin: boolean) {
     if (!hash) {
       throw new Error(t('password_required'));

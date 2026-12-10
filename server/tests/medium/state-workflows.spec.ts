@@ -43,7 +43,6 @@ const mfa: MfaState = {
   loginParams: { clientId: 'test', locale: 'en', service: 'test' },
 };
 
-/** A signed-in web session for the rider, as the web app's authorization routes see it. */
 function webSession(f: Awaited<ReturnType<typeof mediumFixture>>) {
   const sessions = f.effects.runSync(WebSessionsService);
   const identity = f.accounts.identityOf(f.rider);

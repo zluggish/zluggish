@@ -37,11 +37,9 @@ await test('the default 64 kg / 176 cm entry is a placeholder, real data is not'
 });
 
 await test('the avatar size follows the BMI and keeps the face and skin bits', () => {
-  // Ciccone, 58 kg at 176 cm, drawn with the large male body: he must become small.
   assert.equal(sizedBodyType(6194, 58, 1760, true), (6194 & ~SIZE_MASK) | 0x8_00);
   assert.equal(sizedBodyType(2130, 75, 1800, true), (2130 & ~SIZE_MASK) | 0x10_00);
   assert.equal(sizedBodyType(2130, 100, 1800, true), (2130 & ~SIZE_MASK) | 0x18_00);
-  // Women have only two sizes.
   assert.equal(sizedBodyType(2131, 90, 1700, false), (2131 & ~SIZE_MASK) | 0x10_00);
 });
 
@@ -53,7 +51,6 @@ await test('a blob rider rides at your W/kg times its strength and stands at its
     const figures = blobRiderFigures(owner, rider);
 
     assert.ok(Math.abs(figures.powerScale - (1.15 * 66) / 75) < 1e-9);
-    // Zwift stands an avatar above twice its FTP; the bot rides at powerScale times your power.
     const standsAtYourPower = (2 * figures.ftp) / figures.powerScale;
     assert.ok(Math.abs(standsAtYourPower / owner.ftp - STAND_RATIO[specialty]) < 0.01);
   }

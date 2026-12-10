@@ -15,9 +15,7 @@
   }: {
     api: Api;
     app: ReleaseApp;
-    /** The version riders download now, or null when there is none. */
     installed: string | null;
-    /** True while a job runs or the certificate is missing: the download button waits. */
     disabled: boolean;
     ondownload: () => void;
   } = $props();
@@ -63,7 +61,6 @@
 
 {#if status}
   {#if release.download}
-    <!-- The version riders have, next to the version the server can fetch now. -->
     <div class="release" role="group" aria-labelledby="release-{app}">
       <p class="title" id="release-{app}">{installed ? t('release_update_available') : t('release_ready')}</p>
       <div class="jump">
@@ -114,7 +111,6 @@
 {#if failure}<p class="source-error" role="alert">{failure}</p>{/if}
 
 <style>
-  /* A well inside the panel, set apart by a left edge in orange: the only orange edge on the page. */
   .release {
     margin: 0 0 1.25rem;
     padding: 1rem 1.1rem 1.1rem;
@@ -184,7 +180,6 @@
     color: var(--muted);
     font-size: 0.875rem;
   }
-  /* A text action, not a second big button beside the upload ones. */
   button.check {
     margin: 0;
     padding: 0;

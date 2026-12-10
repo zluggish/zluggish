@@ -1,4 +1,3 @@
-/** Process-local admission control shared by the game password endpoints. No waiting queue. */
 export class PasswordLimits {
   private readonly peers = new Map<string, { count: number; expires: number }>();
 
@@ -27,7 +26,6 @@ export class PasswordLimits {
     const peerEntry = this.peers.get(peer);
     const accountEntry = account === undefined ? undefined : this.accounts.get(account);
 
-    // Keep live buckets when full: evicting them would let rotating peers bypass the limits.
     if (
       (!peerEntry && this.peers.size >= 4096) ||
       (account !== undefined && !accountEntry && this.accounts.size >= 4096) ||
@@ -66,8 +64,6 @@ export class PasswordLimits {
   }
 }
 
-/** Password attempts per key in a fixed one-minute window, across all peers. A refused attempt is not counted, so
-it never extends the window: the key is free again a minute after its first counted attempt. */
 export class AttemptBudget<K> {
   private readonly entries = new Map<K, { count: number; expires: number }>();
 
@@ -86,7 +82,6 @@ export class AttemptBudget<K> {
     }
     const entry = this.entries.get(key);
 
-    // Keep live entries when full: evicting them would let rotating names reopen guessing.
     if ((!entry && this.entries.size >= 4096) || (entry?.count ?? 0) >= this.limit) {
       return false;
     }

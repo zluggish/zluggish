@@ -160,8 +160,6 @@ await test(
     const closed = once(old.socket, 'close');
     const replacement = await connect(8);
     await closed;
-    // Internal producers bypass HTTP validation; a single update must still
-    // never overflow the length prefix or consume the receiver's next sequence.
     f.world.enqueue(create(WorldAttributeSchema, { payload: Buffer.from('before oversized') }), [player]);
     f.world.enqueue(create(WorldAttributeSchema, { payload: Buffer.alloc(65_536) }), [player]);
     f.world.enqueue(
@@ -178,25 +176,21 @@ await test(
     assert.equal(update.updates.length, 1);
     assert.equal(Buffer.from(update.updates[0]!.payload).toString(), 'replacement only');
     assert.equal(f.world.updates.has(player), false);
-    // Closing the superseded socket must not remove ownership of the replacement.
     const heartbeat = await replacement.next();
     assert.equal(heartbeat.playerId, player);
 
-    // Exercise the exact encrypted frame boundary, including its five bytes
-    // of header/tag overhead. The next oversized phone message is dropped.
     const phone = create(ServerToClientSchema, { zcKey: Buffer.alloc(65_520) });
     phone.zcKey = Buffer.alloc(phone.zcKey.length + 65_530 - toBinary(ServerToClientSchema, phone).length);
     assert.equal(toBinary(ServerToClientSchema, phone).length, 65_530);
     f.world.phones.set(player, phone);
     const boundaryPhone = await replacement.next();
     assert.equal(boundaryPhone.zcKey.length, phone.zcKey.length);
-    await replacement.next(); // Tick heartbeat after the phone.
+    await replacement.next();
     phone.zcKey = Buffer.alloc(phone.zcKey.length + 1);
     f.world.phones.set(player, phone);
     const afterOversizedPhone = await replacement.next();
     assert.equal(afterOversizedPhone.zcKey.length, 0);
 
-    // Exceptions raised on a timer tick must close only this stream.
     const relay = f.world.relays.get(player)!;
     const nextTcp = relay.nextTcp;
     relay.nextTcp = () => {
@@ -241,7 +235,6 @@ await test('world attribute ingress bounds raw and rewritten updates while prese
   const oversized = await post(Buffer.alloc(65_536));
   assert.equal(oversized.status, 413);
   assert.equal(f.world.updates.has(player), false);
-  // Fits the raw limit, but the server's timestamp/expiry fields push it over.
   const rewrittenOversized = await post(Buffer.alloc(60 * 1024 - 4));
   assert.equal(rewrittenOversized.status, 413);
   assert.equal(f.world.updates.has(player), false);
@@ -376,7 +369,6 @@ await test('a nonce reservation writes only the current key row, however many ke
   );
 });
 
-// Port 0 is confined to this test adapter; operator configuration rejects it.
 await test(
   'live relay pairs Companion, replies to stateless UDP messages and shares subsequent riding state with HTTP',
   { timeout: 10_000 },
@@ -422,7 +414,6 @@ await test(
     if (!listeners.tcp.listening) {
       await once(listeners.tcp, 'listening');
     }
-    // UDP bind is asynchronous; TCP listen notification does not imply UDP readiness.
     let udpAddress;
 
     try {
@@ -506,10 +497,6 @@ await test(
     const udp = createSocket('udp4');
     t.after(() => udp.close());
 
-    // Python protobuf exposes an empty state when this field is absent. The
-    // TypeScript decoder leaves it undefined; these messages still need replies.
-    // Write the wire fields directly: toBinary enforces required state, whereas
-    // real clients can omit it and fromBinary accepts its absence.
     const probe = new BinaryWriter()
       .uint32(8)
       .int64(1n)
@@ -556,8 +543,6 @@ await test(
       assert.equal(f.world.online.size, 0);
       assert.equal(f.world.histories.size, 0);
       assert.equal(f.world.lifecycle.rides.size, 0);
-      // Queue a captured packet before the next valid request. It must produce
-      // no response or counter change; the next response still has sequence 1.
       if (sequence === 19) {
         udp.send(packet, udpPort, '127.0.0.1');
       }
@@ -602,8 +587,6 @@ await test(
     }).payload;
 
     assert.equal(fromBinary(ServerToClientSchema, body).playerId, BigInt(user.player_id));
-    // Exercise implicit input sequences and return to an earlier UDP connection.
-    // Each connection retains its own output sequence instead of restarting it.
     for (const [connection, sequence, expected, implicit] of [
       [9, 22, 3, true],
       [10, 0, 0, false],
@@ -680,7 +663,6 @@ await test('activity create, save and restart preserve ownership, FIT bytes and 
   });
 
   assert.equal(finished.status, 200);
-  // The FIT export and the chart are jobs after the completion commit.
   const pending = await f.app.request(`/api/activities/${id}`, { headers });
   assert.equal(
     'fitnessData' in Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(await pending.json()),

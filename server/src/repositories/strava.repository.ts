@@ -46,7 +46,6 @@ function cookieSession(cookie: string) {
   return new CookieSession('strava.com', { [sessionCookie]: cookie });
 }
 
-/** Strava rotates the session cookie as it is used; keeping the newest value keeps the login alive. */
 function keepFresh(session: CookieSession, cookie: string, save?: (cookie: string) => void) {
   const fresh = session.get(sessionCookie);
 
@@ -160,7 +159,6 @@ const progress = Schema.Array(
   }),
 );
 
-/** Remote upload accepted -> processing -> success or error/empty/timeout; bounded to 60 polls. */
 async function waitReady(session: CookieSession, upload: string, delay = 1000) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const response = await session.request(`${site}/upload/progress.json?${new URLSearchParams({ 'ids[]': upload })}`);
@@ -227,7 +225,6 @@ export class StravaRepository {
     };
   }
 
-  /** A failed token refresh happens before the upload request: it is a refusal. */
   async uploadPaid(
     current: StravaToken,
     fit: Uint8Array,
@@ -366,7 +363,6 @@ export class StravaRepository {
     const session = cookieSession(cookie);
     let text: string;
 
-    // The upload form is read before anything is sent: a failure here is a refusal.
     try {
       const select = await session.request(selectUrl);
       text = await select.text();

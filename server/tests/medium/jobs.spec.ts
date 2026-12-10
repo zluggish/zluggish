@@ -122,7 +122,6 @@ await test('an old handler after lease expiry and a new claim cannot commit or p
   );
   assert.equal(committed, 1);
 
-  // File results: an old claim's attempt-specific file is never published.
   const id = await completed(f);
   const export_ = resolve(activityFolderOf(f, id), 'activity.fit');
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
@@ -164,7 +163,6 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
   assert.ok(first);
   const sending = Effect.runPromise(jobs.run(first));
 
-  // The send follows a durable flush, which can take more than one tick on slow file systems.
   await sent.promise;
   assert.equal(sends.mock.callCount(), 1);
   assert.equal(
@@ -172,7 +170,6 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
     'sending',
   );
 
-  // The lease expires during the request: a replacement claim must not send again.
   f.accounts.db.prepare('UPDATE job SET lease_expires_at = 0 WHERE id = ?').run(first.id);
   const second = repository.claim('delivery', 30_000);
   assert.ok(second);
@@ -183,7 +180,6 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
     'ambiguous',
   );
 
-  // The first attempt then learns the provider accepted it: that result is recorded.
   gate.resolve(new Response(null, { status: 200 }));
   await sending;
   assert.equal(f.effects.runSync(UploadsService.use((service) => service.status(f.rider.player_id)))[0]?.state, 'sent');

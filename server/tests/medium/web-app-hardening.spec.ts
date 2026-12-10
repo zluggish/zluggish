@@ -59,16 +59,13 @@ await test('requests without cookies allocate no web sessions, and anonymous wri
       }),
     });
 
-  // The token alone, or a cookie for another token, is refused.
   assert.equal(await responseStatus(setup({ 'X-CSRF-Token': csrf })), 403);
   assert.equal(await responseStatus(setup({ Cookie: cookie, 'X-CSRF-Token': 'x'.repeat(43) })), 403);
-  // A page on another host is refused even with a valid token.
   assert.equal(
     await responseStatus(setup({ Cookie: cookie, 'X-CSRF-Token': csrf, Origin: 'https://evil.example' })),
     403,
   );
   assert.equal(sessions.sessions.size, 0);
-  // A TLS-terminating proxy forwards the https page's requests over http.
   const signedIn = await setup({ Cookie: cookie, 'X-CSRF-Token': csrf, Origin: 'https://local:8080' });
   assert.equal(signedIn.status, 200);
   assert.equal(sessions.sessions.size, 1);
@@ -340,7 +337,6 @@ await test('a public URL pins the accepted origin and marks https cookies Secure
       }),
     });
 
-  // The request host no longer decides: only the configured address passes.
   assert.equal(await responseStatus(check('https://local:8080')), 403);
   assert.equal(await responseStatus(check('https://zluggish.example.com:8443')), 403);
   assert.equal(await responseStatus(check('https://zluggish.example.com')), 200);
@@ -363,7 +359,6 @@ await test('behind a trusted proxy, sign-in attempts count per forwarded client 
   const { csrf } = await state.json();
   const csrfCookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
 
-  // Failures use unknown names, so only the per-client limit applies and not the per-account one.
   const signIn = (peer: string, forwarded: string | null, username = 'nobody', password = 'wrong') =>
     responseStatus(
       web.request(
@@ -383,18 +378,14 @@ await test('behind a trusted proxy, sign-in attempts count per forwarded client 
       ),
     );
 
-  // One client behind the proxy uses up its own attempts.
   for (let i = 0; i < 10; i++) {
     assert.equal(await signIn('127.0.0.1', '192.0.2.1', `nobody-${i}`), 401);
   }
   assert.equal(await signIn('127.0.0.1', '192.0.2.1', f.rider.username, 'test-password'), 429);
-  // The proxy appends the address it saw, so a client cannot pick its own key with an earlier entry.
   assert.equal(await signIn('127.0.0.1', '192.0.2.50, 192.0.2.1', f.rider.username, 'test-password'), 429);
-  // Another client behind the same proxy, including one the proxy reaches over IPv4-mapped IPv6, still signs in.
   assert.equal(await signIn('127.0.0.1', '192.0.2.2', f.rider.username, 'test-password'), 200);
   assert.equal(await signIn('::ffff:127.0.0.1', '192.0.2.3', f.rider.username, 'test-password'), 200);
 
-  // A peer that is not the proxy cannot choose its key with a forwarded header.
   for (let i = 0; i < 10; i++) {
     assert.equal(await signIn('198.51.100.7', `192.0.2.${100 + i}`, `nobody-${i}`), 401);
   }
@@ -416,7 +407,6 @@ await test('imported activities without completion records rebuild missing chart
   );
 
   assert.equal(pending.chartPending, true);
-  // Repeated detail requests must share the same pending chart job.
   f.effects.runSync(ActivitiesService.use((service) => service.ownDetail(f.rider.player_id, String(id))));
   assert.equal(f.accounts.db.prepare("SELECT count(*) AS n FROM job WHERE type='chart'").get()?.n, 1);
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
@@ -725,7 +715,6 @@ await test('every climb with Strava segments is a climb of the launcher, with no
   assert.equal(segments['10052']?.watopia, 41_290_767);
 });
 
-/** Stand-in password hashes, so tests that count attempts do not spend seconds in argon2. */
 function fastPasswords(t: TestContext, f: ReturnType<typeof runtimeFixture>) {
   const crypto = f.accounts.repositories.cryptoRepository;
   t.mock.method(crypto, 'hashPassword', (password: string) => Promise.resolve(`$argon2id$test$${password}`));
@@ -761,7 +750,6 @@ await test('web password checks are limited per account across source addresses,
       { incoming: { socket: { remoteAddress: address, remotePort: 12_345, remoteFamily: 'IPv4' } } },
     );
 
-  // Each address stays under its own limit, but the account's budget is shared, whatever the spelling of the name.
   for (let i = 0; i < 10; i++) {
     assert.equal(await responseStatus(signIn(i % 2 ? 'GUESSED' : 'guessed', 'wrong', `192.0.2.${i}`)), 401);
   }
@@ -770,14 +758,12 @@ await test('web password checks are limited per account across source addresses,
   assert.equal(blocked.headers.get('Retry-After'), '60');
   assert.equal(await responseStatus(signIn('other', 'test-password', '192.0.2.11')), 200);
 
-  // The owner's open session is unaffected and can still change the password.
   const changed = await signedIn.request('/api/me/password', 'POST', {
     current_password: 'test-password',
     password: 'changed-password',
   });
   assert.equal(changed.status, 200);
 
-  // A refused attempt does not extend the window.
   t.mock.timers.tick(59_000);
   assert.equal(await responseStatus(signIn('guessed', 'changed-password', '192.0.2.12')), 429);
   t.mock.timers.tick(1000);
@@ -802,7 +788,6 @@ await test('a web session cannot keep guessing its account password to change it
   assert.equal(blocked.headers.get('Retry-After'), '60');
   assert.equal(await f.accounts.verify(f.accounts.get(rider.player_id)!, 'test-password'), true);
 
-  // Guesses through the session do not stop the owner from signing in.
   const state = await web.request('http://local:8080/api/setup');
   const { csrf } = await state.json();
   const owner = await web.request('http://local:8080/api/session', {
@@ -820,8 +805,6 @@ await test('a web session cannot keep guessing its account password to change it
   t.mock.timers.tick(60_000);
   assert.equal(await responseStatus(change('test-password')), 200);
 
-  // Confirming draws from the same budget. Administrators are not asked for a current password, so changing it
-  // spends none.
   const admin = await f.accounts.create('Admin Rider', 'test-password', 'admin');
   f.accounts.db.exec(`UPDATE user SET role='administrator' WHERE player_id=${admin.player_id}`);
   const manager = mediumWeb(f, f.accounts.get(admin.player_id)!);
@@ -844,7 +827,6 @@ await test('large upload caps apply only to signed-in callers, so anonymous bodi
     WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(rider))),
   );
 
-  // A body without Content-Length, as with chunked transfer encoding, that counts what the server reads.
   const send = async (
     path: string,
     method: string,
@@ -875,7 +857,6 @@ await test('large upload caps apply only to signed-in callers, so anonymous bodi
     return { status: response.status, pulled };
   };
 
-  // A self-chosen CSRF pair passes the double-submit check but is not a session.
   const forged = 'a'.repeat(43);
   const anonymous = { Cookie: `zluggish_web_csrf=${forged}`, 'X-CSRF-Token': forged };
   const signedIn = { Cookie: `zluggish_web_session=${id}`, 'X-CSRF-Token': session.csrf };
@@ -896,7 +877,6 @@ await test('large upload caps apply only to signed-in callers, so anonymous bodi
     }
   }
 
-  // A signed-in rider's avatar may still be larger than the default cap.
   const avatar = await send('/api/me/avatar', 'PUT', 'image/jpeg', signedIn, 1024 * 1024);
   assert.notEqual(avatar.status, 413);
   assert.equal(avatar.pulled, 1024 * 1024);
@@ -908,14 +888,12 @@ await test('a web write whose body arrives after a password change or disable is
     f.effects.runSync(ConnectionsService.use((service) => service.read(f.rider.player_id, 'garmin')));
   const web = mediumWeb(f, f.rider);
 
-  // A slow body on a session that stays valid still saves.
   const slow = web.hold('/api/me/connections/garmin', 'PUT', { username: 'athlete', secret: 'first-password' });
   await slow.reading;
   slow.release();
   assert.equal(await responseStatus(slow.response), 200);
   assert.deepEqual(garmin(), ['athlete', 'first-password']);
 
-  // The rider changes their password while a request on the old session is still sending its body.
   const held = web.hold('/api/me/connections/garmin', 'PUT', { username: 'someone-else', secret: 'other-password' });
   await held.reading;
   const changed = await mediumWeb(f, f.rider).request('/api/me/password', 'POST', {
@@ -927,7 +905,6 @@ await test('a web write whose body arrives after a password change or disable is
   assert.equal(await responseStatus(held.response), 401);
   assert.deepEqual(garmin(), ['athlete', 'first-password']);
 
-  // An administrator's held write fails once another administrator disables the account.
   const service = f.effects.runSync(ManagementService);
   const owner = await f.effects.runPromise(
     service.setup({

@@ -7,7 +7,6 @@ const resolver = new Resolver();
 
 resolver.setServers(['1.1.1.1', '1.0.0.1']);
 
-/** Resolve the upstream independently of the client's local Zwift hostname redirect. */
 export async function fetchCdn(path: string, range?: string): Promise<Response> {
   return new Promise((done, fail) => {
     const req = request(

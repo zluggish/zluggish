@@ -1,4 +1,4 @@
-// Adapted from immich-app/immich server/eslint.config.mjs; see README.md.
+// Adapted from immich-app/immich server/eslint.config.mjs.
 import { fileURLToPath } from 'node:url';
 import js from '@eslint/js';
 import stylistic from '@stylistic/eslint-plugin';
@@ -10,21 +10,16 @@ import globals from 'globals';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import typescriptEslint from 'typescript-eslint';
 import svelte from 'eslint-plugin-svelte';
+import comments from './eslint-no-comments.mjs';
 
 export default defineConfig([
   {
     basePath: fileURLToPath(new URL('..', import.meta.url)),
     files: ['server/**/*.ts', 'server/**/*.tsx'],
+    ignores: ['server/scripts/**'],
     extends: [
       {
-        ignores: [
-          '**/dist/**',
-          '**/node_modules/**',
-          'server/src/protocol/generated/**',
-          'assets/**',
-          'server/scripts/**',
-          'examples/**',
-        ],
+        ignores: ['**/dist/**', '**/node_modules/**', 'server/src/protocol/generated/**', 'assets/**', 'examples/**'],
       },
       eslintPluginUnicorn.configs.recommended,
       js.configs.recommended,
@@ -173,5 +168,34 @@ export default defineConfig([
       'unicorn/prefer-simple-condition-first': 'off',
       'import-x/no-unresolved': ['error', { ignore: ['^vite/modulepreload-polyfill$'] }],
     },
+  },
+  {
+    basePath: fileURLToPath(new URL('..', import.meta.url)),
+    files: [
+      'server/{src,tests,scripts}/**/*.{ts,tsx,mjs}',
+      'web/**/*.{ts,svelte}',
+      'scripts/**/*.mjs',
+      'sites/**/*.{ts,mjs}',
+    ],
+    ignores: [
+      'server/src/protocol/generated/**',
+      '**/build/**',
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/.docusaurus/**',
+    ],
+    plugins: { local: comments },
+    rules: { 'local/no-comments': 'error' },
+  },
+  {
+    basePath: fileURLToPath(new URL('..', import.meta.url)),
+    files: ['sites/**/*.ts', 'server/scripts/**/*.ts'],
+    languageOptions: { parser: typescriptEslint.parser },
+  },
+  {
+    basePath: fileURLToPath(new URL('..', import.meta.url)),
+    files: ['server/src/config/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: { 'local/no-comments': ['error', { allowDocComments: true }] },
   },
 ]);

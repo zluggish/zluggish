@@ -10,9 +10,7 @@ export interface BrowserSession {
   identity: string | null;
   selected: boolean;
   touched: number;
-  /** Set while this launcher signs in through Cloudflare Access; the returning ticket must name it. */
   accessState?: string | undefined;
-  /** The network peer that opened this session before sign-in; anonymous sessions are limited per peer. */
   peer?: string | undefined;
 }
 
@@ -31,14 +29,8 @@ export const REFRESH_SECONDS = 90 * 86_400;
 
 export const REMEMBER_SECONDS = 90 * 86_400;
 
-/** Anonymous sessions one network peer may hold. Opening another one ends that peer's oldest anonymous session, so a
-single peer cannot fill the store that every launcher shares.
-*/
 export const ANONYMOUS_SESSIONS_PER_PEER = 64;
 
-/** The bucket a peer's anonymous sessions count against: an IPv4 address, or the /64 network of an IPv6 address,
-since one IPv6 host can use any address in its /64.
-*/
 function peerBucket(address: string) {
   const plain = address.replace(/%.*$/, '').toLowerCase();
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(plain);
@@ -69,14 +61,9 @@ export interface OpenedSession {
   session: BrowserSession;
 }
 
-/** The launcher's browser sessions for an account database. Tokens are signed with the storage
-folder's secret key, created on first use. A new key ends every session, so it also ends the
-stored web app sign-ins; a restore removes the key for this reason.
-*/
 function openSessions(accounts: AccountsService['Service']) {
   const repositories = accounts.repositories;
   const browsers = new Map<string, BrowserSession>();
-  // Each peer's anonymous session ids, least recently used first.
   const anonymous = new Map<string, Set<string>>();
   let secret: Buffer;
   const path = resolve(accounts.storage, 'secret-key.txt');
@@ -89,14 +76,9 @@ function openSessions(accounts: AccountsService['Service']) {
     repositories.filesRepository.writeDurable(path, secret);
   }
 
-  /** Opens the live session named by id, or a new one. A new session opened for a peer counts against that peer's
-  anonymous limit until it ends.
-  */
   function open(id?: string, peer?: string): OpenedSession {
     const now = Date.now();
 
-    // Map insertion order tracks last use. Reclaim only a bounded batch per request;
-    // never displace a live sign-in (anonymous sessions also hold CSRF state).
     for (let reclaimed = 0; reclaimed < 64; reclaimed++) {
       const oldest = browsers.entries().next().value;
 
@@ -121,7 +103,6 @@ function openSessions(accounts: AccountsService['Service']) {
     const bucket = peer === undefined ? undefined : peerBucket(peer);
     const held = bucket === undefined ? undefined : anonymous.get(bucket);
 
-    // Recycle this peer's own least recently used anonymous session rather than take another slot.
     while (held && held.size >= ANONYMOUS_SESSIONS_PER_PEER) {
       const [oldest] = held;
 
@@ -152,7 +133,6 @@ function openSessions(accounts: AccountsService['Service']) {
     return { id: token, session };
   }
 
-  /** Moves an anonymous session to the most recently used end of its peer's list. */
   function track(id: string, session: BrowserSession) {
     if (session.peer === undefined) {
       return;
@@ -176,7 +156,6 @@ function openSessions(accounts: AccountsService['Service']) {
     }
   }
 
-  /** Identity and launch selection are independent session dimensions. */
   function transition(session: BrowserSession, event: BrowserEvent) {
     switch (event.type) {
       case 'login': {
@@ -197,7 +176,6 @@ function openSessions(accounts: AccountsService['Service']) {
     browsers.delete(id);
   }
 
-  /** Recheck after awaits: logout, eviction or password change invalidates continuation. */
   function current(id: string, session: BrowserSession, identity: string) {
     return browsers.get(id) === session && session.identity === identity && !!accounts.identity(identity);
   }
@@ -212,7 +190,6 @@ function openSessions(accounts: AccountsService['Service']) {
     return supplied.length === expected.length && repositories.cryptoRepository.timingSafeEqual(expected, supplied);
   }
 
-  /** A signed "remember password" token for one rider; a password change bumps auth_version and revokes it. */
   function remember(rider: User, now = Date.now()) {
     const expires = Math.floor(now / 1000) + REMEMBER_SECONDS;
 
@@ -246,7 +223,6 @@ function openSessions(accounts: AccountsService['Service']) {
         JSON.parse(Buffer.from(payload, 'base64url').toString()),
       );
 
-      // The outer JWT uses Zwift's public "nosecret" key. Only the inner signature is authoritative.
       const claims = repositories.cryptoRepository.verifyIdentity(parsed.session_cookie, secret) ?? '';
       const match = /^game-v1:(access|refresh):(\d+:\d+):(\d+):(\d+)$/.exec(claims);
 

@@ -17,7 +17,6 @@ export type GarminImport = typeof garminImportSchema.Type;
 
 export const decodeGarminImport = Schema.decodeUnknownOption(garminImportSchema);
 
-/** Extract the Garmin Connect activity id from an upload response. */
 export function garminActivityId(response: GarminImport): string | null {
   const first = response.detailedImportResult.successes.at(0);
 
@@ -41,7 +40,6 @@ export type IntervalsImport = typeof intervalsImportSchema.Type;
 
 export const decodeIntervalsImport = Schema.decodeUnknownOption(intervalsImportSchema);
 
-/** Extract the Intervals.icu activity id from a creation response. */
 export function intervalsActivityId(response: IntervalsImport): string | null {
   if ('id' in response) {
     return String(response.id);

@@ -3,7 +3,6 @@ import { Cause, Effect, Exit, Scope } from 'effect';
 
 type Closing = { status: 'closing'; promise: Promise<void> };
 
-/** The errors behind a failed release: each release that failed or threw. */
 function releaseErrors(cause: Cause.Cause<unknown>) {
   return cause.reasons.map((reason) => {
     const error = Cause.isDieReason(reason) ? reason.defect : Cause.isFailReason(reason) ? reason.error : reason;
@@ -12,11 +11,7 @@ function releaseErrors(cause: Cause.Cause<unknown>) {
   });
 }
 
-/** A runtime owns acquired resources in an Effect scope, released in reverse order. Close is shared
-and idempotent; one failed release does not prevent later ones, especially the storage lock.
-*/
 export class Resources {
-  /** Effects acquire into this scope; closing the owner releases them with the deferred ones. */
   readonly scope = Effect.runSync(Scope.make());
 
   private state: Closing | { status: 'open' | 'closed' } = { status: 'open' };
@@ -48,7 +43,6 @@ export class Resources {
       return Promise.resolve();
     }
 
-    // Install the closing state before any release runs, including a reentrant close.
     // eslint-disable-next-line unicorn/prefer-promise-try -- Install closing state before running any release.
     const promise = Promise.resolve()
       .then(() => Effect.runPromise(Effect.exit(Scope.close(this.scope, Exit.void))))

@@ -2,7 +2,6 @@ import type { LoggingRepository } from '#src/repositories/logging.repository';
 import { ToolchainProcessError } from '#src/repositories/toolchain.repository';
 import { performance } from 'node:perf_hooks';
 
-/** The last few non-empty lines of a tool's output: enough to see what it did without flooding the log. */
 function tail(output: string, lines = 6) {
   return output
     .split('\n')
@@ -14,9 +13,6 @@ function tail(output: string, lines = 6) {
 
 const since = (from: number) => Math.round(performance.now() - from);
 
-/** INFO lines for one app build: when it starts, each step with how long the one before took, each external tool
-run, and how it ended. Patching an app runs Java tools on files from outside, so the log is how a failure is traced.
-*/
 export class BuildLog {
   private startedAt = 0;
 
@@ -65,12 +61,10 @@ export class BuildLog {
     this.current = null;
   }
 
-  /** A fact found along the way, such as what an upload holds or which Java runs the tools. */
   info(event: string, message: string, fields: Parameters<LoggingRepository['info']>[2]) {
     this.log.info(`${this.prefix}.${event}`, message, fields);
   }
 
-  /** Run an external tool, logging its arguments, how long it took and the end of its output. */
   async tool(name: string, args: ReadonlyArray<string>, run: () => Promise<string>) {
     const begun = performance.now();
     this.log.info(`${this.prefix}.tool_started`, `Running ${name}`, { tool: name, args: args.join(' ') });

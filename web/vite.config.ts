@@ -43,7 +43,6 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         name: 'translation-catalog',
         enforce: 'pre',
         apply: 'build',
-        // Source rendering and the server read this flat JSON catalog directly.
         resolveId(id) {
           if (id === '@zluggish/i18n/en.json') {
             return '\0translation-catalog';

@@ -9,7 +9,6 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
-// Real subprocess exits bypass catch/finally and leave SQLite to recover its WAL.
 for (const boundary of [1, 2, 3, 4, 5, 6, 7]) {
   await test(`publication recovers process exit at boundary ${boundary}`, (t) => {
     const root = mkdtempSync(resolve(tmpdir(), 'workout-crash-'));
@@ -67,7 +66,7 @@ for (const boundary of [1, 2, 3, 4, 5, 6, 7]) {
       assert.equal(readFileSync(resolve(root, name), 'utf8'), committed ? 'new' : 'old');
     }
     assert.equal(db.prepare('SELECT * FROM listing').all().length, committed ? 1 : 0);
-    new WorkoutPublication(db, root); // repeated startup is harmless
+    new WorkoutPublication(db, root);
     assert.equal(readFileSync(resolve(root, 'workout-publication.json'), 'utf8'), 'null');
   });
 }

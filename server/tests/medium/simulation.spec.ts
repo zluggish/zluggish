@@ -177,11 +177,9 @@ await test('riding, ghost and bookmark loads, blobs, recovery and logout make no
   t.after(() => simulation.close());
   await simulation.ready;
   f.effects.runSync(RideRecoveryService.use((service) => service.start()));
-  // The fixture disposes the runtime first: the close runs on the service itself.
   const recovery = f.effects.runSync(RideRecoveryService);
   t.after(() => Effect.runPromise(recovery.close()));
 
-  // From here on every synchronous file call throws and is recorded.
   const calls: Array<string> = [];
 
   const names = [
@@ -271,7 +269,6 @@ await test('synthetic riders carry an FTP: pacers 400, bots and blobs from their
   );
 
   new AssetFiles().writeDurable(resolve(f.profiles.folder(rider.player_id), 'ghosts/6/1/a.bin'), ghost);
-  // A folder without an account falls back to the defaults.
   new AssetFiles().writeDurable(resolve(f.accounts.storage, '999999', 'ghosts/6/1/b.bin'), ghost);
 
   const runtime = {
@@ -319,7 +316,6 @@ await test('synthetic riders carry an FTP: pacers 400, bots and blobs from their
   assert.ok(blob);
   assert.equal(blob.riders.length, 3);
 
-  // Blob riders ride at the owner's W/kg scaled by their strength and stand up past a multiple of the owner's FTP.
   for (const bot of blob.riders) {
     const traits = simulation.pool.traitsOf(bot.profile.id);
     const figures = blobRiderFigures(

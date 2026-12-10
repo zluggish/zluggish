@@ -4,28 +4,22 @@
   import type { JavaMemory } from './companion';
   import { memorySize } from './companion';
 
-  /** What Java has for a Companion rebuild, set against what the rebuild needs, and the change that closes the gap.
-  Shown on its own before a rebuild that may run out of memory, and inside a job that did. */
   let {
     memory,
     failed = false,
     rebuildable = false,
   }: {
     memory: JavaMemory;
-    /** Inside a job that ran out of memory: the job already says what happened, so this drops its own heading. */
     failed?: boolean;
-    /** Whether a saved upload can be built again once the change is made. */
     rebuildable?: boolean;
   } = $props();
 
   const mebibyte = 1024 ** 2;
   const container = $derived(memory.limitBytes !== null);
   const room = $derived(memory.limitBytes ?? memory.totalBytes);
-  /** Java's heap and what Java and the server use beside it. */
   const combined = $derived(memory.heapBytes + memory.headroomBytes);
   const smallest = $derived(memory.neededBytes + memory.headroomBytes);
 
-  /** The two amounts the gauge sets against each other. */
   const gauge = $derived(
     memory.risk === 'heap'
       ? { have: memory.heapBytes, need: memory.neededBytes }
@@ -34,11 +28,9 @@
         : null,
   );
 
-  /** Round up to a whole quarter gigabyte, a limit someone would type. */
   const roundUp = (bytes: number) => Math.ceil(bytes / (256 * mebibyte)) * 256 * mebibyte;
   const heapOption = (bytes: number) => `-Xmx${Math.floor(bytes / mebibyte)}m`;
 
-  /** One fix: a sentence, the setting to copy when there is one, and a second step when the first is not enough. */
   interface Advice {
     readonly text: string;
     readonly setting: string | null;
@@ -149,7 +141,6 @@
   <p>{advice.text}</p>
   {#if advice.setting}
     <div class="setting">
-      <!-- A narrow screen breaks the line after the equals sign, never inside the option. -->
       <code
         >{#each advice.setting.split(/(?<==)/) as part, index (index)}{#if index > 0}<wbr />{/if}<span class="part"
             >{part}</span
@@ -171,7 +162,6 @@
     border-radius: 0 12px 12px 0;
     background: rgb(255 90 70 / 0.08);
   }
-  /* Inside a failed job the job's outline already frames it. */
   .memory.failed {
     margin: 1rem 0 0;
     padding: 0.85rem 0 0;
@@ -211,7 +201,6 @@
     color: var(--alarm);
   }
 
-  /* What there is, in orange, over the full amount needed. The hatching left uncovered is the shortfall. */
   .gauge {
     position: relative;
     height: 0.625rem;

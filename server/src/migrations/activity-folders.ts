@@ -16,13 +16,8 @@ import {
 import { basename, dirname, extname, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-/** Folders of the layout before version 11, relative to a rider folder. */
 const Legacy = { Fit: 'fit', Images: 'images', Media: 'medias', Charts: 'activities' } as const;
 
-/** Activity ids before version 11 are SQLite row ids, at most one past an imported
-zwift-offline id, which zwift-offline picks below 2^31. A larger number in a legacy file
-name or a media row was not handed out by a server: riders could choose these numbers.
-*/
 const LegacyActivityIdCeiling = 2 ** 32 - 1;
 
 const columnRow = Schema.Struct({
@@ -81,12 +76,7 @@ function riders(storage: string) {
     .map((entry) => Number(entry.name));
 }
 
-/** Rebuild activity with AUTOINCREMENT, so a deleted activity's id is never handed out again,
-and add storage_dir. The sequence starts above every id the database or the legacy export
-names still mention, ignoring numbers above LegacyActivityIdCeiling.
-*/
 function rebuildActivityTable(db: DatabaseSync, storage: string) {
-  // Image and video rows for an activity no server could have created: their files go to orphaned.
   for (const table of ['activity_image', 'activity_media']) {
     db.prepare(`DELETE FROM ${table} WHERE activity_id > ? AND activity_id NOT IN (SELECT id FROM activity)`).run(
       LegacyActivityIdCeiling,
@@ -160,7 +150,6 @@ function rebuildActivityTable(db: DatabaseSync, storage: string) {
   db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('activity', ?)").run(Math.max(0, ...mentioned));
 }
 
-/** Move a file the migration cannot match into <rider>/activities/orphaned, never over another file. */
 function orphan(source: string, target: string, touched: Set<string>) {
   const extension = extname(target);
   const stem = basename(target, extension);
@@ -184,7 +173,6 @@ function sameBytes(path: string, bytes: Uint8Array | null) {
   return !!bytes && statSync(path).size === bytes.length && readFileSync(path).equals(bytes);
 }
 
-/** Files of activities deleted before the upgrade, whose cleanup jobs have not run yet. */
 function removeDeleted(db: DatabaseSync, storage: string) {
   const jobs = db
     .prepare("SELECT payload FROM job WHERE type='artifact_cleanup' AND state IN ('queued', 'running')")
@@ -218,12 +206,6 @@ function removeDeleted(db: DatabaseSync, storage: string) {
   }
 }
 
-/** Version 11: one folder per activity (see activity-storage.ts). Runs inside the schema
-migration transaction. File moves are not transactional, so every step is repeatable:
-folder names are derived only from the database, and a moved file is not found again at
-its old path. A FIT export moves only when it matches the canonical payload; files that
-match nothing go to <rider>/activities/orphaned and are never deleted.
-*/
 export function migrateActivityFolders(db: DatabaseSync, storage: string) {
   rebuildActivityTable(db, storage);
 
@@ -235,7 +217,6 @@ export function migrateActivityFolders(db: DatabaseSync, storage: string) {
       .all()
       .map((row) => {
         const activity = Schema.decodeUnknownSync(activityRow)(row);
-        // No clock fallback: a repeated run must choose the same name.
         const directory =
           activity.storage_dir ??
           activityDirectoryName(activity.id, [activity.start_date, activity.date, activity.end_date], 0);
@@ -341,14 +322,12 @@ export function migrateActivityFolders(db: DatabaseSync, storage: string) {
     }
   }
 
-  // Charts are a cache: they are computed again on demand.
   rmSync(resolve(storage, Legacy.Charts), { recursive: true, force: true });
 
   for (const directory of touched) {
     syncDirectory(directory);
   }
 
-  // An activity whose export was missing or did not match gets a fresh export.
   const pending = db.prepare(
     "SELECT 1 FROM job WHERE type='fit_export' AND state IN ('queued', 'running') AND json_extract(payload, '$.activityId')=?",
   );

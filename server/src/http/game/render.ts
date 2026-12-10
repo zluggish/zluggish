@@ -35,7 +35,6 @@ const document = Effect.fn('game.document')(function* (props: GamePageModel, ren
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${rendered.head}${(entry.css ?? []).map((file) => `<link rel="stylesheet" href="/static/launcher-ui/${file}">`).join('')}</head><body><div id="launcher-ui">${rendered.body}</div><script type="application/json" id="launcher-props">${serialize(props)}</script><script type="module" src="/static/launcher-ui/${entry.file}"></script></body></html>`;
 });
 
-/** The launcher page for model, or its form result as JSON when the browser posted with fetch. */
 export const gamePage = Effect.fn('game.page')(function* (c: Context, page: GamePageModel, redirect?: string) {
   const { config } = yield* RuntimeContext;
   const shown: GamePageModel = { ...page, webApp: config.network.web.enabled ? config.network.web.publicUrl : null };

@@ -6,7 +6,6 @@ import type { Simulation } from '#src/world/simulation';
 import { StateHistory } from '#src/world/state-history';
 import { clone, create, toBinary } from '@bufbuild/protobuf';
 
-/** Zwift world time counts milliseconds from this Unix time. */
 export const WORLD_TIME_EPOCH_MS = 1_414_016_075_000;
 
 export function worldTime() {
@@ -25,16 +24,11 @@ export function forward(state: PlayerState) {
   return (state.f19 & 4) !== 0;
 }
 
-/** Durable per-key nonce history. A connection identifier is never reused for TCP. */
 export interface RelayHistory {
   tcp: Array<number>;
   udp: Array<[number, number, number]>;
 }
 
-/** Connection identifiers one relay key may use per transport. Each login brings a new key,
-so this bounds the history that every nonce reservation persists. Refused connections
-throw RelayLimitError.
-*/
 export const RELAY_CONNECTION_LIMIT = 256;
 
 export class RelayLimitError extends Error {}
@@ -104,8 +98,6 @@ export class Relay {
       if (this.history.tcp.length >= RELAY_CONNECTION_LIMIT) {
         throw new RelayLimitError(t('relay_connection_limit'));
       }
-      // Burn the entire TCP connection ID before any reply. After a restart
-      // its implicit output counter cannot be reconstructed safely.
       this.history.tcp.push(connection);
       this.save();
       this.tcpConnection = connection;
@@ -138,7 +130,6 @@ export class Relay {
   }
 }
 
-/** Encoded size of a `ServerToClient.states` entry (field 8): one tag byte, a varint length, then the state. */
 function embeddedSize(length: number) {
   let prefix = 1;
 
@@ -157,7 +148,6 @@ export function expired(state: PlayerState, now = worldTime()) {
   return now > state.worldTime + 30_000n;
 }
 
-/** Presence is online-map membership plus freshness, independent of relay/socket and observed ride. */
 export class World {
   readonly lifecycle = new Lifecycle();
 
@@ -167,7 +157,6 @@ export class World {
 
   simulation: Simulation | undefined;
 
-  /** Ride recovery follows each session start and end. */
   sessions: { login: (id: bigint) => void; logout: (id: bigint, reason: string) => void } | undefined;
 
   readonly personal = new Map<bigint, Map<bigint, PlayerState>>();
@@ -192,7 +181,6 @@ export class World {
 
   private readonly generations = new Map<bigint, number>();
 
-  /** Each login and logout starts a new session generation; stale loads compare it. */
   generation(playerId: bigint) {
     return this.generations.get(playerId) ?? 0;
   }
@@ -273,8 +261,6 @@ export class World {
     this.histories.set(playerId, history);
   }
 
-  // Queue admission is bounded; the TCP owner takes/deletes a batch before sending.
-  // nearby separately checkpoints each peer timestamp, suppressing unchanged snapshots.
   enqueue(update: WorldAttribute, recipients: Array<bigint> = this.online.keys().toArray()) {
     for (const id of recipients) {
       const queue = this.updates.get(id) ?? [];
@@ -341,7 +327,6 @@ export class World {
       ctsLatency: worldTime() - clientTime,
     });
 
-    // Track the encoded size instead of re-encoding the growing packet for each peer.
     let size = toBinary(ServerToClientSchema, message).length;
 
     for (const peer of this.nearby(playerId, state)) {

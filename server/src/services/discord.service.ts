@@ -9,7 +9,6 @@ const make = Effect.gen(function* () {
   const chats = yield* ChatService;
   const settings = () => context.config.integrations.discord;
 
-  /** The Discord side of the chat bridge over a transport. */
   const bridge = Effect.fn('DiscordService.bridge')(function* (transport: DiscordTransport) {
     const chat = yield* chats.open(
       {

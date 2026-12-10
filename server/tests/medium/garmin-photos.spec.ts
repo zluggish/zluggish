@@ -13,7 +13,6 @@ const fit = new Uint8Array(readFileSync(new URL('../fixtures/ride.fit', import.m
 
 const activity = create(ActivitySchema, { name: 'Ride', fit, fitFilename: 'ride.fit' });
 
-/** A rider with Garmin authorization; the images that the created activity is given are collected. */
 async function withImages(t: TestContext, created: string | null, refuse = false, photosEnabled = true) {
   const f = await mediumFixture(t);
 

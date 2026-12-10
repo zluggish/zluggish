@@ -26,10 +26,6 @@ function write(path: string, data: string | Uint8Array = 'data') {
   writeFileSync(path, data);
 }
 
-/** A version 10 store laid out like an install from before the activity folders: id-prefixed
-FIT exports (one left over from an earlier activity with the same id), images and videos by
-row id, a chart cache and the files of a deleted activity whose cleanup has not run.
-*/
 function version10(t: TestContext) {
   const root = mkdtempSync(resolve(tmpdir(), 'zluggish-folders-'));
   const storage = resolve(root, 'storage');

@@ -22,7 +22,6 @@
     garminDevice: boolean;
     intervalsUpload: boolean;
     bridgeFolder: string;
-    /** The settings the server holds, so a tile does not change before its choice is saved. */
     saved: {
       stravaMethod: string;
       garminPhotos: boolean;
@@ -68,7 +67,6 @@
 
   type Stored = { id: Credential; label: string; detail: string; effect: string };
 
-  /** The Edge that the FIT file sent to Garmin Connect says it was recorded on. */
   type Device = { manufacturer: number; product: number; serial: number };
 
   const garminDevicesSchema = z.object({
@@ -94,7 +92,6 @@
     }
   }
 
-  /** The model chosen in the list, until it is saved; null shows the one that is saved. */
   let deviceProduct = $state<string | null>(null);
   let deviceSerial = $state('');
 
@@ -139,7 +136,6 @@
     });
   }
 
-  /** The device is opt-in; the chosen model and serial number stay while the setting is off. */
   function saveDeviceSetting() {
     void run(async () => {
       try {
@@ -165,7 +161,6 @@
   let removing = $state<Credential | null>(null);
   let dialog = $state<HTMLDialogElement>();
 
-  /** Set on press, so dragging a text selection out of a field does not close the dialog on release. */
   let pressedBackdrop = false;
 
   const integrations: Array<{ name: Integration; title: string }> = [
@@ -181,7 +176,6 @@
     intervals: { username: t('athlete_id'), secret: t('api_key') },
   };
 
-  /** Connected means finished rides (or workouts) reach the service. Saved credentials alone do not count. */
   function status(name: Integration, all: Record<Provider, Connection>) {
     if (name === 'trainingpeaks') {
       return saved.bridgeFolder
@@ -240,21 +234,18 @@
     message = '';
   }
 
-  /** Escape, the close button and the backdrop all end here, so the page never shows a message meant for the dialog. */
   function closed() {
     open = null;
     removing = null;
     message = '';
   }
 
-  // The Strava callback opens the dialog before connections load, so it waits until there is something to show.
   $effect(() => {
     if (open && connections && dialog && !dialog.open) {
       dialog.showModal();
     }
   });
 
-  /** What the server holds for a provider, each removable on its own, and what stops working without it. */
   function stored(name: 'strava' | 'garmin', connection: Connection) {
     const items: Array<Stored> = [];
 
@@ -473,7 +464,6 @@
         message = t('strava_authorized');
       }
     }).then(() => {
-      // Verification is not stored, so a saved session cookie is tested again whenever the page opens.
       if (connections?.strava.cookie && saved.stravaMethod === 'free') {
         void testCookie();
       }
@@ -537,7 +527,6 @@
               aria-label={`Remove ${item.label}`}
               onkeydown={(event) => {
                 if (event.key !== 'Escape') return;
-                // Cancelling the keydown stops the dialog closing too, so Escape backs out one step at a time.
                 event.preventDefault();
                 removing = null;
               }}
@@ -877,7 +866,6 @@
     margin-top: 0.5rem;
   }
 
-  /* Panels match the settings panels: 34rem of content plus padding. */
   .detail {
     max-width: 34rem;
   }
@@ -889,7 +877,6 @@
     margin: 0 0 1rem;
   }
 
-  /* Laid out like the game's pairing screen: one tile per service, ticked once it is live. */
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
@@ -958,7 +945,6 @@
     backdrop-filter: blur(8px);
   }
 
-  /* The dialog rises over the dimmed page. Its header repeats the tile, so the tick lands where you are looking. */
   dialog.integration {
     width: min(36rem, calc(100vw - 2rem));
     max-width: none;
@@ -1055,7 +1041,6 @@
     }
   }
 
-  /* Forms sit inside the dialog, so they drop their own glass. */
   .body form {
     margin: 0;
     padding: 0;
@@ -1171,7 +1156,6 @@
     .detail {
       padding: 0.9rem;
     }
-    /* On a phone the dialog is a sheet from the bottom edge, in reach of the thumb. */
     dialog.integration {
       width: 100%;
       max-height: 92dvh;

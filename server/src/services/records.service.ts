@@ -18,7 +18,6 @@ const make = Effect.gen(function* () {
       return records.listRouteResult(player);
     }),
 
-    /** Climb portal roads this rider has already ridden. */
     riddenClimbRoads: Effect.fn('RecordsService.riddenClimbRoads')(function* (player: number) {
       return records.riddenClimbRoads(player);
     }),
@@ -48,7 +47,6 @@ const make = Effect.gen(function* () {
       return records.segmentLeaderboard(segment, since);
     }),
 
-    /** Record route badges the rider already holds as ridden routes. */
     backfillRoutes: Effect.fn('RecordsService.backfillRoutes')(function* (id: number) {
       yield* achievementService.backfillRoutes(id);
     }),

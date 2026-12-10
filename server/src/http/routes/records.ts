@@ -58,7 +58,6 @@ function resultJSON(result: SegmentResult, count: number) {
   };
 }
 
-/** The private meetup behind a subgroup, if any. Riders who are neither organizer nor invitee get 403. */
 const meetupFor = (id: bigint, player: number) =>
   Effect.gen(function* () {
     const recordsService = yield* RecordsService;
@@ -83,7 +82,6 @@ const meetupFor = (id: bigint, player: number) =>
 export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
 
-  // Absent -> accumulating by subgroup/rider -> pruned on a later POST after one hour. GET is observational.
   const races = new Map<bigint, { touched: number; riders: Map<number, RaceResultEntrySaveRequest> }>();
 
   appRoutes.post('/api/segment-results', (c) =>
@@ -327,7 +325,6 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
             continue;
           }
 
-          // Callers without an account still see names and times, but not body or activity data.
           if (!signedIn) {
             for (const descriptor of anonymousHiddenFields) {
               clearField(result, descriptor);

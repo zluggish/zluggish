@@ -76,7 +76,6 @@ await test('a stop during each delivery state never sends a delivery twice', asy
   const id = await completed(f);
   const sends = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
 
-  // Stopped while sending: the restart records an unknown result and does not send.
   f.accounts.db.prepare("UPDATE activity_upload SET state='sending', attempt='lost' WHERE activity_id=?").run(id);
   f.effects.runSync(UploadsService.use((service) => service.start()));
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
@@ -86,14 +85,12 @@ await test('a stop during each delivery state never sends a delivery twice', asy
   );
   assert.equal(sends.mock.callCount(), 0);
 
-  // Stopped while pending: the queued job sends once after the restart.
   f.accounts.db.prepare("UPDATE activity_upload SET state='pending' WHERE activity_id=?").run(id);
   f.accounts.repositories.jobsRepository.enqueue('delivery', { activityId: id, provider: 'runalyze' });
   f.effects.runSync(UploadsService.use((service) => service.start()));
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
   assert.equal(sends.mock.callCount(), 1);
 
-  // Stopped after a result: neither sent nor failed deliveries run again.
   for (const final of ['sent', 'failed']) {
     f.accounts.db.prepare('UPDATE activity_upload SET state=? WHERE activity_id=?').run(final, id);
     f.accounts.repositories.jobsRepository.enqueue('delivery', { activityId: id, provider: 'runalyze' });
@@ -111,7 +108,6 @@ await test('a rider uploads a finished activity on request, and uploads it again
   const sends = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
   const uploads = f.effects.runSync(UploadsService);
 
-  // Nothing was connected when the activity finished, so it has no deliveries yet.
   assert.deepEqual(f.effects.runSync(uploads.forActivity(player, id)), []);
   await assert.rejects(f.effects.runPromise(uploads.request(player, id, 'runalyze', false)), { status: 409 });
 
@@ -123,7 +119,6 @@ await test('a rider uploads a finished activity on request, and uploads it again
     status: 404,
   });
 
-  // Another rider with the same provider connected cannot read this activity's upload status.
   f.effects.runSync(DocumentsService.use((service) => service.put(f.other.player_id, 'runalyze_token.txt', 'token')));
   assert.throws(() => f.effects.runSync(uploads.forActivity(f.other.player_id, id)), { status: 404 });
   assert.throws(() => f.effects.runSync(uploads.forActivity(player, id + 1_000_000)), { status: 404 });
@@ -280,7 +275,6 @@ await test('deleting every FIT export breaks neither details, charts nor deliver
 
 type Outcome = 'sent' | 'failed' | 'ambiguous';
 
-/** The delivery state a provider call leads to: sent, failed (refused) or ambiguous. */
 async function outcome(call: () => Promise<void>): Promise<Outcome> {
   try {
     await call();

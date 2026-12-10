@@ -47,7 +47,6 @@ const make = Effect.gen(function* () {
     }
     const documents = repositories.riderDocuments;
     const digest = repositories.cryptoRepository.sha256(relay.key);
-    // Each relay key has its own row, so a reservation rewrites only this key's history.
     const write = (history: RelayHistory) => {
       const db = context.accounts.db;
       if (db.isTransaction) {
@@ -57,8 +56,6 @@ const make = Effect.gen(function* () {
       if (mode !== 0 && mode !== 1 && mode !== 2 && mode !== 3) {
         throw new Error(t('unknown_database_durability_mode'));
       }
-      // Runtime HTTP writes normally use an asynchronous WAL flush. Relay sends
-      // are synchronous: the reservation must survive power loss before send().
       try {
         if (mode < 2) {
           db.exec('PRAGMA synchronous=FULL');
@@ -85,7 +82,6 @@ const make = Effect.gen(function* () {
     }
     const current = history ?? { tcp: [], udp: [] };
     relay.protect(current, write);
-    // Reserve the key before accepting any traffic, including before a crash.
     write(current);
     protectedRelays.add(relay);
   }
@@ -146,7 +142,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** The game saved or discarded this activity for the last time: it no longer blocks deletion. */
   function end(player: number, activity: bigint) {
     if (active.get(player)?.activity === activity) {
       active.delete(player);
@@ -157,7 +152,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Whether the game may still save this activity, so deleting it now would lose the ride. */
   function riding(player: number, activity: bigint) {
     return active.get(player)?.activity === activity || permissions.get(player)?.activity === activity;
   }
@@ -320,7 +314,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-/** A disabled rider's completion permission is deliberately not a normal identity. */
 export class RideCompletionService extends Context.Service<RideCompletionService, Effect.Success<typeof make>>()(
   'zluggish/RideCompletionService',
 ) {

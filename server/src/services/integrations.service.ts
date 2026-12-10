@@ -22,9 +22,6 @@ const make = Effect.gen(function* () {
 
   const garminAttempts = new Map<string, GarminAttempt>();
 
-  /** Session-keyed authorization: login -> mfa -> verifying -> committed/removed.
-  A replacement attempt fences both old callbacks and token-file publication.
-  */
   const authorizeGarminSession = Effect.fn('IntegrationsService.authorizeGarminSession')(function* (
     key: string,
     live: () => boolean,

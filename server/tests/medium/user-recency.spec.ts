@@ -48,7 +48,6 @@ await test('the user list shows when each user last signed in and last rode', as
   assert.equal(before(rider.player_id).last_login, null);
   assert.equal(before(rider.player_id).last_ride, null);
 
-  // The game signs in with a login name and password. The sign-in leaves the account revision as it was.
   const started = Date.now();
   const game = await f.app.request(tokenPath, {
     method: 'POST',
@@ -60,7 +59,6 @@ await test('the user list shows when each user last signed in and last rode', as
   assert.ok(signedIn.last_login !== null && signedIn.last_login >= started && signedIn.last_login <= Date.now());
   assert.equal(signedIn.revision, rider.revision);
 
-  // A token refresh does not count as a sign-in.
   f.accounts.db.prepare('UPDATE user SET last_login = 1000 WHERE player_id = ?').run(rider.player_id);
   const refreshed = await f.app.request(tokenPath, {
     method: 'POST',
@@ -69,7 +67,6 @@ await test('the user list shows when each user last signed in and last rode', as
   assert.equal(refreshed.status, 200);
   assert.equal((await list())(rider.player_id).last_login, 1000);
 
-  // Signing in to the web app counts too.
   const anonymous = await admin.app.request(`${origin}/api/setup`);
   const cookie = anonymous.headers.getSetCookie()[0]!.split(';', 1)[0]!;
   const { csrf } = Schema.decodeUnknownSync(Schema.Struct({ csrf: Schema.String }))(await anonymous.json());
@@ -81,7 +78,6 @@ await test('the user list shows when each user last signed in and last rode', as
   assert.equal(web.status, 200);
   assert.ok(((await list())(owner.player_id).last_login ?? 0) >= started);
 
-  // The last ride is the start of the newest activity.
   f.accounts.db
     .prepare('INSERT INTO activity (player_id, start_date) VALUES (?, ?), (?, ?)')
     .run(rider.player_id, '2026-05-01T08:00:00Z', rider.player_id, '2026-03-01T08:00:00Z');

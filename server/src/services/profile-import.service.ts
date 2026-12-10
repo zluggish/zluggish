@@ -154,10 +154,6 @@ const make = Effect.gen(function* () {
     return manifest;
   });
 
-  /** One transaction replaces the rider documents and account names and records the
-  stage, so a repeated publication after a crash changes nothing. Replaced documents
-  are kept as .bak files in the rider folder.
-  */
   const publish = Effect.fn('ImportsService.publish')(function* (rider: User, stage: string, keepName: boolean) {
     if (world.active(rider.player_id)) {
       throw new Error(t('profile_import_active_ride_blocked'));
@@ -230,9 +226,6 @@ const make = Effect.gen(function* () {
     repositories.filesRepository.rmSync(yield* stageFolder(rider, stage), { recursive: true });
   });
 
-  /** Remove stages that were published or abandoned before a crash. A staged import
-  waits for review; a published stage is never applied twice.
-  */
   const recover = Effect.fn('ImportsService.recover')(function* () {
     for (const name of repositories.filesRepository.readdirSync(accounts.storage)) {
       if (!/^\d+$/.test(name)) {
@@ -254,7 +247,6 @@ const make = Effect.gen(function* () {
         }
         const folder = resolve(riderFolder, entry.name);
 
-        // No manifest can exist before preparation finishes.
         if (!repositories.filesRepository.existsSync(resolve(folder, 'manifest.json'))) {
           repositories.filesRepository.rmSync(folder, { recursive: true });
           continue;

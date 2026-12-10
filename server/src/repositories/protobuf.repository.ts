@@ -25,8 +25,6 @@ export class ProtobufRows {
     message: ProtobufMessage<Schema>,
     exclude: Array<string> = [],
   ) {
-    // Clear excluded fields before serialization: a FIT payload would otherwise be
-    // encoded to base64 JSON and parsed again on the main thread.
     const included = clone(schema, message);
 
     for (const field of schema.fields) {

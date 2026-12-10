@@ -12,7 +12,6 @@ const make = Effect.gen(function* () {
 
   const written = new Map<bigint, bigint>();
 
-  // `before` is the online state at login: the merge waits for a newer one.
   const pendingResumes = new Map<
     bigint,
     { states: Array<PlayerState>; generation: number; before: PlayerState | undefined }
@@ -26,7 +25,6 @@ const make = Effect.gen(function* () {
         void resume(id);
       },
       logout: (id, reason) => {
-        // A lost connection can come back within the resume window; other ends cannot.
         if (reason !== 'inactivity_timeout') {
           discard(id);
         }
@@ -43,7 +41,6 @@ const make = Effect.gen(function* () {
   let checkpoints = Promise.resolve();
 
   function checkpoint() {
-    // Read each cursor after the previous checkpoint has settled, including on shutdown.
     const next = checkpoints.then(writeCheckpoint);
     checkpoints = next.catch(() => {});
     return next;
@@ -80,7 +77,6 @@ const make = Effect.gen(function* () {
     await Promise.all(appends);
   }
 
-  /** A new session: keep a recent recording for the first state, discard an old one. */
   function resume(id: bigint) {
     written.delete(id);
     pendingResumes.delete(id);
@@ -111,7 +107,6 @@ const make = Effect.gen(function* () {
       });
   }
 
-  /** Prepend recovered samples once the session's first state shows the same course. */
   function merge() {
     const world = context.world;
 
@@ -123,7 +118,6 @@ const make = Effect.gen(function* () {
 
       const online = world.online.get(id);
 
-      // The state from before the login belongs to the previous session.
       if (!online || online === pending.before) {
         continue;
       }
@@ -149,7 +143,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** The ride ended: its history must not reach a later checkpoint and recreate the recording. */
   function discard(id: bigint) {
     pendingResumes.delete(id);
     written.delete(id);
@@ -157,7 +150,6 @@ const make = Effect.gen(function* () {
     void recordings.remove(Number(id));
   }
 
-  /** A last checkpoint at shutdown: a restart can resume every ride in progress. */
   async function close() {
     if (timer) {
       clearInterval(timer);
@@ -176,7 +168,6 @@ const make = Effect.gen(function* () {
     checkpoint: Effect.fn('RideRecoveryService.checkpoint')(function* () {
       return yield* Effect.promise(() => checkpoint());
     }),
-    /** A new session: keep a recent recording for the first state, discard an old one. */
     resume: Effect.fn('RideRecoveryService.resume')(function* (id: bigint) {
       return yield* Effect.promise(() => resume(id));
     }),
@@ -184,18 +175,12 @@ const make = Effect.gen(function* () {
     discard: Effect.fn('RideRecoveryService.discard')(function* (id: bigint) {
       return discard(id);
     }),
-    /** A last checkpoint at shutdown: a restart can resume every ride in progress. */
     close: Effect.fn('RideRecoveryService.close')(function* () {
       return yield* Effect.promise(() => close());
     }),
   };
 });
 
-/** Server-side recovery of unfinished rides. Every checkpoint appends the ride history
-samples recorded since the previous one; no row is written for each packet. A new
-session within the resume window, on the same course, gets the recorded history back.
-A ride is never completed or uploaded because its connection ends.
-*/
 export class RideRecoveryService extends Context.Service<RideRecoveryService, Effect.Success<typeof make>>()(
   'zluggish/RideRecoveryService',
 ) {

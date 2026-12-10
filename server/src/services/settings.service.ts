@@ -55,7 +55,6 @@ const make = Effect.gen(function* () {
       return repositories.settingsRepository.read(...args);
     }),
 
-    /** A settings change can withdraw consent to a provider: pending deliveries follow. */
     save: Effect.fn('SettingsService.save')(function* (...args: Parameters<SettingsStore['save']>) {
       repositories.settingsRepository.save(...args);
       yield* uploadsService.revoke(args[0]);

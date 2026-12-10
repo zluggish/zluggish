@@ -41,7 +41,6 @@ export class RecordsRepository {
     );
   }
 
-  /** Climb portal roads (route hashes 10,000 to 11,000) this rider has already ridden. */
   riddenClimbRoads(player: number) {
     return this.executor
       .all(
@@ -56,7 +55,6 @@ export class RecordsRepository {
       .map((row) => String(row.route_hash));
   }
 
-  /** Per climb portal road this rider has ridden: how often, the fastest time and the latest world time. */
   climbPortalStats(player: number) {
     return this.executor.all(
       query
@@ -105,7 +103,6 @@ export class RecordsRepository {
       selection = selection.where('segment_id', '=', segment);
     }
 
-    // A missing sport decodes as cycling (0), as the protobuf default.
     if (sport !== null) {
       selection = selection.where(sql<number>`coalesce(sport, 0)`, '=', sport);
     }

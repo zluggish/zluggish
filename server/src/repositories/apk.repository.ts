@@ -46,7 +46,6 @@ export interface ApkManifest {
   readonly minSdk: number;
 }
 
-/** The key that signs a rebuilt APK: a PKCS #8 PEM private key and its self-signed certificate as DER. */
 export interface ApkSigner {
   readonly key: string;
   readonly certificate: Uint8Array;
@@ -57,11 +56,9 @@ export interface RewriteOptions {
   readonly drop?: (name: string) => boolean;
   readonly replace?: ReadonlyMap<string, Uint8Array>;
   readonly store?: ReadonlyMap<string, string>;
-  /** Called with the share of the work done, from 0 to 1, as the archive is written and signed. */
   readonly progress?: ((fraction: number) => void) | undefined;
 }
 
-/** What an uploaded file holds: one APK, or a bundle of split APKs (.apks, .xapk or .apkm). */
 export type ApkUpload = { kind: 'apk' } | { kind: 'bundle'; apks: ReadonlyArray<string> } | { kind: 'unknown' };
 
 const zwiftPackage = 'com.zwift.zwiftgame';
@@ -77,20 +74,16 @@ const eocdSignature = 0x06_05_4b_50;
 const centralSignature = 0x02_01_4b_50;
 const localSignature = 0x04_03_4b_50;
 
-// APK Signature Scheme v2: https://source.android.com/docs/security/features/apksigning/v2
 const v2BlockId = 0x71_09_87_1a;
 const v3BlockId = 0xf0_53_68_c0;
 const ecdsaSha256 = 0x02_01;
 const chunkSize = 1024 * 1024;
 const signingBlockMagic = Buffer.from('APK Sig Block 42', 'ascii');
 
-// The extra field apksigner uses to pad a stored entry to its alignment.
 const alignmentExtraId = 0xd9_35;
 
-/** Native libraries are mapped straight from the APK, so they start on a page; 16 KB covers every page size. */
 const pageAlignment = 16_384;
 
-// Android resource IDs of the manifest attributes this reads (android.R.attr).
 const attributeIds = { versionCode: 0x01_01_02_1b, versionName: 0x01_01_02_1c, minSdkVersion: 0x01_01_02_0c } as const;
 
 const u16 = (value: number) => {
@@ -114,8 +107,6 @@ const u64 = (value: number) => {
   return bytes;
 };
 
-/** A length-prefixed value, as every field of a v2 signature block is. */
-/** A uint32 length-prefixed field at `offset`, as the APK Signing Block nests them, and where the next one starts. */
 function lengthPrefixed(bytes: Buffer, offset: number) {
   const length = bytes.readUInt32LE(offset);
   const next = offset + 4 + length;
@@ -127,7 +118,6 @@ function lengthPrefixed(bytes: Buffer, offset: number) {
   return { value: bytes.subarray(offset + 4, next), next };
 }
 
-/** A length-prefixed field holding a sequence of length-prefixed items, read as the items. */
 function lengthPrefixedList(bytes: Buffer) {
   const items: Array<Buffer> = [];
 
@@ -146,7 +136,6 @@ const prefixed = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-/** True for the JAR signature files of a v1 signature, which a rebuilt APK must not keep. */
 export const isJarSignature = (name: string) =>
   name === 'META-INF/MANIFEST.MF' || /^META-INF\/[^/]+\.(?:SF|RSA|DSA|EC)$/i.test(name);
 
@@ -164,7 +153,6 @@ function renameZwiftIdentifier(name: string) {
     : name;
 }
 
-/** Declare a resource at the next free entry ID without shifting any existing IDs. */
 function declareAndroidResource(publicXml: string, type: string, name: string) {
   if (
     new RegExp(`<public[^>]*type="${type}"[^>]*name="${name}"|<public[^>]*name="${name}"[^>]*type="${type}"`).test(
@@ -437,7 +425,6 @@ async function readEntry(handle: FileHandle, entry: ZipEntry, maxOutputLength?: 
   throw new Error(t('apk_compression_unsupported', { value1: entry.name }));
 }
 
-/** A reader for Android's binary XML, enough for the manifest's package, version and minimum SDK. */
 function readBinaryXml(buffer: Buffer) {
   let strings: Array<string> = [];
   let resourceIds: Array<number> = [];
@@ -464,7 +451,6 @@ function readBinaryXml(buffer: Buffer) {
           let at = start + buffer.readUInt32LE(position + headerSize + index * 4);
 
           if (utf8) {
-            // The UTF-16 length, then the UTF-8 length; each is one byte, or two with the high bit set.
             at += (buffer[at] ?? 0) & 0x80 ? 2 : 1;
             let length = buffer[at] ?? 0;
 
@@ -514,7 +500,6 @@ function readBinaryXml(buffer: Buffer) {
           const dataType = buffer.readUInt8(at + 15);
           const data = buffer.readUInt32LE(at + 16);
           const value = dataType === 0x03 ? (strings[data] ?? '') : data;
-          // Obfuscated manifests may blank attribute names; their resource IDs remain.
           const id = resourceIds[nameIndex];
 
           if (id !== undefined) {
@@ -559,7 +544,6 @@ export class ApkRepository {
     }
   }
 
-  /** Copy the split APKs of a bundle into a folder, for a merge tool to read. */
   async extractApks(path: string, folder: string) {
     const handle = await open(path, 'r');
 
@@ -628,7 +612,6 @@ export class ApkRepository {
     }
   }
 
-  /** The raw resources that hold a PEM certificate: the ones a patched app's network security config trusts. */
   async trustedCertificates(path: string) {
     const handle = await open(path, 'r');
 
@@ -653,11 +636,6 @@ export class ApkRepository {
     }
   }
 
-  /**
-  The SHA-256 fingerprints, as lowercase hex, of the certificates that signed an APK, after checking its APK Signature
-  Scheme v3 signature, or v2 without one, and the content digests it covers. Throws when the APK has neither scheme or
-  any signer fails the check, as Android would refuse to install it. JAR (v1) signatures alone are not accepted.
-  */
   async signerCertificates(path: string) {
     await using handle = await open(path, 'r');
     const { size } = await handle.stat();
@@ -727,7 +705,6 @@ export class ApkRepository {
       throw new Error(t('apk_signature_missing'));
     }
 
-    // The digests cover the entries, the central directory and the end record pointing where the block starts.
     const end = Buffer.from(eocd.subarray(0, 22));
     end.writeUInt32LE(blockOffset, 16);
     const directory = await readAt(handle, directoryOffset, directoryLength);
@@ -778,7 +755,6 @@ export class ApkRepository {
     return fingerprints;
   }
 
-  /** Check one v2 or v3 signer: its signatures over its signed data and the content digests they vouch for. */
   private async verifySigner(
     signer: Buffer,
     v3: boolean,
@@ -789,7 +765,6 @@ export class ApkRepository {
       let next = signedData.next;
 
       if (v3) {
-        // The minimum and maximum SDK the signer is for.
         next += 8;
       }
       const signatureList = lengthPrefixed(signer, next);
@@ -833,15 +808,10 @@ export class ApkRepository {
 
       return this.crypto.sha256Bytes(certificate).toString('hex');
     } catch (error) {
-      // A field that runs past its container.
       throw error instanceof RangeError ? new Error(t('apk_signature_invalid'), { cause: error }) : error;
     }
   }
 
-  /**
-  The signer fingerprints of a downloaded APK, or of every split APK in a bundle, which must all have the same signers.
-  Each split is extracted to `folder` to be checked, then removed.
-  */
   async downloadSigners(path: string, folder: string, signal: AbortSignal) {
     await using handle = await open(path, 'r');
     const entries = await centralDirectory(handle, true);
@@ -849,7 +819,6 @@ export class ApkRepository {
     if (entries.some((entry) => entry.name === 'AndroidManifest.xml')) {
       return await this.signerCertificates(path);
     }
-    // Every APK in the bundle, wherever it sits, so no build can pick one that was not checked.
     const apks = entries.filter((entry) => entry.name.endsWith('.apk'));
     let signers: Array<string> | null = null;
     await mkdir(folder, { recursive: true });
@@ -878,7 +847,6 @@ export class ApkRepository {
     return signers;
   }
 
-  /** Extract one Zwift expansion from an APKM without extracting its APKs or trusting archive paths. */
   async extractZwiftObb(
     path: string,
     output: string,
@@ -981,7 +949,6 @@ export class ApkRepository {
     return { base, parts: apks.map((entry) => resolve(folder, entry.name)) };
   }
 
-  /** Keep Java class names intact while giving the installed application and its providers a separate identity. */
   async configureDecodedZwift(folder: string, versionCode: number) {
     const manifestPath = resolve(folder, 'AndroidManifest.xml');
     const original = await readFile(manifestPath, 'utf8');
@@ -1095,7 +1062,6 @@ export class ApkRepository {
     }
   }
 
-  /** Update the original package lookups Zwift uses to find, unpack, and start the game. */
   async configureZwiftPackageLookups(folder: string) {
     const smali = resolve(folder, 'smali');
     const entries = await readdir(smali, { withFileTypes: true });
@@ -1129,7 +1095,6 @@ export class ApkRepository {
     }
     await writeFile(helpers.path, updated);
 
-    // Zwift 1.126 hardcodes the private data directory in the unpacker and its version marker.
     const downloader = await readClass('downloader/ZwiftDownloaderActivity.smali');
     const unzip = await readClass('downloader/ZwiftDownloaderActivity$AsyncUnzipTask.smali');
     if (downloader && downloader.source.includes('/data/data/com.zwift.zwiftgame/')) {
@@ -1170,7 +1135,6 @@ export class ApkRepository {
       await writeFile(unzip.path, source);
     }
 
-    // Android can throw when Zwift asks for the installer of a package which isn't installed.
     const main = await readClass('ZwiftMainActivity.smali');
     if (!main) {
       return;
@@ -1211,7 +1175,6 @@ export class ApkRepository {
     });
   }
 
-  /** Zwift checks the Play Store expansion file's size before unpacking its assets. */
   async patchZwiftObb(input: string, output: string, pem: string, progress?: (fraction: number) => void) {
     const name = 'dataES/cacert.pem';
     const source = await open(input, 'r');
@@ -1235,7 +1198,6 @@ export class ApkRepository {
         throw new Error(t('apk_expansion_certificate_invalid'));
       }
 
-      // Keep the existing trust roots, omitting the descriptive text between PEM blocks to save space.
       const updated = Buffer.from([...new Set([...certificates, pem.trim()])].join('\n') + '\n', 'ascii');
       const { size } = await source.stat();
       await this.rewriteArchive(input, output, { replace: new Map([[name, updated]]), progress }, null, size);
@@ -1244,14 +1206,6 @@ export class ApkRepository {
     }
   }
 
-  /**
-  Write a copy of the APK with entries dropped or replaced, then sign it with APK Signature Scheme v2.
-
-  Entries are copied without recompressing. Stored entries are aligned: native libraries to 16 KB, so they map on
-  any page size, and the rest to 4 bytes. Native libraries and the resource table are always stored, as Android
-  requires when it maps them. The v1 JAR signature is dropped; the caller checks that the app's minimum SDK is 24
-  or above, where v2 alone is enough.
-  */
   async rewrite(input: string, output: string, signer: ApkSigner, options: RewriteOptions = {}) {
     await this.rewriteArchive(input, output, options, signer);
   }
@@ -1319,10 +1273,6 @@ export class ApkRepository {
     });
   }
 
-  /**
-  Count the bytes a rewrite reads and writes against an estimate of the whole: the copy of each entry, a checksum pass
-  over each stored file, and, when signing, the digest pass over everything written.
-  */
   private async progressMeter(input: string, options: RewriteOptions, signing: boolean) {
     const report = options.progress;
 
@@ -1392,7 +1342,6 @@ export class ApkRepository {
           extra = Buffer.concat([u16(alignmentExtraId), u16(2 + padding), u16(alignment), Buffer.alloc(padding)]);
         }
 
-        // Sizes go in the local header, so no entry needs a data descriptor.
         const flags = entry.flags & ~0x00_08;
         const offset = position;
 
@@ -1463,7 +1412,6 @@ export class ApkRepository {
         ]);
 
       if (archiveSize !== undefined) {
-        // Place any padding before the directory so ZIP readers still find the end record at EOF.
         const directoryStart = archiveSize - directory.length - eocd(0).length;
 
         if (directoryStart < position) {
@@ -1473,7 +1421,6 @@ export class ApkRepository {
       }
 
       if (signer) {
-        // The digest covers the EOCD as if the directory started where the signing block will.
         const digest = await this.digest(target, position, [directory, eocd(position)], tick);
         await write(this.signingBlock(digest, signer));
       }
@@ -1487,7 +1434,6 @@ export class ApkRepository {
     }
   }
 
-  /** The CHUNKED_SHA256 digest of the zip entries (read from the file) and the given trailing sections. */
   private async digest(
     handle: FileHandle,
     entriesLength: number,
@@ -1515,7 +1461,6 @@ export class ApkRepository {
     return this.crypto.sha256Bytes(Buffer.from([0x5a]), u32(chunks.length), ...chunks);
   }
 
-  /** An APK Signing Block holding one v2 signer with one ECDSA P-256 signature. */
   private signingBlock(digest: Uint8Array, signer: ApkSigner) {
     const signedData = Buffer.concat([
       prefixed(prefixed(u32(ecdsaSha256), prefixed(digest))),
@@ -1538,12 +1483,6 @@ export class ApkRepository {
     return Buffer.concat([u64(size), pair, u64(size), signingBlockMagic]);
   }
 
-  /**
-  Give a decoded Zwift Companion APK a separate Android identity and the Zluggish launcher icon. Add the server
-  certificate as a raw resource and trust it alongside the system's authorities.
-
-  `folder` is the decoded APK: AndroidManifest.xml as text and a res folder with values/public.xml.
-  */
   async patchDecoded(folder: string, certificatePem: string, rawName: string) {
     const manifestPath = resolve(folder, 'AndroidManifest.xml');
     let manifest = await readFile(manifestPath, 'utf8');
@@ -1567,7 +1506,6 @@ export class ApkRepository {
 
     manifest = manifest
       .replace(manifestPackage, (_, start: string) => `${start}"${standaloneCompanionPackage}"`)
-      // Relative class names still point at the original Java classes.
       .replaceAll(/<(?:application|activity(?:-alias)?|provider|receiver|service|instrumentation)\b[^>]*>/g, (tag) =>
         tag.replaceAll(
           /\bandroid:(name|targetActivity|parentActivityName|backupAgent|appComponentFactory|manageSpaceActivity|zygotePreloadName)=(["'])([^"']+)\2/g,
@@ -1596,7 +1534,6 @@ export class ApkRepository {
         ),
       );
 
-    // The launcher shows a launcher activity's own label before the app's, so both carry the Zluggish name and icon.
     const icon = `@drawable/${androidLauncherIcon}`;
     const withBranding = (tag: string) =>
       tag
@@ -1689,7 +1626,6 @@ export class ApkRepository {
       );
     }
 
-    // Update package literals used for resource lookups and internal intent actions. Keep class names and store URLs.
     const smali = resolve(folder, 'smali');
     const decodedEntries = await readdir(folder);
     if (decodedEntries.includes('smali')) {
@@ -1717,7 +1653,6 @@ export class ApkRepository {
       }
     }
 
-    // The fitness view that the zoffline Companion patch also turns on, when the app still ships the flag.
     const remoteConfig = resolve(res, 'xml', 'remote_config_defaults.xml');
     const defaults = await readFile(remoteConfig, 'utf8').catch(() => null);
 
@@ -1759,7 +1694,6 @@ export class ApkRepository {
     await rm(path, { recursive: true, force: true });
   }
 
-  /** Save an upload to path. Rejects, and removes the file, once it passes `limit` bytes. */
   async receive(body: ReadableStream<Uint8Array>, path: string, limit: number) {
     let received = 0;
 
@@ -1806,12 +1740,10 @@ export class ApkRepository {
     await rename(workspace, destination);
   }
 
-  /** Copy a file, such as an upload kept beside the job that reads it. */
   async copy(from: string, to: string) {
     await copyFile(from, to);
   }
 
-  /** Move a finished file into place, replacing what is there; copies when the folders are on different disks. */
   async publish(from: string, to: string) {
     await mkdir(dirname(to), { recursive: true });
 

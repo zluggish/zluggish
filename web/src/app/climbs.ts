@@ -12,7 +12,6 @@ export const climbSchema = z.object({
   rides: z.number(),
   bestMs: z.number().nullable(),
   lastRide: z.string().nullable(),
-  /** The two Strava segments of the climb, as ridden from Watopia and from France. */
   strava: z.object({ watopia: z.number(), france: z.number() }).nullable(),
   category: categorySchema.nullable(),
   avgGradePct: z.number().nullable(),

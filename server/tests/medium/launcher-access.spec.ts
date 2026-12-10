@@ -24,7 +24,6 @@ async function fixture(t: TestContext, access = true) {
   f.effects.runSync(service.addEmail(group, ANNA));
   f.effects.runSync(service.addRider(group, f.rider.player_id));
 
-  /** A launcher signed in through Access as `email`, or with the given device token; `null` for none. */
   const launcher = (email: string | null = ANNA, token = email === null ? null : service.deviceToken(email)) => {
     let cookie = '';
     let csrf = '';
@@ -84,7 +83,6 @@ const pageModel = Schema.Struct({
   ),
 });
 
-/** The launcher page model the server embedded in the page, without its per-session token. */
 function props(html: string) {
   const json = /<script type="application\/json" id="launcher-props">(.*?)<\/script>/s.exec(html)?.[1];
   assert.ok(json, 'the page embeds its model');
@@ -171,14 +169,12 @@ await test('choosing a rider outside the groups answers like an unknown rider on
   assert.deepEqual(outsidePage, props(unknown));
   assert.equal(outsidePage.message, translate('accounts_user_not_found'));
 
-  // The remembered-rider path: a valid remember cookie for a rider outside the groups is ignored.
   launcher.setCookie(`${launcher.cookie()}; zluggish_remember_${f.other.player_id}=${f.sessions.remember(f.other)}`);
   const remembered = await launcher.choose(f.other.player_id);
   assert.equal(remembered.status, 200);
   assert.equal(props(await remembered.text()).message, translate('accounts_user_not_found'));
   assert.ok(f.lines.some((line) => line.includes('Login refused: rider outside the launcher groups')));
 
-  // The rider in the group still signs in.
   const allowed = await launcher.choose(f.rider.player_id, { step: 'password', password: 'test-password' });
   assert.equal(allowed.status, 302);
 });

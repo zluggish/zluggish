@@ -48,7 +48,6 @@ function browser(app: ReturnType<typeof createGameApp>) {
       csrf = inputValue(picker, 'csrf_token') ?? '';
       await client.form('/login/', { player_id: String(player), step: 'password', password: 'test-password' });
 
-      // Signing in starts a fresh browser session with its own CSRF token.
       const response2 = await client.request(`/user/${username}/`);
       const home = await response2.text();
       csrf = inputValue(home, 'csrf_token') ?? '';

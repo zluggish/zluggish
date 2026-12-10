@@ -28,13 +28,8 @@ function safeName(value: string) {
   return value;
 }
 
-/** Rider folders that the server writes and reads itself, such as ghost recordings. */
 const reservedFolders = new Set(['ghosts', ActivityStorage.Directory]);
 
-/**
-Compares the way case-insensitive file systems and Windows resolve names: `Ghosts`, `ghosts.`
-and `ghosts::$INDEX_ALLOCATION` all open the ghosts folder there.
-*/
 function reserved(folder: string) {
   return (
     folder.startsWith('.') ||
@@ -56,7 +51,6 @@ const make = Effect.gen(function* () {
     return yield* achievementService.loadAchievements(id);
   });
 
-  /** Repeated unlocks are idempotent membership additions, not progression increments. */
   const unlock = Effect.fn('StorageService.unlock')(function* (id: number, incoming: Achievements) {
     const stored = repositories.riderDocuments.get(id, 'achievements.bin');
     const achievements = stored ? fromBinary(AchievementsSchema, stored) : create(AchievementsSchema);
@@ -81,7 +75,6 @@ const make = Effect.gen(function* () {
     );
 
     if (unlockBikes) {
-      // A stored attribute can contain both progress and unrelated settings.
       for (const [index, stored] of attributes.entries()) {
         const attribute = clone(AttributesSchema, stored);
         delete attribute.bikeProgress;
@@ -161,7 +154,6 @@ const make = Effect.gen(function* () {
     }
     const name = safeName(upload.filename);
 
-    // A deleted rider's folder stays gone.
     if (!context.accounts.get(id)) {
       return yield* new ApplicationError({ status: 401 });
     }

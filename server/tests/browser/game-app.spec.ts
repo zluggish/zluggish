@@ -46,7 +46,6 @@ async function browserFixture(t: TestContext) {
   return { ...f, origin, browser, webOrigin: `http://127.0.0.1:${webAddress.port}` };
 }
 
-/** Signs in to the web app as an administrator created by first-time setup. */
 async function webSignIn(page: Page, f: Awaited<ReturnType<typeof browserFixture>>, rider: User) {
   await f.effects.runPromise(
     ManagementService.use((management) =>
@@ -73,7 +72,6 @@ async function signIn(page: Page, origin: string, id: number, password = 'test-p
   if (remember) {
     await page.getByLabel('Remember password', { exact: true }).check();
   }
-  // A sign-in password is not a setting, so the form must not report unsaved changes.
   assert.equal(await page.getByText('Unsaved changes').count(), 0);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL('**/user/**');
@@ -216,12 +214,10 @@ for (const javaScriptEnabled of [true, false]) {
     await page.getByText('Wrong password. Try again.', { exact: true }).first().waitFor();
     await signIn(page, f.origin, rider.player_id, 'browser-password', true);
 
-    // Switching ends the session and returns to the user list; the remembered user needs no password.
     await page.getByRole('button', { name: 'Switch rider' }).click();
     await page.waitForURL('**/login/');
     await page.getByRole('button', { name: 'New Browser Rider' }).click();
     await page.waitForURL('**/user/**');
-    // Inspect the native request while preventing the browser's external protocol handler.
     let posted = '';
     await page.route('**/start-zwift', async (route) => {
       posted = route.request().postData() ?? '';
@@ -408,7 +404,6 @@ await test('web upload list polls while uploads run, pauses while hidden and ret
   await page.getByText('Activity 1 to strava: pending', { exact: true }).waitFor();
   const initial = status.mock.callCount();
   await page.evaluate(() => {
-    // Browser callback runs in the page's DOM environment.
     const { document } = globalThis;
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -417,7 +412,6 @@ await test('web upload list polls while uploads run, pauses while hidden and ret
   assert.equal(status.mock.callCount(), initial);
   state = 'failed';
   await page.evaluate(() => {
-    // Browser callback runs in the page's DOM environment.
     const { document } = globalThis;
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));

@@ -49,14 +49,11 @@ const activity = (id: number, name: string, extra: { fit?: Uint8Array } = {}) =>
 
 const previous = create(StreaksSchema, { curStreak: 1, curStreakDistance: 1000, weekEnd: 1n });
 
-// A profile with a 64-bit identifier and a field this release does not know (field 900,
-// varint 7): the merge must keep the exact bytes.
 const profile = Buffer.concat([
   toBinary(PlayerProfileSchema, create(PlayerProfileSchema, { id: 9_007_199_254_740_993n, firstName: 'One' })),
   Buffer.from([0xa0, 0x38, 0x07]),
 ]);
 
-/** Legacy rider files and their database documents. */
 const imported = [
   'profile.bin',
   'streaks.bin',
@@ -71,7 +68,6 @@ function write(storage: string, path: string, data: string | Uint8Array) {
   writeFileSync(resolve(storage, path), data);
 }
 
-/** A version 5 storage directory with every legacy store the merge must import. */
 function legacy(t: TestContext) {
   const root = mkdtempSync(resolve(tmpdir(), 'zluggish-legacy-'));
   const storage = resolve(root, 'storage');
@@ -89,11 +85,9 @@ function legacy(t: TestContext) {
   db.exec(`INSERT INTO user (player_id, username, first_name, last_name, pass_hash, auth_version, official_player_id, is_admin)
     VALUES (1, 'one', 'One', 'Rider', '$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA', 3, 9007199254740993, 1),
     (2, 'two', 'Two', 'Rider', NULL, 1, NULL, 0)`);
-  // A completed activity whose FIT lives in its journal and its export file.
   const done = activity(10, 'Done', { fit });
   db.prepare('INSERT INTO activity (id, player_id, name) VALUES (10, 1, ?)').run('Done');
   db.prepare('INSERT INTO activity_completion VALUES (10, 1, ?, NULL, 1)').run(toBinary(ActivitySchema, done));
-  // A legacy activity from before the journal: only its export file has the FIT bytes.
   db.prepare("INSERT INTO activity (id, player_id, name, end_date) VALUES (11, 1, 'Old', '2026-01-01')").run();
   db.exec(`INSERT INTO activity_upload VALUES (10, 'runalyze', 'sending'), (10, 'intervals', 'pending'),
     (10, 'garmin', 'failed'), (10, 'strava', 'sent'), (10, 'zwift', 'cancelled')`);
@@ -169,7 +163,6 @@ await test('the storage merge imports every legacy store once and keeps the lega
   ]);
   assert.equal(db.prepare('SELECT name FROM bookmark WHERE player_id=1').get()?.name, 'Home');
 
-  // Every document holds the exact file bytes, unknown fields and identifiers included.
   for (const name of imported) {
     assert.deepEqual(Buffer.from(documents.get(1, name) ?? []), readFileSync(resolve(storage, '1', name)), name);
   }
@@ -190,7 +183,6 @@ await test('the storage merge imports every legacy store once and keeps the lega
   );
   assert.equal(db.prepare('SELECT count(*) AS n FROM rider_document WHERE player_id=99').get()?.n, 0);
 
-  // One canonical FIT copy: the column. Journal payloads hold none.
   assert.deepEqual(blob(db.prepare('SELECT fit FROM activity WHERE id=10').get()?.fit), fit);
   assert.deepEqual(blob(db.prepare('SELECT fit FROM activity WHERE id=11').get()?.fit), fit);
 
@@ -251,8 +243,6 @@ await test('legacy credentials written with another key are reported and left in
   const { storage, open } = legacy(t);
   let credentials: Uint8Array;
 
-  // CFB8 has no authentication, so a wrong key can occasionally produce valid UTF-8 with two lines.
-  // Choose a key that this decoder definitely rejects so the migration case is deterministic.
   while (true) {
     credentials = crypto.encryptCredentials(crypto.randomBytes(32), ['user', 'pass']);
 
@@ -363,7 +353,6 @@ await test('a stopped completion whose journal disagrees with the rider files st
   journal(storage, snapshot);
   write(storage, '1/streaks.bin', toBinary(StreaksSchema, create(StreaksSchema, { curStreak: 40, maxStreak: 40 })));
   assert.throws(() => open(), /disagrees/);
-  // The source stays unchanged and usable by the previous release.
   const db = openLegacy(storage);
   assert.equal(db.prepare('SELECT version FROM version').get()?.version, 5);
   db.close();
@@ -497,7 +486,6 @@ await test('a legacy cleanup removes the imported files and keeps media, exports
     assert.ok(existsSync(resolve(storage, name)), name);
   }
 
-  // Version 11 moved the exports into activity folders; the video has no row and is kept aside.
   assert.deepEqual(readdirSync(resolve(storage, '1/activities')).toSorted(), [
     '1970-01-01T000000Z_10',
     '2026-01-01T000000Z_11',

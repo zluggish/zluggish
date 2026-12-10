@@ -65,7 +65,7 @@ const sync = Schema.Struct({
 
 const text = Schema.Struct({
   msgtype: Schema.Literal('m.text'),
-  body: Schema.String.check(Schema.isMinLength(1)), // Edits repeat the message with a "* " prefix; relaying them would duplicate chat.
+  body: Schema.String.check(Schema.isMinLength(1)),
   'm.relates_to': Schema.optional(Schema.Struct({ rel_type: Schema.optional(Schema.String) })),
 });
 
@@ -103,7 +103,6 @@ export class MatrixRepository {
     let token = 'access_token' in credentials ? credentials.access_token : '';
     let userId = '';
     let room = '';
-    // Set after the first sync, once the room's encryption state is known.
     let connected = false;
     let encrypted = false;
     let warned = false;
@@ -156,7 +155,6 @@ export class MatrixRepository {
       userId = response.user_id;
     };
 
-    // A stored session keeps one device; logging in on every start would add a new device each time.
     const login = async () => {
       if (!('password' in credentials)) {
         await identify();
@@ -212,7 +210,6 @@ export class MatrixRepository {
 
     const poll = async (since: string) => {
       const query = new URLSearchParams({
-        // Filters only accept room IDs, so this follows the join that resolves an alias.
         filter: JSON.stringify({
           presence: { not_types: ['*'] },
           account_data: { not_types: ['*'] },
@@ -246,7 +243,6 @@ export class MatrixRepository {
           encrypted = true;
         }
 
-        // The first sync replays history; only newer messages are chat.
         if (!since || item.type !== 'm.room.message' || item.sender === userId) {
           continue;
         }
@@ -269,7 +265,6 @@ export class MatrixRepository {
       if (!connected) {
         return;
       }
-      // Many homeservers disable presence; a refused update changes nothing for riders.
       void request(Schema.Unknown, 'PUT', `/presence/${encodeURIComponent(userId)}/status`, {
         presence: 'online',
         status_msg: count ? t('rider_online', { value1: count, value2: count === 1 ? '' : 's' }) : t('riders_offline'),
@@ -284,7 +279,6 @@ export class MatrixRepository {
           await login();
           authenticated = true;
 
-          // Joining also accepts an invite and resolves a room alias.
           const joined = await request(
             Schema.Struct({ room_id: Schema.String }),
             'POST',
@@ -325,7 +319,6 @@ export class MatrixRepository {
           throw new Error(t('matrix_disconnected'));
         }
 
-        // The bridge has no end-to-end encryption, so it never posts plain text into an encrypted room.
         if (encrypted) {
           throw new Error(t('matrix_room_encrypted'));
         }

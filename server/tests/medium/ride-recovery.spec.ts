@@ -31,7 +31,6 @@ const encoded = (index: number) => toBinary(PlayerStateSchema, sample(1n, index)
 async function riding(t: Parameters<typeof mediumFixture>[0]) {
   const f = await mediumFixture(t);
   f.effects.runSync(RideRecoveryService.use((service) => service.start()));
-  // The fixture disposes the runtime first: the close runs on the service itself.
   const recovery = f.effects.runSync(RideRecoveryService);
   t.after(() => Effect.runPromise(recovery.close()));
   const id = BigInt(f.rider.player_id);
@@ -135,7 +134,6 @@ await test('a restarted server resumes a recent ride on the same course and its 
   ride(f.world, id, 0, 20);
   await f.effects.runPromise(RideRecoveryService.use((service) => service.close()));
 
-  // The process stops: memory is gone. A new world resumes from the recording.
   const world = new World();
 
   const restarted = Effect.runSync(
@@ -229,7 +227,6 @@ await test('a connection end neither completes nor uploads a ride, and keeps the
   await f.effects.runSync(RideRecoveryService).recordings.idle();
   assert.equal(existsSync(path), false);
 
-  // The next checkpoint does not record the finished ride again.
   await f.effects.runPromise(RideRecoveryService.use((service) => service.checkpoint()));
   await f.effects.runSync(RideRecoveryService).recordings.idle();
   assert.equal(existsSync(path), false);

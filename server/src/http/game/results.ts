@@ -3,7 +3,6 @@ import type { FormResult, GameSaved } from '#src/dtos/game-app.dto';
 import type { RuntimeEnv } from '#src/http/runtime';
 import type { Context } from 'hono';
 
-// Explicit browser routes only. Protocol APIs and the native handoff are excluded.
 const routes = [/^\/login\/$/, /^\/riders\/(?:add|switch)\/$/, /^\/user\/[^/]+\/$/, /^\/ui\/status\/session$/];
 
 export function browserJson(c: Context) {

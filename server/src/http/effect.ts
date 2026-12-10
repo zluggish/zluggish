@@ -8,9 +8,6 @@ export type EffectHandler<E extends Env, P extends string> = (
   c: Context<E, P>,
 ) => Effect.Effect<Response | Promise<Response>, unknown, AppServices>;
 
-/** Register Hono routes whose handlers are Effects. Each runs with the application services, and a
-failure reaches `app.onError` as the original error.
-*/
 export function effectRoutes<E extends Env>(app: Hono<E>, runtime: { readonly effects: AppRuntime }) {
   const on = <P extends string>(method: Method | Array<Method>, path: P | Array<P>, handler: EffectHandler<E, P>) =>
     app.on(method, [path].flat(), (c) =>

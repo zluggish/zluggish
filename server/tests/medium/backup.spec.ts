@@ -34,7 +34,6 @@ import { test } from 'node:test';
 
 const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
-/** A storage directory with one completed activity and one pending delivery, backed up. */
 async function backedUp(t: TestContext) {
   const cleanup: Array<() => Promise<void>> = [];
   t.after(async () => {
@@ -110,7 +109,6 @@ await test('a restored backup sends no delivery that was sent after the backup',
   assert.equal(sends.mock.callCount(), 1);
 });
 
-/** Game tokens and a web app cookie issued before a restore, replayed against a server started on the result. */
 async function issuedSessions(f: ReturnType<typeof runtimeFixture>, rider: User) {
   const tokens = f.sessions.tokens(rider, f.tokens);
   const web = mediumWeb(f, rider);
@@ -144,8 +142,6 @@ await test('a restore ends every session issued before it, including one for a r
   );
   await backupStorage(f.config.storageDir, backup, null);
 
-  // After the backup: the rider's sessions are revoked, the other rider signs out of the web app
-  // and a new rider signs in. The restore rolls all of this back.
   const revoked = await issuedSessions(f, f.rider);
   await f.accounts.changePassword(f.rider.player_id, 'changed-password');
   assert.deepEqual(await revoked(f), [401, 401, 401]);
@@ -155,7 +151,6 @@ await test('a restore ends every session issued before it, including one for a r
   f.accounts.close();
 
   restoreStorage(f.config.storageDir, backup, null);
-  // As after a restore onto empty storage: nothing keeps the vanished rider's ID from being given out again.
   rmSync(resolve(f.config.storageDir, String(later.player_id)), { recursive: true, force: true });
   const accounts = AccountsService.open(f.config.storageDir);
   const restored = {
@@ -167,8 +162,6 @@ await test('a restore ends every session issued before it, including one for a r
   const effects = makeAppRuntime(restored);
   Object.assign(restored, { effects });
 
-  // Closed in the test, not in an after hook: the fixture's own cleanup removes storage first, and Windows
-  // cannot remove a folder while this database is still open.
   try {
     assert.equal(accounts.get(later.player_id), null);
     const next = await accounts.create('Different Rider', 'test-password');
@@ -479,7 +472,6 @@ await test('the files of an activity deleted during a backup stay until the back
   const operation = crypto.randomUUID();
   f.effects.runSync(service.request(operation));
   await f.effects.runPromise(jobs.start(10));
-  // A failed assertion must not leave the snapshot waiting.
   t.after(() => release.resolve());
   await entered.promise;
 

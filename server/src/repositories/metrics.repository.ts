@@ -31,7 +31,6 @@ function percentile(sorted: Array<number>, fraction: number) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
 }
 
-/** Bounded in-process samples. Values are durations or sizes only; never payloads or identities. */
 export class MetricsRepository {
   private readonly samples = new Map<Metric, Array<number>>();
 
@@ -69,9 +68,6 @@ export class MetricsRepository {
     }
   }
 
-  /** Samples lag every 10 ms with a monotonic clock. perf_hooks.monitorEventLoopDelay
-  uses cached loop time and does not see synchronous file I/O inside one iteration.
-  */
   monitorEventLoop() {
     if (this.loop) {
       return;
@@ -119,5 +115,4 @@ export class MetricsRepository {
   }
 }
 
-/** Process-wide collector: ad-hoc repositories and workers report into one summary. */
 export const metrics = new MetricsRepository();

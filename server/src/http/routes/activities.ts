@@ -55,7 +55,6 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         }
 
         const activityId = yield* recordDataService.insert('activity', ActivitySchema, activity, ['fit']);
-        // Fix the activity folder name from the start date the client sent first.
         yield* activitiesService.folder(activityId);
         yield* rideCompletionService.register(user.player_id, BigInt(activityId), c.req.header('Authorization') ?? '');
 
@@ -124,7 +123,6 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       });
 
       if (finish) {
-        // The final save happened, now or in an earlier request: the web app may delete the ride.
         yield* rideCompletionService.end(user.player_id, id);
       }
 
@@ -163,8 +161,6 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const fitness = yield* activitiesService.fitnessVisible(activity, user.player_id);
       const data = yield* activitiesService.companion(activity, fitness);
 
-      // Charts come from the canonical FIT payload. A missing chart is created by a job;
-      // the details omit fitness data until it is ready.
       const fileId = fitness ? yield* activitiesService.chartFile(activity.id) : null;
 
       if (fileId !== null) {

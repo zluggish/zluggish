@@ -6,7 +6,6 @@ const make = Effect.gen(function* () {
     metrics.reset();
   });
 
-  /** Report every `intervalSeconds` until the returned function stops it. 0 disables reports. */
   const start = Effect.fn('MetricsService.start')(function* (intervalSeconds: number) {
     if (intervalSeconds === 0) {
       return () => {};
@@ -34,7 +33,6 @@ const make = Effect.gen(function* () {
   return { start, report, summary };
 });
 
-/** Periodic telemetry: durations, sizes and counts only. Each report resets the window. */
 export class MetricsService extends Context.Service<MetricsService, Effect.Success<typeof make>>()(
   'zluggish/MetricsService',
 ) {

@@ -2,7 +2,6 @@ import { t } from '#src/i18n/index';
 import { XMLParser } from 'fast-xml-parser';
 import { Schema } from 'effect';
 
-/** One power block of a workout, placed back to back from second 0; powers are fractions of FTP. */
 export type WorkoutSegment = {
   start: number;
   duration: number;
@@ -14,7 +13,6 @@ export type WorkoutSegment = {
   interval?: { index: number; count: number };
 };
 
-/** What a .zwo file asks for, summarised for display. */
 export type WorkoutSummary = {
   name: string;
   durationSeconds: number;
@@ -27,13 +25,9 @@ export type WorkoutSummary = {
   approximate: boolean;
 };
 
-/** The longest workout somebody rides: a week of seconds. */
 const MAX_DURATION_SECONDS = 604_800;
-/** Refuse an IntervalsT repeat count beyond it: it is not a workout anymore. */
 const MAX_REPEATS = 1000;
-/** Coggan zone ceilings as fractions of FTP; Z1 is below the first, Z7 at or above the last. */
 const ZONE_LIMITS = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
-/** Power of steps whose target we cannot know (FreeRide, MaxEffort). */
 const UNKNOWN_FRACTION = 0.55;
 
 const parser = new XMLParser({
@@ -83,7 +77,6 @@ const textOf = (node: ElementNode): string => {
     : '';
 };
 
-/** Attribute as a number; non-finite (or missing) counts as missing. */
 const num = (attributes: Attributes, name: string): number | null => {
   const value = attributes[name];
 
@@ -95,14 +88,12 @@ const num = (attributes: Attributes, name: string): number | null => {
   return Number.isFinite(result) ? result : null;
 };
 
-/** Attribute as a number of steps per minute; only a positive finite one counts. */
 const cadenceOf = (attributes: Attributes, name: string): number | null => {
   const value = num(attributes, name);
 
   return value !== null && value > 0 ? value : null;
 };
 
-/** First textevent child with a non-empty message; its text labels all segments of the step. */
 function labelOf(step: ElementNode): string | null {
   const message = elements(step[tagOf(step)]).find((child) => tagOf(child) === 'textevent');
 
@@ -114,14 +105,12 @@ function labelOf(step: ElementNode): string | null {
   return label || null;
 }
 
-/** Steps of the workout element, in file order, whatever tags they are. */
 function stepsOf(children: unknown): Array<ElementNode> {
   const workout = elements(children).find((node) => tagOf(node) === 'workout');
 
   return workout ? elements(workout.workout) : [];
 }
 
-/** Segments of one step; empty for tags we ignore, null when the step is beyond its limits. */
 function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
   const tag = tagOf(step);
   const attributes = attributesOf(step);
@@ -149,7 +138,6 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
   };
 
   if ([t('warmup'), t('cooldown'), t('ramp')].includes(tag)) {
-    // Cooldown and Ramp may go down: PowerLow is where the step starts and PowerHigh where it ends.
     const one = segment(
       num(attributes, '@_Duration'),
       num(attributes, '@_PowerLow') ?? 0,
@@ -165,7 +153,6 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
     const high = num(attributes, '@_PowerHigh');
 
     if (constant === null && low !== null && high !== null) {
-      // A target range ("ride anywhere in this band"): flat at the mean, with the band kept for display.
       const mean = (low + high) / 2;
       const one = segment(num(attributes, '@_Duration'), mean, mean);
 
@@ -220,7 +207,6 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
   return [];
 }
 
-/** One entry per second: the segment value at the midpoint of that second, ramps linear. */
 function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
   const total = segments.reduce((sum, segment) => sum + segment.duration, 0);
   const series = Array.from<number>({ length: total });
@@ -240,7 +226,6 @@ function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
   return series;
 }
 
-/** Coggan zone of a fraction of FTP: 0 for Z1 ... 6 for Z7. */
 function zoneOf(fraction: number, limits: ReadonlyArray<number>): number {
   let zone = 0;
 
@@ -251,7 +236,6 @@ function zoneOf(fraction: number, limits: ReadonlyArray<number>): number {
   return zone;
 }
 
-/** Six positive ascending zone ceilings as fractions of FTP; the default when the given ones are unusable. */
 function limitsOf(limits: ReadonlyArray<number> | undefined): ReadonlyArray<number> {
   if (!limits || limits.length !== 6 || limits.some((limit) => !(Number.isFinite(limit) && limit > 0))) {
     return ZONE_LIMITS;
@@ -301,7 +285,6 @@ function summarizeSeries(series: Array<number>, limits: ReadonlyArray<number>): 
   };
 }
 
-/** Name, duration, segments and power statistics of a cycling .zwo; null when it is not one. */
 export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>): WorkoutSummary | null {
   let document: unknown;
 
@@ -346,7 +329,6 @@ export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>
     return null;
   }
 
-  // Place segments back to back from second 0.
   let start = 0;
   const segments = raw.map((segment) => ({ ...segment, start: (start += segment.duration) - segment.duration }));
   const durationSeconds = start;

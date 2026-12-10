@@ -24,7 +24,6 @@ const signer = {
   publicKey: crypto.certificatePublicKey(signerMaterial.cert),
 };
 
-/** Verify an APK Signature Scheme v2 signature from the spec, without the repository's code. */
 function verifyV2(archive: Buffer) {
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   const directory = archive.readUInt32LE(eocd + 16);
@@ -177,7 +176,6 @@ await test('swaps the trusted certificate, aligns stored entries and signs with 
     }
   }
 
-  // A second pass over its own output, as after a certificate rotation, keeps the signer.
   const again = resolve(space.folder, 'again.apk');
   await repository.rewrite(output, again, signer, {
     replace: new Map([['res/raw/cert-zwift-com.pem', Buffer.from('x')]]),
@@ -243,7 +241,6 @@ await test('points a decoded app at the certificate and declares the new resourc
   assert.match(manifest, /<uses-permission android:name="com\.zluggish\.companion\.PERMISSION"/);
   assert.match(manifest, /<action android:name="com\.zluggish\.companion\.MESSAGE"/);
   assert.equal(manifest.match(/android:icon="@drawable\/zluggish_launcher"/g)?.length, 2);
-  // Android names the launcher entry after the activity first, so the app and its launcher both say Zluggish.
   assert.equal(manifest.match(/android:label="Companion for Zluggish"/g)?.length, 2);
   assert.doesNotMatch(manifest, /android:label="Companion"|@string\/launcher/);
   assert.match(manifest, /android:roundIcon="@drawable\/zluggish_launcher"/);
@@ -511,7 +508,6 @@ const lengthPrefix = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-/** Sign the unsigned `original` with one APK Signature Scheme v3 signer using ECDSA with SHA-512, from the spec. */
 function signV3(key: { key: string; certificate: Buffer; publicKey: Uint8Array }) {
   const archive = original;
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
@@ -596,7 +592,6 @@ await test('checks a v3 signer with SHA-512 digests', async () => {
 
   assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
 
-  // Another key's signature under this certificate does not count.
   const other = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
   const forged = signV3({ ...signer, key: other.key, publicKey: crypto.certificatePublicKey(other.cert) });
   writeFileSync(path, forged);
@@ -632,7 +627,6 @@ await test('reads the signers of every split in a downloaded bundle', async () =
   );
   assert.deepEqual(await repository.downloadSigners(bundle, verify, signal), [fingerprint(signer.certificate)]);
 
-  // An unsigned split, even one tucked into a folder, fails the whole bundle.
   writeFileSync(
     bundle,
     zip([

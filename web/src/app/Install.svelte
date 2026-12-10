@@ -24,9 +24,6 @@
     confirm,
   }: {
     api: Api;
-    /** `/install` sets up this browser's own system; `/install/windows`, `/install/macos` and `/install/linux` set
-    up that system, and `/install/manual` shows the certificate and hosts line for any system. Any other path is the
-    Apps page's to show. */
     path: string;
     navigate: (path: string) => Promise<void>;
     confirm: (confirmation: Confirmation) => void;
@@ -68,7 +65,6 @@
           : t('desktop_setup_address_validation_error'),
   );
 
-  /** The rider typed over the address the server advertises, so offer it back. */
   const changed = $derived(!!status?.serverAddress && address.trim() !== status.serverAddress);
 
   function reset() {
@@ -85,7 +81,6 @@
     });
   }
 
-  /** The names the setup script points at the server; keep in step with `zwiftHostNames` in the server. */
   const zwiftHosts = ['us-or-rly101.zwift.com', 'secure.zwift.com', 'cdn.zwift.com', 'launcher.zwift.com'];
 
   const target = $derived(looksLikeIp(address.trim()) ? address.trim() : (status?.serverAddress ?? ''));
@@ -97,7 +92,6 @@
 
   const installable = $derived(status?.mode === 'managed' || status?.mode === 'custom');
 
-  /** The file name the server gives the shell script, so the page can show the exact command to run. */
   const command = $derived.by(() => {
     const thumbprint = status?.certificate?.thumbprint ?? '';
     const file = `zluggish-zwift-${thumbprint.slice(0, 8).toLowerCase()}.sh`;
@@ -115,7 +109,6 @@
   onMount(async () => {
     try {
       status = await api(tlsStatus, '/api/tls');
-      // The advertised IP as the server is configured, even 127.0.0.1: the web app's own address may differ.
       address = status.serverAddress;
     } catch (error) {
       failure = error instanceof Error ? error.message : t('desktop_setup_certificate_load_error');

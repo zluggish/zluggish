@@ -6,8 +6,6 @@ import { LoggingRepository } from '#src/repositories/logging.repository';
 import { ZwiftRepository, officialRelay } from '#src/repositories/zwift.repository';
 import { create, fromBinary, toBinary, toJsonString } from '@bufbuild/protobuf';
 
-/** Download into memory only; the browser must review and publish through ImportsService. */
-
 export class ProfileDownloadRepository {
   constructor(private readonly log = new LoggingRepository()) {}
 

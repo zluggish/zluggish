@@ -79,7 +79,6 @@ await test('deleting a user removes the account, its rows and folder, and retire
   const input = { revision: rider.revision, operation: crypto.randomUUID(), username: ' Leaving@Example.com ' };
   const deleted = f.effects.runSync(service.remove(session, id, input));
   assert.deepEqual(deleted, { player_id: id, username: 'leaving@example.com' });
-  // A lost response is retried with the same operation and gets the same answer.
   assert.deepEqual(f.effects.runSync(service.remove(session, id, input)), deleted);
 
   assert.equal(f.accounts.get(id), null);

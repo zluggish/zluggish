@@ -5,14 +5,6 @@ import { Effect } from 'effect';
 import { WorkoutsService } from '#src/services/workout.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
-/**
-Captures the README screenshots from a throwaway server seeded with fictional riders.
-
-  pnpm --dir server screenshots
-
-Images are written to media/screenshots. Nothing is read from or written to real storage,
-and every outgoing request is refused.
-*/
 import { createWebApp } from '#src/http/web-app';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
@@ -35,7 +27,6 @@ import { Schema } from 'effect';
 const out = path.resolve(import.meta.dirname, '../../media/screenshots');
 const password = 'screenshot-password';
 
-// The same riders and rides on every run, so regenerated images only change when the UI does.
 const random = (() => {
   let state = 20_261_117;
 
@@ -58,7 +49,6 @@ const riders: Rider[] = [
   { name: 'Lena Fischer', username: 'lena@example.com', ftp: 220 },
 ];
 
-// Each world's id and real-world coordinates near its map, as the game reports them.
 const worlds = {
   richmond: { id: 2, at: [37.54, -77.44] },
   watopia: { id: 6, at: [-11.64, 166.95] },
@@ -100,7 +90,6 @@ const messages = Schema.decodeUnknownSync(
   Schema.Struct({ FILE_ID: Schema.Finite, RECORD: Schema.Finite, SESSION: Schema.Finite, ACTIVITY: Schema.Finite }),
 )(Profile.MesgNum);
 
-// A wobbly closed loop with a few hills, so each ride reads as a real course on the map.
 function course(km: number, climb: number, samples: number) {
   const harmonics = Array.from({ length: 4 }, (_, k) => ({
     amplitude: (random() * 0.35) / (k + 1),
@@ -191,7 +180,6 @@ function fitFile(planned: Ride, rider: Rider, start: Date) {
   return { fit: encoder.close(), end, seconds, distance, avgWatts, maxWatts: Math.max(...powers) };
 }
 
-// Rides go through the game API, so charts and power curves come from the real jobs.
 async function seedActivities(f: Fixture, user: User, rider: Rider) {
   const base = `/api/profiles/${user.player_id}/activities`;
 
@@ -246,7 +234,6 @@ async function seedActivities(f: Fixture, user: User, rider: Rider) {
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
 }
 
-// Abstract landscape avatars: friendly, and clearly not photographs of anyone.
 async function avatar(browser: Browser, [sky, sun, hills]: [string, string, string]) {
   const page = await browser.newPage({ viewport: { width: 256, height: 256 } });
 
@@ -263,7 +250,6 @@ async function avatar(browser: Browser, [sky, sun, hills]: [string, string, stri
   return jpg;
 }
 
-// Connected services with fictional credentials, and the latest rides delivered to them.
 function connect(f: Fixture, player: number) {
   const activities = f.effects.runSync(ActivitiesService);
   const connections = f.effects.runSync(ConnectionsService);
@@ -294,7 +280,6 @@ async function listen(t: TestContext, fetch: (request: Request) => Response | Pr
 
 async function shot(page: Page, name: string) {
   await page.evaluate(async () => {
-    // Browser callback runs in the page's DOM environment.
     const { document } = globalThis;
     await document.fonts.ready;
   });
@@ -336,12 +321,10 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
     ),
   );
 
-  // Setup grants the administrator role, which starts a new identity.
   const maja = f.accounts.get(users[0]!.player_id)!;
   await seedActivities(f, maja, riders[0]!);
   connect(f, maja.player_id);
 
-  // Tomás is out on a ride, and Lena's account is switched off.
   const tomas = BigInt(users[1]!.player_id);
   f.world.online.set(tomas, create(PlayerStateSchema, { id: tomas, worldTime: worldTime() + 3_600_000n }));
   f.accounts.db.prepare('UPDATE user SET enabled = 0 WHERE player_id = ?').run(users[4]!.player_id);
@@ -349,7 +332,6 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
   const game = await listen(t, f.app.fetch);
   const web = await listen(t, createWebApp(f).fetch);
 
-  // The launcher runs in the game's small window.
   const launcher = await browser.newPage({ viewport: { width: 800, height: 460 }, deviceScaleFactor: 2 });
   await launcher.goto(`${game}/login/`);
   await shot(launcher, 'launcher-riders');
@@ -359,7 +341,6 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
   await launcher.waitForURL('**/user/**');
   await shot(launcher, 'launcher-dashboard');
 
-  // Reduced motion shows charts fully drawn instead of mid-animation.
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 2,

@@ -1,5 +1,3 @@
-/** Reads the server's text log lines back into their parts: `<iso time> <LEVEL> <event> <message> key=value…`. */
-
 export type LogSeverity = 'verbose' | 'info' | 'warning' | 'error' | 'critical';
 
 export type LogField = { key: string; value: string };
@@ -27,13 +25,11 @@ const severities = new Map<string, LogSeverity>(
   } satisfies Record<string, LogSeverity>),
 );
 
-/** How much each severity weighs, for filtering and for the height of its bar. */
 export const rank: Record<LogSeverity, number> = { verbose: 0, info: 1, warning: 2, error: 3, critical: 4 };
 
 const truncatedMark = '… [truncated]';
 const head = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) ([A-Z]+) (\S+) ?([\s\S]*)$/;
 
-// Values are either plain tokens or util.inspect() strings, which may be split into `'a\n' +\n  'b'`.
 const quoted = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\`(?:[^\`\\]|\\.)*\``;
 const name = String.raw`(?:[\w-]+|'(?:[^'\\]|\\.)*')`;
 const key = String.raw`${name}(?:\.${name})*`;
@@ -41,7 +37,6 @@ const value = String.raw`(?:(?:${quoted})(?:\s*\+\s*(?:${quoted}))*|[^\s'"\`]\S*
 const field = new RegExp(String.raw`(${key})=(${value})`, 'gy');
 const fieldList = new RegExp(String.raw`^${key}=${value}(?: ${key}=${value})*$`);
 
-// The server cuts messages at 500 characters, so the fields start within the first few hundred.
 const messageLimit = 520;
 
 function unquote(text: string) {
@@ -64,7 +59,6 @@ function unquote(text: string) {
 
 const partialField = new RegExp(String.raw`^(${key})=([\s\S]*)$`);
 
-/** Reads `key=value` pairs from the start of `text`; a cut entry may end in half a field, kept with an ellipsis. */
 function fieldsOf(text: string, truncated: boolean): Array<LogField> | null {
   const fields: Array<LogField> = [];
   let end = 0;

@@ -1,4 +1,3 @@
-// Current database schema; protocol-backed tables retain their wire field names.
 export const createSchemaSQL = `
 CREATE TABLE IF NOT EXISTS "user" ("player_id" INTEGER PRIMARY KEY, "username" TEXT UNIQUE NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "pass_hash" TEXT, "auth_version" INTEGER NOT NULL DEFAULT 1, "official_player_id" INTEGER, "is_admin" INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS "account_state" ("id" INTEGER PRIMARY KEY, "setup_complete" BOOLEAN NOT NULL DEFAULT 0);
@@ -28,8 +27,6 @@ CREATE TABLE IF NOT EXISTS activity_upload (
  PRIMARY KEY(activity_id, provider)
 );`;
 
-// Version 6 merges settings.db and rider files into the main database, and adds
-// durable jobs and delivery states. Fresh installations apply it to an empty v5 schema.
 export const storageSchemaSQL = `
 CREATE TABLE IF NOT EXISTS rider_settings (player_id INTEGER PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS config_migration (id TEXT PRIMARY KEY);
@@ -113,14 +110,12 @@ export const dropManagementAuditSQL = `
 DROP TABLE management_audit;
 `;
 
-// Version 10: web sessions survive restarts. Only a hash of the session id is stored.
 export const webSessionSQL = `
 CREATE TABLE web_session (
  id_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL, identity TEXT NOT NULL, expires INTEGER NOT NULL
 );
 `;
 
-// Version 12: groups that decide which riders each Cloudflare email sees in the launcher.
 export const accessGroupSQL = `
 CREATE TABLE access_group (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL
@@ -142,23 +137,18 @@ CREATE TABLE access_seen (
 );
 `;
 
-/** Version 13 made this table for Cloudflare Gateway headers, which the Windows launcher cannot use. */
 export const dropAccessGatewaySQL = `
 DROP TABLE IF EXISTS access_gateway;
 `;
 
-// Version 15: an administrator can give a new rider a one-time password to change at first sign-in.
 export const passwordChangeSQL = `
 ALTER TABLE user ADD COLUMN password_change_required INTEGER NOT NULL DEFAULT 0 CHECK(password_change_required IN (0,1));
 `;
 
-// Version 16: when each rider last signed in, in the game or the web app, for the administrator's user list.
 export const lastLoginSQL = `
 ALTER TABLE user ADD COLUMN last_login INTEGER;
 `;
 
-// Version 17: relay nonce history gets one row per rider and relay key, so a reservation
-// rewrites only the current key's history. Existing ledgers move over entry by entry.
 export const relayNonceSQL = `
 CREATE TABLE relay_nonce (
  player_id INTEGER NOT NULL REFERENCES user(player_id) ON DELETE CASCADE, key_digest TEXT NOT NULL,

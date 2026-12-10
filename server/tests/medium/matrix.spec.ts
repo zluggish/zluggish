@@ -237,7 +237,6 @@ await test('Matrix transport relays new room chat and keeps one device across re
 
   const session = resolve(dir, 'matrix-session.json');
 
-  // Windows has no POSIX permission bits to check.
   if (process.platform !== 'win32') {
     assert.equal(statSync(session).mode & 0o777, 0o600);
   }

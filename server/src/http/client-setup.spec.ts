@@ -21,7 +21,6 @@ const certificate = {
 
 const script = { pem: material.cert, certificate, address: '192.168.1.20', version: '1.2.3', now: new Date() };
 const legacyBody = 'MIIEQTCCAymgAwIBAgIUVPfyk0BzcKB2eYhXZ+W9WZRY5HEwDQYJKoZIhvcNAQEL';
-// Only the first line is needed to simulate an old entry in Zwift's PEM bundle.
 const legacyPem = `${material.key}-----BEGIN CERTIFICATE-----
 ${legacyBody}
 OLD
@@ -53,7 +52,6 @@ await test(
     writeFileSync(file, linuxSetupScript({ ...script, address: '' }));
     execFileSync('/bin/sh', ['-n', file]);
 
-    // Run as "root" with no trust store tools on the PATH, so only the Zwift folder changes.
     const bin = resolve(root, 'bin');
     mkdirSync(bin);
     writeFileSync(resolve(bin, 'id'), '#!/bin/sh\necho 0\n', { mode: 0o755 });
@@ -70,7 +68,6 @@ await test(
     mkdirSync(resolve(zwift, 'data'), { recursive: true });
     const bundle = resolve(zwift, 'data', 'cacert.pem');
     const other = '-----BEGIN CERTIFICATE-----\nOTHERCA\n-----END CERTIFICATE-----\n';
-    // The old setup appended the shared certificate with its private key.
     writeFileSync(bundle, `${other}\n${legacyPem.replaceAll('\n', '\r\n')}`);
 
     const run = () => execFileSync('/bin/sh', [file, zwift], { env: { PATH: bin, HOME: root }, encoding: 'utf8' });
@@ -100,7 +97,6 @@ await test(
     writeFileSync(file, macosSetupScript({ ...script, address: '' }));
     execFileSync('/bin/sh', ['-n', file]);
 
-    // The keychain holds the shared certificate, an earlier one of this server, one of another server and this one.
     const repository = new CertificateRepository();
     const earlier = await repository.create({ serverId: '0123456789ab', years: 5, now: new Date() });
     const another = await repository.create({ serverId: 'ba9876543210', years: 5, now: new Date() });

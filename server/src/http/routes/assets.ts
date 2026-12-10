@@ -74,7 +74,6 @@ export function assetRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
 
   const serve = (prefix: string, root: string) =>
-    // Streamed: mochi route videos are tens of megabytes each and the game requests several at once.
     appRoutes.get(`${prefix}/*`, (c) =>
       Effect.gen(function* () {
         const filesService = yield* FilesService;
@@ -89,7 +88,6 @@ export function assetRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       }),
     );
 
-  // Launcher 1.1.17 requests game assets over HTTPS; the CDN listener can proxy them.
   const redirectToCdn = (c: Context<RuntimeEnv>) =>
     // eslint-disable-next-line unicorn/prefer-https -- HTTP reaches the separate CDN listener and avoids a redirect loop.
     c.redirect(`http://cdn.zwift.com${c.req.path}${new URL(c.req.url).search}`);

@@ -112,7 +112,6 @@
       return;
     }
 
-    // Native navigation is required for the Zwift protocol handoff.
     if (model.navigation) {
       submission = { kind: 'submitting' };
 

@@ -78,7 +78,6 @@ export function megabytes(bytes: number) {
     : `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
 }
 
-/** Memory in the binary units Java and Docker use, so 512 MB here is -Xmx512m there. */
 export function memorySize(bytes: number) {
   const gigabytes = bytes / 1024 ** 3;
 

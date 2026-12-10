@@ -33,7 +33,6 @@
   let checking = $state(false);
   let saving = $state(false);
 
-  /** What a tile says about new versions: one the server can fetch, or one to get from APKMirror by hand. */
   const update = (choice: Choice) => {
     const found = releaseFor(releases, choice.release, choice.app?.versionName ?? null);
     const version = found.download?.versionName ?? found.mirrorOnly?.versionName;
@@ -69,7 +68,6 @@
     saving = false;
   }
 
-  /** Riders can only use a build that trusts this server's current certificate. */
   const ready = (choice: Choice) => !!choice.app?.current;
 
   const detail = (choice: Choice) =>
@@ -213,7 +211,6 @@
     list-style: none;
   }
 
-  /* A pressable plate like Zwift's buttons: a ledge underneath that it sinks into when clicked. */
   a.choice {
     position: relative;
     display: grid;
@@ -267,7 +264,6 @@
     fill: var(--orange);
   }
 
-  /* Whether riders can get the app shows in the corner, by shape as well as colour. */
   .status {
     grid-area: status;
     align-self: start;
@@ -322,7 +318,6 @@
     stroke: var(--orange);
   }
 
-  /* A new version shows in orange under the version number. The status colours are for faults. */
   .update {
     grid-area: update;
     justify-self: start;

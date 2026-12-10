@@ -11,9 +11,7 @@ export type JobHandler = {
   concurrency: number;
   attempts: number;
   timeoutMs: number;
-  /** Job types that must not run while this one runs, in either order. */
   excludes?: ReadonlyArray<JobType>;
-  /** Runs to the end: a timeout, a lost lease or a stop aborts `job.signal` instead of interrupting. */
   run: (job: RunningJob) => Effect.Effect<void, unknown>;
 };
 
@@ -34,7 +32,6 @@ const make = Effect.gen(function* () {
   const paused = (type: JobType) =>
     type === 'delivery' && repositories.systemFlagsRepository.get(SystemFlag.UploadPause) !== null;
 
-  /** A running job of a type that excludes this one, or that this one excludes. */
   const excluded = (type: JobType) =>
     handlers
       .entries()
@@ -44,7 +41,6 @@ const make = Effect.gen(function* () {
           (handler.excludes?.includes(type) === true || handlers.get(type)?.excludes?.includes(other) === true),
       );
 
-  /** Poll soon, after the current transaction commits. Kicks in one turn share one poll. */
   function kick() {
     if (status !== 'running' || kicked) {
       return;
@@ -102,8 +98,6 @@ const make = Effect.gen(function* () {
     const job = new RunningJob(claim, controller.signal, jobs);
     let renewalFailure: JobError | undefined;
 
-    // Renew while the handler runs. A failed renewal stops the handler: another claim
-    // may own the job now.
     const renewal = setInterval(() => {
       if (renewalFailure) {
         return;
@@ -139,7 +133,6 @@ const make = Effect.gen(function* () {
       const code = error instanceof JobError ? error.code : error instanceof Error ? error.name : 'error';
       const retry = !(error instanceof JobError) || error.retry;
 
-      // A stop is not a failure: the job runs again after the next start.
       if (status === 'stopped') {
         jobs.retry(claim, code, 0);
       } else if (retry && claim.attempts < handler.attempts) {
@@ -219,7 +212,6 @@ const make = Effect.gen(function* () {
       kick();
     }),
 
-    /** Run one claimed job now, outside the polling loop. */
     run: Effect.fn('JobsService.run')(function* (claim: Claim) {
       const handler = handlers.get(claim.type);
 
@@ -230,12 +222,10 @@ const make = Effect.gen(function* () {
       yield* Effect.promise(() => execute(claim, handler));
     }),
 
-    /** Run every ready job until none is left. For tests and offline commands. */
     drain: Effect.fn('JobsService.drain')(function* () {
       yield* Effect.promise(drainNow);
     }),
 
-    /** Stop polling, abort running handlers and wait for them to finish. */
     close: Effect.fn('JobsService.close')(function* () {
       status = 'stopped';
 
@@ -252,9 +242,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-/** In-process runner for the job table. One process owns the table; leases and claim
-tokens fence handlers that outlive their lease.
-*/
 export class JobsService extends Context.Service<JobsService, Effect.Success<typeof make>>()('zluggish/JobsService') {
   static readonly layer = Layer.effect(JobsService, make);
 }

@@ -6,7 +6,6 @@ import { activityDirectoryName } from '#src/activity-storage';
 import { sql } from 'kysely';
 import type { DatabaseSync } from 'node:sqlite';
 
-/** Activity columns without the FIT payload: lists and details never need it. */
 const columns = [
   'id',
   'player_id',
@@ -94,9 +93,6 @@ export class ActivitiesRepository {
     );
   }
 
-  /** The owner and folder name of an activity. The name is assigned on first use and
-  never changes afterwards, even when the client edits the start date of a draft.
-  */
   storageDirectory(id: IntegerInput) {
     const row = this.executor.get(
       query
@@ -131,7 +127,6 @@ export class ActivitiesRepository {
     return this.executor.all(query.selectFrom('activity_file').select('id').where('activity_id', '=', integer(id)));
   }
 
-  /** The canonical FIT payload; export files are replaceable copies. */
   fit(id: IntegerInput) {
     const row = this.executor.get(
       query.selectFrom('activity').select(['player_id', 'fit', 'fit_filename']).where('id', '=', integer(id)),
@@ -149,7 +144,6 @@ export class ActivitiesRepository {
     );
   }
 
-  /** Activities of a rider that hold a FIT payload, without loading the payloads. */
   withFit(player: number) {
     return this.executor
       .all(query.selectFrom('activity').select('id').where('player_id', '=', player).where('fit', 'is not', null))
@@ -194,9 +188,6 @@ export class ActivitiesRepository {
     );
   }
 
-  /** Media rows are reserved before their file exists: reserved -> ready | failed.
-  Cleanup removes abandoned reservations and their files.
-  */
   insertActivityImage(player: number | bigint, activity: IntegerInput) {
     return this.executor.run(
       query
@@ -217,7 +208,6 @@ export class ActivitiesRepository {
     );
   }
 
-  /** Commit a reserved media row after its file is durable. False when it was removed. */
   mediaState(table: 'activity_image' | 'activity_media', id: IntegerInput, state: 'ready' | 'failed') {
     return (
       this.executor.run(
@@ -226,7 +216,6 @@ export class ActivitiesRepository {
     );
   }
 
-  /** Identifiers that own files, for orphan detection. */
   owners() {
     return {
       activities: ids(this.executor.all(query.selectFrom('activity').select('id'))),

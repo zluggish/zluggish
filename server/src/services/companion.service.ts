@@ -19,10 +19,8 @@ import { TlsService } from '#src/services/tls.service';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { dirname, resolve } from 'node:path';
 
-/** The raw resource a rebuilt app reads the server certificate from. */
 const certificateResource = 'zluggish_server_cert';
 
-/** The largest upload: Companion is about 180 MB, a bundle of splits a little more. */
 export const companionUploadLimit = 1_000_000_000;
 
 export type CompanionStep =
@@ -38,27 +36,17 @@ export type CompanionStep =
   | 'publish';
 
 export interface CompanionActivity {
-  /** `patch` follows an upload; `rebuild` patches the saved upload again; `download` fetches the latest release from
-  APKPure first. */
   readonly kind: 'toolchain' | 'patch' | 'rebuild' | 'download' | 'rekey';
-  /** `waiting`: an upload needs the Java tools, and holds until the administrator downloads them or discards it. */
   readonly state: 'running' | 'waiting' | 'done' | 'failed';
   readonly steps: ReadonlyArray<CompanionStep>;
   readonly step: CompanionStep;
   readonly progress: number | null;
   readonly message: string | null;
-  /** Set when a failed job ran out of memory, so the page can show what Java had and how to give it more. */
   readonly outOfMemory: MemoryFailure | null;
   readonly startedAt: string;
   readonly finishedAt: string | null;
 }
 
-/** The patched app on this server, as companion.json in storage records it.
-
-`packageName` identifies builds that can be installed alongside the Play Store app. Older builds need a new upload.
-`certificate` is the SHA-256 fingerprint of the server certificate the app trusts. `method` is `rekey` when the
-upload already trusted a certificate, which was swapped, and `rebuild` when its resources were rebuilt.
-*/
 const publishedSchema = Schema.Struct({
   packageName: Schema.Literal(standaloneCompanionPackage),
   versionName: Schema.String,
@@ -71,14 +59,12 @@ const publishedSchema = Schema.Struct({
 
 type Published = typeof publishedSchema.Type;
 
-/** What every rider sees: whether there is an app to download, and for which certificate. */
 export interface CompanionStatus {
   readonly app: {
     readonly versionName: string;
     readonly versionCode: number;
     readonly bytes: number;
     readonly createdAt: string;
-    /** False when the server certificate changed since, and the app no longer connects until it is patched again. */
     readonly current: boolean;
   } | null;
   readonly tlsMode: 'managed' | 'legacy' | 'custom';
@@ -89,18 +75,15 @@ export interface CompanionAdminStatus extends CompanionStatus {
   readonly toolchain: ToolchainState & { readonly folder: string };
   readonly activity: CompanionActivity | null;
   readonly pending: boolean;
-  /** The last accepted upload, kept outside backups so the app can be built again without a new one. */
   readonly original: { readonly name: string; readonly bytes: number; readonly uploadedAt: string } | null;
   readonly uploadLimit: number;
 }
 
-/** What an upload needs: the certificate entries to swap, or none when its resources must be rebuilt. */
 interface Plan {
   readonly upload: Exclude<ApkUpload, { kind: 'unknown' }>;
   readonly rekey: ReadonlyArray<string>;
 }
 
-/** A job to run on a file. Its workspace is removed when the job ends; the file itself may live outside it. */
 interface Job {
   readonly path: string;
   readonly workspace: string;
@@ -110,7 +93,6 @@ interface Job {
 
 const mebibytes = (bytes: number | null) => (bytes === null ? null : Math.round(bytes / 1024 ** 2));
 
-/** The steps a job takes: a certificate swap needs no Java, a rebuild decodes and builds the app. */
 function stepsFor(plan: Plan): Array<CompanionStep> {
   if (plan.rekey.length > 0) {
     return ['inspect', 'sign', 'publish'];
@@ -144,14 +126,12 @@ const make = Effect.gen(function* () {
   const originalFolder = resolve(folder, 'original');
   const originalPath = resolve(originalFolder, 'upload');
   const originalNamePath = resolve(originalFolder, 'name');
-  // A cache beside storage, like backups: storage holds data only, and the tools can be downloaded again.
   const toolchain = new ToolchainRepository(resolve(dirname(context.config.storageDir), 'tools'));
 
   let activity: CompanionActivity | null = null;
   let abort: AbortController | null = null;
   let rekeyAfter = false;
 
-  /** An upload that needs the Java tools, kept until they are downloaded or the administrator discards it. */
   let pending: Job | null = null;
 
   async function original() {
@@ -164,9 +144,7 @@ const make = Effect.gen(function* () {
     return { name: name.toString('utf8'), bytes: info.bytes, uploadedAt: new Date(info.modified).toISOString() };
   }
 
-  /** Keep an accepted upload as the one original to build from again, replacing any before it. */
   async function keepOriginal(path: string, name: string) {
-    // A crash between staging and the swap leaves a staged copy behind.
     for (const entry of await files.entriesAsync(folder)) {
       if (entry.isDirectory() && entry.name.startsWith('upload-')) {
         await apk.removeTree(resolve(folder, entry.name));
@@ -201,7 +179,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** The certificate a patched app should trust: the first certificate the API listener presents. */
   function serverCertificate() {
     const mode = tls.mode();
     const material = tls.material();
@@ -231,9 +208,6 @@ const make = Effect.gen(function* () {
     return { pem: pem + '\n', fingerprint: crypto.certificateFacts(pem).fingerprint256 };
   }
 
-  /** The key that signs every app this server builds, made on first use. Android updates an app only when the
-  signature matches, so losing it means every rider uninstalls once. It lives in storage and in backups.
-  */
   async function signer(): Promise<ApkSigner> {
     let material: CertificateMaterial | null = certificates.read(signerPath);
 
@@ -348,7 +322,6 @@ const make = Effect.gen(function* () {
     void rekeyPublished();
   }
 
-  /** What Java has to work with, so a build that runs out of memory can be traced from the log alone. */
   function logMemory(memory: JavaMemory | null) {
     job.info('memory', 'Memory for the Java tools', {
       heapMiB: mebibytes(memory?.heapBytes ?? null),
@@ -360,7 +333,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Sign `input` into place as the published app, with the certificate entries replaced. */
   async function sign(input: string, certificatesIn: ReadonlyArray<string>, pem: string, workspace: string) {
     const output = resolve(workspace, 'signed.apk');
     const replace = new Map(certificatesIn.map((name) => [name, Buffer.from(pem, 'utf8')]));
@@ -408,7 +380,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  /** Check what was uploaded before the job starts, so the administrator hears about a wrong file at once. */
   async function inspect(path: string): Promise<Plan> {
     const upload = await apk.inspect(path);
 
@@ -466,7 +437,6 @@ const make = Effect.gen(function* () {
     void patch(next.path, next.workspace, next.plan, signal);
   }
 
-  /** Start a job, or hold it while the Java tools it needs download, when this system supports them. */
   async function queue(next: Job) {
     const tools = await toolchain.state();
 
@@ -518,7 +488,6 @@ const make = Effect.gen(function* () {
         });
         finish();
 
-        // The upload that needs the tools continues on its own.
         const held = pending;
         pending = null;
 
@@ -639,7 +608,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Fetch the latest release from APKPure, save it like an upload, and patch it in the same job. */
   async function downloadLatest(signal: AbortSignal) {
     const workspace = await apk.workspace();
     const path = resolve(workspace, 'upload');
@@ -679,7 +647,6 @@ const make = Effect.gen(function* () {
       }
       plan = await inspect(path);
 
-      // The mirror serves Zwift's own app; an already patched one did not come from Zwift.
       if (plan.rekey.length > 0) {
         throw new Error(
           t('companion_apk_app_mismatch', { value1: standaloneCompanionPackage, value2: originalCompanionPackage }),
@@ -695,7 +662,6 @@ const make = Effect.gen(function* () {
       }
       const tools = await toolchain.state();
 
-      // Without the Java tools, the patch waits for them like an upload does.
       if (plan.rekey.length === 0 && (!tools.java || !tools.editor)) {
         finish();
         await queue({ path, workspace, plan, kind: 'download' });
@@ -722,7 +688,6 @@ const make = Effect.gen(function* () {
     await patch(path, workspace, plan, signal);
   }
 
-  /** Swap the certificate in the published app for the current one, as after a rotation. Needs no Java. */
   async function rekeyPublished() {
     const app = await published();
 
@@ -785,10 +750,6 @@ const make = Effect.gen(function* () {
         ? { path: appPath, filename: `zwift-companion-${app.versionName.replaceAll(/[^\w.-]/g, '')}-zluggish.apk` }
         : null;
     }),
-    /** Receive an upload and start patching it. Resolves once the file is checked; the job runs on. An upload that
-    needs the Java tools downloads them automatically when this system is supported. `allowed` says whether the
-    uploader may still publish once the bytes are in, as a session can be revoked while they arrive.
-    */
     upload: Effect.fn('CompanionService.upload')(function* (
       body: ReadableStream<Uint8Array>,
       name: string,
@@ -836,7 +797,6 @@ const make = Effect.gen(function* () {
           await keepOriginal(path, name);
           job.info('original_saved', 'Saved the upload to build from again', { upload: name, folder: originalFolder });
         } catch (error) {
-          // The upload still patches; only building it again later needs the saved copy.
           log.warn('companion.original_not_saved', 'Could not save the Zwift Companion upload', {
             error: error instanceof Error ? error : String(error),
           });
@@ -846,7 +806,6 @@ const make = Effect.gen(function* () {
 
       return yield* Effect.promise(adminStatus);
     }),
-    /** Download the latest release from APKPure and patch it. Resolves once the job starts. */
     fetchLatest: Effect.fn('CompanionService.fetchLatest')(function* () {
       if (activity?.state === 'running') {
         throw new ApplicationError({
@@ -856,13 +815,11 @@ const make = Effect.gen(function* () {
       }
       serverCertificate();
       yield* Effect.promise(discardPending);
-      // The steps after inspection depend on what APKPure serves; a single APK is the usual case.
       const signal = begin('download', ['download', 'inspect', 'decode', 'patch', 'build', 'sign', 'publish']);
       void downloadLatest(signal);
 
       return yield* Effect.promise(adminStatus);
     }),
-    /** Patch the saved upload again, as after a failed build or for a new signing setup. */
     rebuild: Effect.fn('CompanionService.rebuild')(function* () {
       if (activity?.state === 'running') {
         throw new ApplicationError({

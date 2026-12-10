@@ -17,7 +17,6 @@ const make = Effect.gen(function* () {
     return repositories.connectionsRepository.read(...args);
   });
 
-  /** Saved credentials, or `unreadable` when the credentials key cannot decrypt them. */
   const inspect = Effect.fn('ConnectionsService.inspect')(function* (
     ...[player, service]: Parameters<Connections['read']>
   ) {

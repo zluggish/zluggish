@@ -5,14 +5,10 @@ import { Repositories } from '#src/repositories';
 import type { User } from '#src/repositories/accounts.repository';
 import { resolve } from 'node:path';
 
-/** A rider's sign-in identity: the identity changes when the password, role or access changes. */
 function identityOf(rider: User) {
   return `${rider.player_id}:${rider.auth_version}`;
 }
 
-/** The enabled rider with a password whose identity this is, looked up with get; malformed identities
-never reach the lookup.
-*/
 function resolveIdentity(identity: string, get: (id: number) => User | null): User | null {
   if (!/^\d+:\d+$/.test(identity)) {
     return null;
@@ -23,9 +19,6 @@ function resolveIdentity(identity: string, get: (id: number) => User | null): Us
   return rider && rider.enabled === 1 && rider.pass_hash && rider.auth_version === version ? rider : null;
 }
 
-/** Open the account database in a storage folder. The returned store is synchronous: transactions
-must not yield, so the account and repository calls stay plain functions.
-*/
 function open(storage: string) {
   const repositories = new Repositories(storage);
   const { db } = repositories;
@@ -44,7 +37,6 @@ function open(storage: string) {
     return repository.byUsername(username);
   }
 
-  /** Store the sign-in time. It does not edit the account, so the revision stays the same. */
   function recordLogin(id: number) {
     repository.recordLogin(id, Date.now());
   }
@@ -55,7 +47,6 @@ function open(storage: string) {
 
   const identity = (value: string) => resolveIdentity(value, get);
 
-  /** Direct creation for tests and offline tools. Riders are otherwise created only in the management area. */
   async function create(name: string, password: string, username?: string): Promise<User> {
     const displayName = name.trim();
 
@@ -63,7 +54,6 @@ function open(storage: string) {
       throw new ConfigError(t('auth_name_length_invalid'));
     }
 
-    // Every rider has a password; the launcher can remember it per computer instead.
     if (!password) {
       throw new ConfigError(t('auth_password_required'));
     }
@@ -123,7 +113,6 @@ function open(storage: string) {
   }
 
   async function verify(rider: User, password: string) {
-    // Spend the same hashing work as a real check, so timing does not reveal the account state.
     if (!rider.enabled || !rider.pass_hash) {
       await repositories.cryptoRepository.hashPassword(password);
 
@@ -194,7 +183,6 @@ function open(storage: string) {
   };
 }
 
-/** The account database and its repositories, shared by every service. */
 export class AccountsService extends Context.Service<AccountsService, ReturnType<typeof open>>()(
   'zluggish/AccountsService',
 ) {

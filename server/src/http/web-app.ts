@@ -40,7 +40,6 @@ import { packageRoot, packageVersion, supportedZwiftVersion } from '#src/config/
 
 export type WebEnv = { Variables: { sessionId: string; csrf: string } };
 
-/** The only requests a rider with a one-time password may make until they choose their own. */
 const passwordChangeRoutes = new Set([
   'GET /api/setup',
   'GET /api/me',
@@ -49,7 +48,6 @@ const passwordChangeRoutes = new Set([
   'DELETE /api/session',
 ]);
 
-/** Matches the public URL exactly, or else the host only: a TLS proxy forwards https requests over http. */
 function sameOrigin(origin: string | undefined, url: string, publicUrl: string | null) {
   if (publicUrl) {
     return origin === publicUrl;
@@ -62,17 +60,12 @@ function sameOrigin(origin: string | undefined, url: string, publicUrl: string |
   }
 }
 
-/** An IPv4 client written as IPv4-mapped IPv6 counts as the same client. */
 function plainAddress(address: string) {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
 
   return mapped ?? address.toLowerCase();
 }
 
-/** The address that sign-in attempts are counted by. Behind a configured trusted proxy this is the client address
-the proxy forwards. A forwarded header from any other peer is ignored, and a missing or malformed one leaves the
-request counted under the proxy's own address.
-*/
 function attemptAddress(trustedProxy: HttpRuntime['config']['network']['web']['trustedProxy']) {
   if (!trustedProxy) {
     return peerAddress;
@@ -99,7 +92,6 @@ function attemptAddress(trustedProxy: HttpRuntime['config']['network']['web']['t
       return peer;
     }
 
-    // A proxy appends the address it received the request from, so only the last entry is the proxy's own word.
     const forwarded = c.req.header(trustedProxy.header)?.split(',').at(-1)?.trim() ?? '';
 
     return isIP(forwarded) ? plainAddress(forwarded) : peer;
@@ -114,9 +106,6 @@ export function createWebApp(runtime: HttpRuntime) {
   const durability = runtime.effects.runSync(DurabilityService);
   const sessions = runtime.effects.runSync(WebSessionsService);
   const attempts = new Map<string, { count: number; until: number }>();
-  // Password checks per account, from any number of addresses, as on the game listener. Signing in and checking the
-  // password of a signed-in account use separate budgets: guesses at sign-in cannot stop a signed-in owner from
-  // changing their password, and guesses through a borrowed session cannot stop the owner from signing in.
   const signInAttempts = new AttemptBudget<string>();
   const sessionAttempts = new AttemptBudget<number>();
   const cookie = 'zluggish_web_session';
@@ -132,7 +121,6 @@ export function createWebApp(runtime: HttpRuntime) {
     maxAge: 86_400,
   });
 
-  // A pre-authentication request fails if the caller's session changed while the password work ran.
   const unchanged = (c: Context<WebEnv>) => {
     const id = c.get('sessionId');
     const before = id ? sessions.sessions.get(id) : undefined;
@@ -140,10 +128,8 @@ export function createWebApp(runtime: HttpRuntime) {
     return () => !id || sessions.sessions.get(id) === before;
   };
 
-  /** The Companion app upload: raw APK bytes, streamed to disk. */
   const companionUpload = (c: Context<WebEnv>) => c.req.method === 'PUT' && c.req.path === '/api/manage/companion/app';
 
-  /** Checks, once a streamed upload's bytes are in, that its session still belongs to an administrator. */
   const stillAdministrator = (c: Context<WebEnv>) => {
     const id = c.get('sessionId');
     const identity = sessions.sessions.get(id)?.identity;
@@ -154,13 +140,10 @@ export function createWebApp(runtime: HttpRuntime) {
       runtime.effects.runSync(sessions.user(id))?.role === 'administrator';
   };
 
-  /** One piece of a Zwift for Android upload: raw bytes, streamed to disk and counted there. */
   const androidChunk = (c: Context<WebEnv>) =>
     c.req.method === 'PUT' && /^\/api\/manage\/zwift-android\/uploads\/[^/]+$/.test(c.req.path);
 
   app.use('*', async (c: Context<WebEnv, string>, next: Next) => {
-    // Raw uploads are streamed to disk and counted there. bodyLimit would hold the whole file in memory before the
-    // administrator check below runs, so only the declared length is checked here.
     if (androidChunk(c) || companionUpload(c)) {
       const length = Number(c.req.header('Content-Length'));
 
@@ -175,8 +158,6 @@ export function createWebApp(runtime: HttpRuntime) {
       return next();
     }
 
-    // bodyLimit reads a body sent without Content-Length into memory before the session and CSRF checks, so the
-    // larger caps are only for callers who are already signed in.
     const upload = c.req.method === 'POST' && c.req.path === '/api/me/import';
     const avatar =
       c.req.method === 'PUT' &&
@@ -203,8 +184,6 @@ export function createWebApp(runtime: HttpRuntime) {
   });
   app.get('/health', (c) => c.json({ name: 'zluggish', version: packageVersion(), status: 'ok' }));
 
-  // A launcher's Cloudflare Access sign-in. Access has checked the person before the request gets here; the
-  // token it adds says who, and the launcher gets a one-time ticket for that email back on secure.zwift.com.
   app.get('/launcher/link', async (c) => {
     const access = runtime.effects.runSync(AccessGroupsService);
 
@@ -224,12 +203,10 @@ export function createWebApp(runtime: HttpRuntime) {
   });
 
   app.use('/api/*', async (c: Context<WebEnv>, next: Next) => {
-    // This listener accepts only its own opaque session store. Bearer tokens are never used.
     const id = getCookie(c, cookie);
     const session = runtime.effects.runSync(sessions.find(id));
     let token = session?.csrf ?? getCookie(c, csrfCookie);
 
-    // Anonymous requests get a double-submit token and allocate nothing on the server.
     if (!session && !/^[\w-]{43}$/.test(token ?? '')) {
       token = runtime.effects.runSync(sessions.token());
       setCookie(c, csrfCookie, token, cookieOptions(c));
@@ -278,16 +255,12 @@ export function createWebApp(runtime: HttpRuntime) {
       attempts.set(key, limit);
     }
 
-    // A rider with a one-time password reaches only what choosing their own password needs.
     const signedIn = session ? accounts.identity(session.identity) : null;
 
     if (signedIn?.password_change_required && !passwordChangeRoutes.has(`${c.req.method} ${c.req.path}`)) {
       throw new ApplicationError({ status: 403, message: t('password_change_required') });
     }
 
-    // A body can take as long as the client likes to arrive. Read it first, then check that the session survived
-    // it, so a write held open across a password change, disable or sign-out is refused. The streamed app
-    // uploads check again once their bytes are in.
     if (session && signedIn && !['GET', 'HEAD'].includes(c.req.method) && !companionUpload(c) && !androidChunk(c)) {
       await c.req.arrayBuffer();
 
@@ -305,7 +278,6 @@ export function createWebApp(runtime: HttpRuntime) {
     return c.json({ message: t('accounts_password_rate_limit') }, 429);
   };
 
-  /** The account behind the caller's web session, if it is still valid. */
   const sessionUser = (c: Context<WebEnv>) => {
     const session = sessions.sessions.get(c.get('sessionId'));
 
@@ -374,7 +346,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
       const input = Schema.decodeUnknownSync(credentials)(yield* Effect.promise(() => c.req.json()));
 
-      // Keyed by login name whether or not the account exists, so the limit does not reveal which names exist.
       if (!signInAttempts.take(normalizeLoginName(input.username))) {
         return passwordRateLimited(c);
       }
@@ -439,7 +410,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
       const user = sessionUser(c);
 
-      // Administrators are not asked for their current password, so only other riders spend attempts.
       if (user && user.role !== 'administrator' && !sessionAttempts.take(user.player_id)) {
         return passwordRateLimited(c);
       }
@@ -539,7 +509,6 @@ export function createWebApp(runtime: HttpRuntime) {
     }),
   );
 
-  /** The certificate that the server presents, without its key. */
   const installable = Effect.fn('web.tls.installable')(function* (c: Context<WebEnv>) {
     const tls = yield* TlsService;
     yield* sessions.require(c.get('sessionId'));
@@ -557,7 +526,6 @@ export function createWebApp(runtime: HttpRuntime) {
       throw new ApplicationError({ status: 409, message: t('web_app_certificate_unavailable') });
     }
 
-    // A configured file may hold a chain. Take the first certificate only.
     const certificate = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(material.cert)?.[0];
 
     if (!certificate) {
@@ -842,7 +810,6 @@ export function createWebApp(runtime: HttpRuntime) {
       const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
       const id = BigInt(Schema.decodeUnknownSync(activityId)(c.req.param('id')));
 
-      // The game saves the ride again when it ends; deleting it underneath would lose the whole ride.
       if (yield* rideCompletionService.riding(player, id)) {
         throw new ApplicationError({ status: 409, message: t('activity_delete_in_progress') });
       }
@@ -1197,7 +1164,6 @@ export function createWebApp(runtime: HttpRuntime) {
         throw new ApplicationError({ status: 400, message: t('web_app_upload_file_required') });
       }
 
-      // The file's name, shown beside the saved upload. Only the last path segment, as browsers send.
       const name = (c.req.query('name') ?? '').split(/[\\/]/).pop()?.slice(0, 255) || 'upload';
 
       return c.json(yield* companion.upload(body, name, stillAdministrator(c)), 202);
@@ -1303,7 +1269,6 @@ export function createWebApp(runtime: HttpRuntime) {
     );
   }
 
-  // Launcher access groups: which Cloudflare emails see which riders in the launcher picker.
   const groupId = (c: Context<WebEnv>) =>
     Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id'));
 

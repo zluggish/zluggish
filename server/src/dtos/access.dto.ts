@@ -6,7 +6,6 @@ export function normalizeEmail(value: string) {
   return value.trim().toLowerCase();
 }
 
-/** A basic email shape, enough to tell an address from a placeholder or a typo. */
 export function isEmail(value: string) {
   return value.length <= 254 && /^[^\s@"<>]+@[^\s@"<>]+\.[^\s@"<>]+$/.test(value);
 }

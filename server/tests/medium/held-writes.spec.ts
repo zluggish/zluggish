@@ -42,9 +42,6 @@ async function riders(t: TestContext) {
   return { f, service, session, rider, invited };
 }
 
-/** Send the headers and half the body, and hold the rest until released. Resolves `reading` once the server
-has started reading the body, which is after it has identified the rider.
-*/
 function held(f: ReturnType<typeof runtimeFixture>, path: string, headers: Record<string, string>, body: Uint8Array) {
   const gate = Promise.withResolvers<void>();
   const reading = Promise.withResolvers<void>();
@@ -159,7 +156,6 @@ await test('a game API write held open across sign-out everywhere is refused and
   }
   assertNothingWritten(f, rider, invited);
 
-  // The same writes from a current token still work.
   const fresh = writes(f, f.accounts.get(rider.player_id)!, invited);
 
   for (const write of fresh) {

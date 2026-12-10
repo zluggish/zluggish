@@ -3,7 +3,6 @@ export type Device = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'other'
 export type Computer = Extract<Device, 'windows' | 'macos' | 'linux'>;
 export type Phone = Extract<Device, 'android' | 'ios'>;
 
-/** The system this browser runs on. iPadOS reports itself as a Mac with a touch screen. */
 export function detect(): Device {
   const agent = navigator.userAgent;
 

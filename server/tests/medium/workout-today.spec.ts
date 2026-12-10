@@ -16,7 +16,6 @@ const xml =
   '<Cooldown Duration="300" PowerLow="0.6" PowerHigh="0.4"/>' +
   '</workout></workout_file>';
 
-/** Store one synced Intervals.icu workout planned on `day`, the way the sync does. */
 function store(f: Awaited<ReturnType<typeof mediumFixture>>, id: number, day: string) {
   const entry = {
     provider: 'intervals-icu',

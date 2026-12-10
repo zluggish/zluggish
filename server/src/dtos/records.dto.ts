@@ -7,7 +7,6 @@ export const routeCompletionStatsSchema = Schema.Struct({
   last: Schema.NullOr(Schema.Finite),
 });
 
-/** The parts of a stored private meetup that race results need: its start and who may see it. */
 export const meetupAccessSchema = Schema.Struct({
   eventStart: IsoDateTime,
   organizerProfileId: Schema.Finite,

@@ -39,7 +39,6 @@ const isJsonArray = Schema.is(Schema.Array(Schema.Json));
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
-/** The browser gets a parsed outcome: a failure message, a bot reply, or plain success. */
 function outcome(status: string, result: JsonValue) {
   if (status !== 'complete') {
     return { status, ok: false, message: t('management_result_unknown') };
@@ -56,7 +55,6 @@ function outcome(status: string, result: JsonValue) {
   };
 }
 
-/** Operator configuration as read-only rows. The browser never receives secrets: paths only. */
 function configuration(value: JsonValue, prefix = ''): Array<[string, string]> {
   if (isJsonObject(value) && !Array.isArray(value)) {
     return Object.entries(value).flatMap(([key, item]) => configuration(item, prefix ? `${prefix}.${key}` : key));
@@ -65,7 +63,6 @@ function configuration(value: JsonValue, prefix = ''): Array<[string, string]> {
   return [[prefix, isJsonArray(value) ? value.join(', ') : String(value ?? '')]];
 }
 
-/** The result a completed operation recorded, returned again when its request is retried. */
 function recorded(prior: { result: string | null }) {
   if (prior.result === null) {
     throw new ApplicationError({ status: 409, message: t('operation_changed') });
@@ -74,7 +71,6 @@ function recorded(prior: { result: string | null }) {
   return JSON.parse(prior.result);
 }
 
-/** The answer to a delete, recorded so a retried request gets it again. */
 interface DeletedUser {
   player_id: number;
   username: string;
@@ -95,7 +91,6 @@ const make = Effect.gen(function* () {
 
   let passwordWork = 0;
 
-  /** Accounts with a password change in flight. */
   const changingPassword = new Set<number>();
 
   function account(player: number) {
@@ -142,7 +137,6 @@ const make = Effect.gen(function* () {
     return setupDigest !== null && repositories.cryptoRepository.timingSafeEqual(digest, setupDigest);
   }
 
-  /** Lets the setup form check the key before asking for account details. */
   function checkSetupKey(key: string) {
     if (store.complete() || !keyValid(key)) {
       throw new ApplicationError({ status: 403, message: t('setup_refused') });
@@ -162,7 +156,6 @@ const make = Effect.gen(function* () {
     }
   }
 
-  /** Readable at a glance and over the phone: no 0, 1, I or O. 75 random bits in three groups of five. */
   function oneTimePassword() {
     const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     const letters = [...repositories.cryptoRepository.randomBytes(15)].map((byte) => alphabet[byte & 31]).join('');
@@ -310,14 +303,10 @@ const make = Effect.gen(function* () {
     Effect.runSync(sessions.session(id)).confirmedUntil = Date.now() + 900_000;
   }
 
-  /** Administrators can already set any password, so they skip the current one. A one-time
-  password is replaced by one the rider chooses, so the new password must differ from it.
-  */
   async function changeOwnPassword(id: string, current: string | undefined, password: string) {
     const user = Effect.runSync(sessions.require(id));
     const identity = context.accounts.identityOf(user);
 
-    // One change per account at a time, so one rider cannot hold every shared password slot.
     if (changingPassword.has(user.player_id)) {
       throw new ApplicationError({ status: 409, message: t('management_retry_later') });
     }
@@ -377,7 +366,6 @@ const make = Effect.gen(function* () {
 
       const user = insert(input, hash);
       const result = publicUser(user);
-      // The one-time password is in this response only. A retried request gets the user without it.
       store.record(actor.player_id, operation, 'create', user.player_id, fingerprint, result);
 
       return code ? { ...result, one_time_password: code } : result;
@@ -481,11 +469,9 @@ const make = Effect.gen(function* () {
       }
     }
 
-    // Like a new user's, a reset one-time password is in this response only, never in the recorded result.
     return committed && code ? { ...result, one_time_password: code } : result;
   }
 
-  /** What the confirmation lists before an administrator deletes a rider. */
   function footprint(id: string, player: number) {
     Effect.runSync(sessions.require(id, true));
     const target = account(player);
@@ -503,9 +489,6 @@ const make = Effect.gen(function* () {
     };
   }
 
-  /** Removes the account and everything the rider made, then a job removes the rider folder.
-  A deleted player ID is never given to a new rider.
-  */
   function remove(id: string, targetId: number, raw: unknown) {
     const input = Schema.decodeUnknownSync(deleteUserRequest)(raw);
     let removed = false;
@@ -625,12 +608,10 @@ const make = Effect.gen(function* () {
     };
   }
 
-  /** The game and the Companion app read the same file. */
   function avatarPath(player: number) {
     return resolve(context.profiles.folder(player), 'avatarLarge.jpg');
   }
 
-  /** Changes with each upload, so the browser does not show a cached photo. */
   function avatarVersion(player: number) {
     const path = avatarPath(player);
 
@@ -777,7 +758,6 @@ const make = Effect.gen(function* () {
     }
     const fingerprint = fingerprintNow({ action, input });
 
-    // The retry check and the intent share one transaction, so a duplicate request never dispatches twice.
     const { actor, prior } = store.transaction(() => {
       const actor = Effect.runSync(sessions.require(id, true));
       const prior = store.operation(actor.player_id, input.operation);
@@ -807,7 +787,6 @@ const make = Effect.gen(function* () {
     try {
       Effect.runSync(sessions.require(id, true));
     } catch (error) {
-      // A known result: the operation did not run. A retry returns it and never dispatches.
       store.finishOperation(actor.player_id, input.operation, {
         error: t('management_confirmation_required'),
       });
@@ -972,7 +951,6 @@ const make = Effect.gen(function* () {
     issueSetupKey: Effect.fn('ManagementService.issueSetupKey')(function* () {
       return issueSetupKey();
     }),
-    /** Lets the setup form check the key before asking for account details. */
     checkSetupKey: Effect.fn('ManagementService.checkSetupKey')(function* (key: string) {
       return checkSetupKey(key);
     }),
@@ -992,7 +970,6 @@ const make = Effect.gen(function* () {
     confirm: Effect.fn('ManagementService.confirm')(function* (id: string, password: string) {
       return yield* Effect.promise(() => confirm(id, password));
     }),
-    /** Administrators can already set any password, so they skip the current one. */
     changeOwnPassword: Effect.fn('ManagementService.changeOwnPassword')(function* (
       id: string,
       current: string | undefined,
@@ -1029,11 +1006,9 @@ const make = Effect.gen(function* () {
     ownProfile: Effect.fn('ManagementService.ownProfile')(function* (id: string, player?: number) {
       return ownProfile(id, player);
     }),
-    /** The game and the Companion app read the same file. */
     avatarPath: Effect.fn('ManagementService.avatarPath')(function* (player: number) {
       return avatarPath(player);
     }),
-    /** Changes with each upload, so the browser does not show a cached photo. */
     avatarVersion: Effect.fn('ManagementService.avatarVersion')(function* (player: number) {
       return avatarVersion(player);
     }),
@@ -1076,7 +1051,6 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => serverOperation(id, action, raw, flush, dispatch));
     }),
-    /** Operator configuration as read-only rows. The browser never receives secrets: paths only. */
     configuration: Effect.fn('ManagementService.configuration')(function* (value: JsonValue, prefix: string = '') {
       return configuration(value, prefix);
     }),

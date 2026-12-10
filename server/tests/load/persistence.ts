@@ -5,10 +5,6 @@ import { JobsService } from '#src/services/jobs.service';
 import { DurabilityService } from '#src/services/durability.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { SettingsService } from '#src/services/settings.service';
-// Repeatable persistence and riding-latency load test. Run with `pnpm test:load`.
-// It drives the riding path in process, finishes a group of riders at once while
-// others keep riding, and can add a slow disk, large media and a slow provider.
-// Pass --backup-mb to stage that much data for a backup during the completion phase.
 import { makeAppRuntime } from '#src/layers';
 import { validateConfig } from '#src/config/index';
 import { packageRoot } from '#src/config/load';
@@ -50,8 +46,6 @@ const { values } = parseArgs({
     'media-mb': { type: 'string', default: '32' },
     'phase-seconds': { type: 'string', default: '8' },
     'long-reader': { type: 'boolean', default: false },
-    // macOS fsync() does not flush the drive cache; F_FULLFSYNC does. SQLite uses it
-    // with this pragma, which makes each commit pay a real flush.
     'full-fsync': { type: 'boolean', default: false },
     storage: { type: 'string' },
     output: { type: 'string' },
@@ -74,8 +68,6 @@ const sleep = (ms: number) =>
     setTimeout(done, ms);
   });
 
-// A slow disk delays every flush. Synchronous flushes block the caller, just as a
-// slow fsync does; asynchronous flushes wait off the main thread.
 if (slowDisk > 0) {
   const wait = new Int32Array(new SharedArrayBuffer(4));
   const fsyncSync = fs.fsyncSync;
@@ -152,7 +144,6 @@ const sessions = SessionsService.open(accounts);
 const config = validateConfig({
   storageDir: storage,
   logging: { level: 'ERROR', rideProgressIntervalSeconds: 0 },
-  // A short interval puts several ride recovery checkpoints in each phase.
   recovery: { checkpointSeconds: 5 },
 });
 
@@ -271,7 +262,6 @@ runtime.effects.runSync(JobsService.use((service) => service.start(250)));
 
 metrics.monitorEventLoop();
 
-// Each rider sends one state per second, spread across the second like real clients.
 const driver = setInterval(() => {
   const slot = Math.floor(performance.now() / 50) % 20;
 
@@ -387,7 +377,6 @@ await phase('completion', async () => {
     await app.request(url.pathname + url.search, { method: 'PUT', body: new Uint8Array(mediaBytes) });
   };
 
-  // A long reader keeps a snapshot open across the burst; checkpoints cannot pass it.
   const reader = values['long-reader'] ? new DatabaseSync(resolve(storage, 'zluggish.db'), { readOnly: true }) : null;
   reader?.exec('BEGIN');
   reader?.prepare('SELECT count(*) FROM activity').get();
@@ -397,7 +386,6 @@ await phase('completion', async () => {
   reader?.close();
 });
 
-// Post-commit work (power curves, exports, charts, deliveries) runs while riders ride.
 await phase('jobs', async () => {
   while (runtime.effects.runSync(JobsService.use((jobs) => jobs.busy()))) {
     await sleep(100);
