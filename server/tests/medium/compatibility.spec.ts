@@ -317,7 +317,9 @@ await test('race summary derives meetup durations and avatars without changing s
   new AssetFiles().writeDurable(resolve(f.profiles.folder(user.player_id), 'avatarLarge.jpg'), Buffer.from('avatar'));
   f.accounts.db
     .prepare('INSERT INTO private_event(id,json) VALUES (42,?)')
-    .run(JSON.stringify({ eventStart: '2026-11-13T12:00:00Z' }));
+    .run(
+      JSON.stringify({ eventStart: '2026-11-13T12:00:00Z', organizerProfileId: user.player_id, invitedProfileIds: [] }),
+    );
   const worldTime = BigInt(Date.parse('2026-11-13T12:01:00Z')) - 1_414_016_074_397n;
 
   const response = await f.app.request('/api/race-results', {
