@@ -341,3 +341,47 @@ await test('Matrix bridge prefixes rider names, handles commands and stops after
   await sleep(10);
   assert.equal(sent.length, 4);
 });
+
+await test('Matrix bridge never reposts room chat to the bridges, even from an author named Server', async (t) => {
+  const f = runtimeFixture(t);
+  const user = await f.accounts.create('Matrix Rider', 'test-password');
+  const sent: Array<string> = [];
+  const other: Array<[string, string | undefined]> = [];
+
+  const runtime: RepositoryContext = {
+    ...f,
+    config: validateConfig({ storageDir: f.config.storageDir, integrations: { matrix: {} } }),
+  };
+
+  const bridge = Effect.runSync(
+    matrixService(runtime).bridge({
+      send: (content) => {
+        sent.push(content);
+
+        return Promise.resolve();
+      },
+      presence: () => {},
+      close: () => Promise.resolve(),
+    }),
+  );
+  runtime.bridges = [
+    bridge,
+    {
+      send: (content, sender) => {
+        other.push([content, sender]);
+      },
+      online: () => {},
+      close: () => Promise.resolve(),
+    },
+  ];
+  t.after(() => bridge.close());
+
+  f.world.online.set(BigInt(user.player_id), create(PlayerStateSchema));
+  bridge.receive('Server', 'Maintenance notice');
+  await sleep(10);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(other, []);
+  const update = f.world.updates.get(BigInt(user.player_id))?.[0];
+  assert.ok(update);
+  assert.equal(fromBinary(SocialPlayerActionSchema, update.payload).message, 'Maintenance notice');
+});
