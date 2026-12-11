@@ -6,7 +6,7 @@ description: Run the Zluggish admin CLI natively or with Docker Compose.
 
 # Admin CLI
 
-The CLI manages the configuration, user settings, legacy migrations, account recovery and storage. It works directly on the configuration files and the storage. It does not connect to a running server, and it does not start one.
+The CLI manages the configuration, user settings, legacy migrations, account recovery and storage, and creates RoboPacers. It works directly on the configuration files and the storage. It does not connect to a running server, and it does not start one.
 
 Run the commands from the repository root. Replace the sample paths and the rider ID `1` with your values.
 
@@ -117,3 +117,4 @@ Commands return `0` when they succeed and `2` when they fail. Node.js can also s
 - [Rider settings commands](settings.md)
 - [Account commands](accounts.md)
 - [Storage and upload commands](storage.md)
+- [RoboPacer commands](robopacer.md)
