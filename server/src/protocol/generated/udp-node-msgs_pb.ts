@@ -366,11 +366,15 @@ export type PlayerState = Message<"PlayerState"> & {
   sport: Sport;
 
   /**
+   * OBSOLETE_route_distance
+   *
    * @generated from field: optional float ps_f32 = 32;
    */
   psF32: number;
 
   /**
+   * time_gap
+   *
    * @generated from field: optional uint32 ps_f33 = 33;
    */
   psF33: number;
@@ -388,14 +392,14 @@ export type PlayerState = Message<"PlayerState"> & {
   world: number;
 
   /**
-   * = f(BikeEntity.field_2a28) BikeEntity::CreateNewPacket
+   * route_checkpoint_index = f(BikeEntity.field_2a28) BikeEntity::CreateNewPacket
    *
    * @generated from field: optional uint32 ps_f36 = 36;
    */
   psF36: number;
 
   /**
-   * = f(BikeEntity.field_2a28) BikeEntity::CreateNewPacket
+   * route_decision_index = f(BikeEntity.field_2a28) BikeEntity::CreateNewPacket
    *
    * @generated from field: optional uint32 ps_f37 = 37;
    */

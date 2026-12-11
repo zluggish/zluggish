@@ -17,6 +17,7 @@ import { RiderRepository, SettingsStore } from '#src/repositories/settings.repos
 import { decodeOverrides, decodeSettingKey } from '#src/dtos/settings.dto';
 import { AccountsService } from '#src/services/auth.service';
 import { RetentionService } from '#src/services/retention.service';
+import { robopacerCommand } from '#src/cli/robopacer';
 import { SettingsService } from '#src/services/settings.service';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,7 +29,57 @@ const decodeId = Schema.decodeUnknownSync(PositiveIntFromString);
 
 export const HELP = t('cli_usage');
 
+function locate(config: string | undefined, storageDir: string | undefined) {
+  const containerStorage = process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
+
+  const containerConfig = containerStorage
+    ? resolve(storageDir ?? process.env.ZLUGGISH_STORAGE_DIR ?? containerStorage, 'zluggish.config.ts')
+    : undefined;
+
+  const selected = selectConfigPath(
+    config ??
+      (process.env.ZLUGGISH_CONFIG === undefined && containerConfig && existsSync(containerConfig)
+        ? containerConfig
+        : undefined),
+  );
+
+  const storage = resolve(
+    storageDir ?? process.env.ZLUGGISH_STORAGE_DIR ?? containerStorage ?? resolve(packageRoot(), '../storage'),
+  );
+
+  return { selected, storage };
+}
+
+async function robopacersDirectory(config: string | undefined, storageDir: string | undefined) {
+  const { selected, storage } = locate(config, storageDir);
+  const options: LoadOptions = { path: selected };
+
+  if (storageDir !== undefined) {
+    options.storageDir = storage;
+  }
+  const loaded = existsSync(selected) ? await loadConfig(options) : null;
+
+  return resolve(loaded?.config.storageDir ?? storage, 'robopacers');
+}
+
 export async function run(argv: Array<string>, output: (message: string) => void = console.log): Promise<number> {
+  const {
+    positionals: [first],
+  } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: false,
+    options: { config: { type: 'string' }, 'storage-dir': { type: 'string' } },
+  });
+
+  if (first === 'robopacer') {
+    return robopacerCommand(argv, {
+      assets: resolve(packageRoot(), '../assets'),
+      robopacers: robopacersDirectory,
+      output,
+    });
+  }
+
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -61,25 +112,9 @@ export async function run(argv: Array<string>, output: (message: string) => void
   if (extra.length > 0) {
     throw new ConfigError(t('unexpected_arguments'));
   }
-  const containerStorage = process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
-
-  const containerConfig = containerStorage
-    ? resolve(values['storage-dir'] ?? process.env.ZLUGGISH_STORAGE_DIR ?? containerStorage, 'zluggish.config.ts')
-    : undefined;
-
-  const selected = selectConfigPath(
-    values.config ??
-      (process.env.ZLUGGISH_CONFIG === undefined && containerConfig && existsSync(containerConfig)
-        ? containerConfig
-        : undefined),
-  );
-
-  let storage = resolve(
-    values['storage-dir'] ??
-      process.env.ZLUGGISH_STORAGE_DIR ??
-      containerStorage ??
-      resolve(packageRoot(), '../storage'),
-  );
+  const located = locate(values.config, values['storage-dir']);
+  const selected = located.selected;
+  let storage = located.storage;
 
   if (group === 'accounts') {
     if (values['storage-dir'] === undefined && !process.env.ZLUGGISH_STORAGE_DIR && existsSync(selected)) {
