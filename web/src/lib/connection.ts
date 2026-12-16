@@ -31,14 +31,34 @@ function disconnected() {
   publish();
 }
 
+function requestSignal(signal: RequestInit['signal']) {
+  const timeout = AbortSignal.timeout(30_000);
+
+  if (!signal) {
+    return timeout;
+  }
+
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([signal, timeout]);
+  }
+
+  if (signal.aborted) {
+    return signal;
+  }
+
+  const controller = new AbortController();
+  const options = { once: true, signal: controller.signal };
+  signal.addEventListener('abort', () => controller.abort(signal.reason), options);
+  timeout.addEventListener('abort', () => controller.abort(timeout.reason), options);
+
+  return controller.signal;
+}
+
 export async function request(url: string, init: RequestInit = {}) {
   let response: Response;
 
   try {
-    response = await fetch(url, {
-      ...init,
-      signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
-    });
+    response = await fetch(url, { ...init, signal: requestSignal(init.signal) });
   } catch (error) {
     if (init.signal?.aborted) {
       throw error;

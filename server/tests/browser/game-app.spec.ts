@@ -238,6 +238,16 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
+await test('the launcher signs in without AbortSignal.any', async (t) => {
+  const f = await browserFixture(t);
+  const rider = await f.accounts.create('Legacy Rider', 'test-password');
+  const page = await f.browser.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(AbortSignal, 'any', { value: undefined });
+  });
+  await signIn(page, f.origin, rider.player_id);
+});
+
 await test('a session change locks the dashboard instead of acting as another user', async (t) => {
   const f = await browserFixture(t);
   const rider = await f.accounts.create('Locked Rider', 'test-password');
