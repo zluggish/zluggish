@@ -181,6 +181,8 @@ export default defineConfig({
       intervals: { enabled: true },
       // Upload finished activities to Zwift.
       zwift: { enabled: false },
+      // Upload finished activities to Kondis when it is connected.
+      kondis: { enabled: true },
       // Strava upload method: 'paid' or 'free'.
       strava: { method: 'paid' },
       // Garmin device identity and activity photos are independently opt-in.

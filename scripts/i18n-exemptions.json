@@ -61,6 +61,11 @@
   },
   {
     "file": "web/src/app/Connections.svelte",
+    "value": "kondis",
+    "reason": "Stable API integration identifier."
+  },
+  {
+    "file": "web/src/app/Connections.svelte",
     "value": "trainingpeaks",
     "reason": "Stable API integration identifier."
   },
@@ -548,5 +553,10 @@
     "file": "server/src/repositories/logging.repository.ts",
     "value": "{value1} repeats suppressed",
     "reason": "Server console log text, which is not translated."
+  },
+  {
+    "file": "server/src/services/uploads.service.ts",
+    "value": "Bearer {value1}",
+    "reason": "HTTP Authorization scheme sent to Kondis."
   }
 ]

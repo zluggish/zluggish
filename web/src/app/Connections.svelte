@@ -12,6 +12,7 @@
     garminPhotos = $bindable(),
     garminDevice = $bindable(),
     intervalsUpload = $bindable(),
+    kondisUpload = $bindable(),
     bridgeFolder = $bindable(),
     saved,
     save,
@@ -21,18 +22,20 @@
     garminPhotos: boolean;
     garminDevice: boolean;
     intervalsUpload: boolean;
+    kondisUpload: boolean;
     bridgeFolder: string;
     saved: {
       stravaMethod: string;
       garminPhotos: boolean;
       garminDevice: boolean;
       intervalsUpload: boolean;
+      kondisUpload: boolean;
       bridgeFolder: string;
     };
     save: () => Promise<void>;
   } = $props();
 
-  type Provider = 'strava' | 'garmin' | 'intervals';
+  type Provider = 'strava' | 'garmin' | 'intervals' | 'kondis';
 
   type Integration = Provider | 'trainingpeaks';
 
@@ -50,6 +53,7 @@
     strava: connectionSchema,
     garmin: connectionSchema,
     intervals: connectionSchema,
+    kondis: connectionSchema,
   });
 
   const jobsResponse = z.object({
@@ -77,7 +81,7 @@
   type GarminDevices = z.infer<typeof garminDevicesSchema>;
 
   let connections = $state<Record<Provider, Connection> | null>(null);
-  let secrets = $state<Record<Provider, string>>({ strava: '', garmin: '', intervals: '' });
+  let secrets = $state<Record<Provider, string>>({ strava: '', garmin: '', intervals: '', kondis: '' });
   let cookie = $state('');
   let cookieStatus = $state<'unchecked' | 'checking' | 'valid' | 'invalid' | 'error'>('unchecked');
 
@@ -167,6 +171,7 @@
     { name: 'strava', title: t('connections_strava_title') },
     { name: 'garmin', title: t('connections_garmin_title') },
     { name: 'intervals', title: t('intervals_icu') },
+    { name: 'kondis', title: t('kondis') },
     { name: 'trainingpeaks', title: t('connections_trainingpeaks_title') },
   ];
 
@@ -174,6 +179,7 @@
     strava: { username: t('client_id'), secret: t('client_secret') },
     garmin: { username: t('email'), secret: t('password') },
     intervals: { username: t('athlete_id'), secret: t('api_key') },
+    kondis: { username: t('kondis_address'), secret: t('api_key') },
   };
 
   function status(name: Integration, all: Record<Provider, Connection>) {
@@ -358,6 +364,47 @@
       }
 
       message = t('intervals_upload_saved');
+    });
+  }
+
+  function saveKondisUpload() {
+    void run(async () => {
+      try {
+        await save();
+      } catch (error) {
+        kondisUpload = saved.kondisUpload;
+        throw error;
+      }
+
+      message = t('kondis_upload_saved');
+    });
+  }
+
+  function testKondis() {
+    void run(async () => {
+      const result = await api(
+        z.object({
+          valid: z.boolean(),
+          reason: z.enum(['invalid_token', 'insufficient_scope', 'session_required']).optional(),
+        }),
+        '/api/me/connections/kondis/test',
+        'POST',
+        {},
+      );
+
+      if (result.reason === 'insufficient_scope') {
+        throw new Error(t('kondis_key_insufficient_scope'));
+      }
+
+      if (result.reason === 'session_required') {
+        throw new Error(t('kondis_key_session_required'));
+      }
+
+      if (!result.valid) {
+        throw new Error(t('kondis_key_invalid_token'));
+      }
+
+      message = t('kondis_key_accepted');
     });
   }
 
@@ -753,6 +800,17 @@
             <button disabled={busy} onclick={saveDevice}>{t('garmin_device_save')}</button>
           </div>
         {/if}
+      {:else if open === 'kondis'}
+        <p class="muted">{t('connections_kondis_hint')}</p>
+        {@render credentials('kondis')}
+        <label class="check"
+          ><input type="checkbox" bind:checked={kondisUpload} disabled={busy} onchange={saveKondisUpload} />
+          {t('kondis_upload_activities')}</label
+        >
+        <div class="actions">
+          <button disabled={busy || !connections.kondis.saved} onclick={testKondis}>{t('test_connection')}</button>
+          {@render disconnectButton('kondis')}
+        </div>
       {:else if open === 'intervals'}
         <p class="muted">{t('connections_intervals_credentials_hint')}</p>
         {@render credentials('intervals')}

@@ -95,6 +95,7 @@ export const riderSettingsSchema = section({
   uploads: section({
     intervals: section({ enabled: flag(true) }),
     zwift: section({ enabled: flag(false) }),
+    kondis: section({ enabled: flag(true) }),
     strava: section({ method: Schema.Enum(StravaMethod).pipe(withDefault('paid')) }),
     garmin: section({ device: section({ enabled: flag(false) }), photos: section({ enabled: flag(false) }) }),
   }),

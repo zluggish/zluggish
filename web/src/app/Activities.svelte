@@ -56,7 +56,7 @@
 
   type Detail = z.infer<typeof detailResponse>;
 
-  const provider = z.enum(['strava', 'freeStrava', 'garmin', 'runalyze', 'intervals', 'zwift']);
+  const provider = z.enum(['strava', 'freeStrava', 'garmin', 'runalyze', 'intervals', 'zwift', 'kondis']);
 
   type Provider = z.infer<typeof provider>;
 
@@ -66,6 +66,7 @@
         provider,
         state: z.enum(['pending', 'sending', 'sent', 'failed', 'ambiguous', 'cancelled']).nullable(),
         error: z.string().nullable(),
+        url: z.string().optional(),
       }),
     ),
   });
@@ -239,6 +240,7 @@
     runalyze: t('runalyze'),
     intervals: t('intervals_icu'),
     zwift: t('zwift'),
+    kondis: t('kondis'),
   };
 
   const contents = (provider: Provider, images: number) =>
@@ -250,6 +252,15 @@
             value2: images === 1 ? t('activities_upload_image_singular') : t('activities_upload_image_plural'),
           })
         : t('activities_upload_fit_only');
+
+  const kondisProblem = (error: string | null) =>
+    error === 'kondis_invalid_token'
+      ? t('activities_upload_kondis_invalid_token')
+      : error === 'kondis_insufficient_scope'
+        ? t('activities_upload_kondis_insufficient_scope')
+        : error === 'kondis_session_required'
+          ? t('activities_upload_kondis_session_required')
+          : null;
 
   const inFlight = (u: Upload) => u.state === 'pending' || u.state === 'sending';
   const uploaded = (u: Upload) => u.state === 'sent' || u.state === 'ambiguous';
@@ -566,6 +577,9 @@
             value1: a.imageIds.length ? t('activities_upload_images_suffix') : '',
           })}
       </p>
+      {#each list.filter((u) => u.url) as u (u.provider)}
+        <p><a href={u.url} target="_blank" rel="noreferrer">{t('view_on', { value1: services[u.provider] })}</a></p>
+      {/each}
       <div class="actions">
         <button
           type="button"
@@ -621,6 +635,14 @@
               )}
             </p>
           {/if}
+          {#each list.filter((u) => u.state === 'failed' && kondisProblem(u.error)) as u (u.provider)}
+            <p class="caution">
+              {kondisProblem(u.error)}
+              <a href="/integrations" onclick={(e) => open(e, '/integrations')}>{t('integrations')}</a>{t(
+                'activities_upload_retry_suffix',
+              )}
+            </p>
+          {/each}
           {#if uploadFailure}<p class="error" role="alert">{uploadFailure}</p>{/if}
           {#if chosen.length}
             <button class="primary" disabled={sending}

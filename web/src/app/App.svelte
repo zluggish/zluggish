@@ -128,6 +128,7 @@
   let garminPhotos = $state(false);
   let garminDevice = $state(false);
   let intervalsUpload = $state(true);
+  let kondisUpload = $state(true);
   let bridgeFolder = $state('');
 
   let search = $state('');
@@ -544,6 +545,7 @@
         body.overrides['uploads.garmin.device.enabled'] ?? body.defaults.uploads.garmin.device.enabled,
       ),
       intervalsUpload: Boolean(body.overrides['uploads.intervals.enabled'] ?? body.defaults.uploads.intervals.enabled),
+      kondisUpload: Boolean(body.overrides['uploads.kondis.enabled'] ?? body.defaults.uploads.kondis.enabled),
       bridgeFolder: String(
         body.overrides['workouts.trainingpeaks.bridgeFolder'] ?? body.defaults.workouts.trainingpeaks.bridgeFolder,
       ),
@@ -551,7 +553,8 @@
   }
 
   function applySettings(body: UserSettings) {
-    ({ ghosts, stravaMethod, garminPhotos, garminDevice, intervalsUpload, bridgeFolder } = preferences(body));
+    ({ ghosts, stravaMethod, garminPhotos, garminDevice, intervalsUpload, kondisUpload, bridgeFolder } =
+      preferences(body));
   }
 
   async function saveSettings() {
@@ -700,6 +703,7 @@
         'uploads.garmin.photos.enabled': garminPhotos,
         'uploads.garmin.device.enabled': garminDevice,
         'uploads.intervals.enabled': intervalsUpload,
+        'uploads.kondis.enabled': kondisUpload,
         'workouts.trainingpeaks.bridgeFolder': bridgeFolder,
       },
     };
@@ -2135,6 +2139,7 @@
             bind:garminPhotos
             bind:garminDevice
             bind:intervalsUpload
+            bind:kondisUpload
             bind:bridgeFolder
             saved={preferences(settings)}
             save={saveSettings}

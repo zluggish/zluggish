@@ -19,6 +19,7 @@ Live authorization and delivery for each service are not fully verified yet.
 - [Garmin Connect](integrations/garmin.md)
 - [Intervals.icu and planned workouts](integrations/intervals-icu.md)
 - [Official Zwift uploads and Runalyze](integrations/zwift-and-runalyze.md)
+- [Kondis](integrations/kondis.md)
 
 :::warning
 

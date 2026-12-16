@@ -1,5 +1,6 @@
 import { t } from '#src/i18n/index';
 import { IntervalsAthleteId } from '#src/dtos/intervals.dto';
+import { isKondisApiKey, kondisBaseUrl } from '#src/dtos/kondis.dto';
 import { AccountsService } from '#src/services/auth.service';
 import { WebSessionsService } from '#src/services/web-session.service';
 import { UploadsService } from '#src/services/uploads.service';
@@ -20,7 +21,7 @@ import type { HttpRuntime } from '#src/http/runtime';
 import type { WebEnv } from '#src/http/web-app';
 import { GARMIN_DEVICES, defaultSerial, deviceText, parseDeviceIdentity } from '#src/world/fit-device';
 
-const provider = Schema.Literals(['strava', 'garmin', 'intervals']);
+const provider = Schema.Literals(['strava', 'garmin', 'intervals', 'kondis']);
 
 const credentials = Strict({
   username: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
@@ -90,6 +91,7 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
           authorized: yield* documentsService.has(player, 'garth/oauth1_token.json'),
         },
         intervals: yield* saved(player, 'intervals'),
+        kondis: yield* saved(player, 'kondis'),
       });
     }),
   );
@@ -158,15 +160,29 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       const name = Schema.decodeUnknownSync(provider)(c.req.param('provider'));
       const input = Schema.decodeUnknownSync(credentials)(yield* Effect.promise(() => c.req.json()));
 
+      let username = input.username;
+
       if (name === 'intervals') {
         Schema.decodeUnknownSync(IntervalsAthleteId)(input.username);
+      } else if (name === 'kondis') {
+        username = kondisBaseUrl(input.username) ?? '';
+
+        if (!username) {
+          throw new ApplicationError({ status: 400, message: t('web_connections_kondis_url_invalid') });
+        }
+
+        if (input.secret && !isKondisApiKey(input.secret.trim())) {
+          throw new ApplicationError({ status: 400, message: t('web_connections_kondis_key_invalid') });
+        }
       }
-      const secret = input.secret || (yield* connectionsService.inspect(player, name)).credentials?.[1];
+      const secret =
+        (name === 'kondis' ? input.secret.trim() : input.secret) ||
+        (yield* connectionsService.inspect(player, name)).credentials?.[1];
 
       if (!secret) {
         throw new ApplicationError({ status: 400, message: t('web_connections_secret_required') });
       }
-      yield* connectionsService.save(player, name, [input.username, secret]);
+      yield* connectionsService.save(player, name, [username, secret]);
 
       return c.json({ ok: true });
     }),
@@ -328,6 +344,27 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
         .pipe(asProviderFailure(runtime, 503, t('web_connections_strava_connection_failed')));
 
       return c.json({ valid });
+    }),
+  );
+  appRoutes.post('/api/me/connections/kondis/test', (c) =>
+    Effect.gen(function* () {
+      const webSessionsService = yield* WebSessionsService;
+
+      const connectionsService = yield* ConnectionsService;
+
+      const uploadsService = yield* UploadsService;
+
+      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+
+      if (!(yield* connectionsService.has(player, 'kondis'))) {
+        throw new ApplicationError({ status: 400, message: t('web_connections_kondis_credentials_required') });
+      }
+
+      const result = yield* uploadsService
+        .kondisCheck(player)
+        .pipe(asProviderFailure(runtime, 503, t('web_connections_kondis_connection_failed')));
+
+      return c.json(result);
     }),
   );
   appRoutes.get('/api/me/workouts/today', (c) =>
