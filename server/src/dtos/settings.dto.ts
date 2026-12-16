@@ -6,6 +6,7 @@ export const overrideSchema = Schema.Struct({
   'ghosts.enabled': Schema.optional(Schema.Boolean),
   'uploads.intervals.enabled': Schema.optional(Schema.Boolean),
   'uploads.zwift.enabled': Schema.optional(Schema.Boolean),
+  'uploads.kondis.enabled': Schema.optional(Schema.Boolean),
   'uploads.strava.method': Schema.optional(Schema.Enum(StravaMethod)),
   'uploads.garmin.photos.enabled': Schema.optional(Schema.Boolean),
   'uploads.garmin.device.enabled': Schema.optional(Schema.Boolean),

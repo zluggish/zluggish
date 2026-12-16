@@ -1,5 +1,18 @@
 import { t } from '#src/i18n/index';
 import { isIntervalsAthleteId } from '#src/dtos/intervals.dto';
+import {
+  decodeKondisUpload,
+  isKondisLookup,
+  kondisBaseUrl,
+  kondisExternalId,
+  kondisFailure,
+  kondisGeneration,
+  kondisRefusal,
+  kondisSettled,
+  kondisStep,
+  parseKondisStep,
+} from '#src/dtos/kondis.dto';
+import type { KondisRefusal, KondisUpload } from '#src/dtos/kondis.dto';
 import { decodeIntervalsImport, intervalsActivityId } from '#src/dtos/remote-ids.dto';
 import { RuntimeContext } from '#src/context';
 import { UploadProvider, UploadState } from '#src/enum';
@@ -22,6 +35,7 @@ import { WorkoutsService } from '#src/services/workout.service';
 import { parseDeviceIdentity, patchDeviceIdentity } from '#src/world/fit-device';
 import { clearField, clone, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const isoDate = (value: string | null | undefined) =>
   value && /^\d{4}-\d{2}-\d{2}(?:[T ].*)?$/.test(value) && !Number.isNaN(Date.parse(value.slice(0, 10)))
@@ -37,7 +51,22 @@ export const automaticAmbiguousRetry: Record<UploadProvider, boolean> = {
   runalyze: false,
   intervals: false,
   zwift: false,
+  kondis: false,
 };
+
+export const kondisPolling = { delaysMs: [1000, 2000, 4000, 8000, 15_000, 30_000] };
+
+type KondisAccess = { baseUrl: string; authorization: string };
+
+function within(signal: AbortSignal | undefined, ms: number) {
+  return signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+}
+
+function fitName(activity: Pick<Activity, 'fitFilename'>, id: number | bigint) {
+  const base = activity.fitFilename.split(/[/\\]/).at(-1) ?? '';
+
+  return base.toLowerCase().endsWith('.fit') ? base : `zluggish-${id}.fit`;
+}
 
 type Attempt = { activity: number; provider: UploadProvider; token: string; delivery: Delivery; signal: AbortSignal };
 
@@ -51,6 +80,49 @@ async function checked(response: Response, code: string) {
     throw new DeliveryRefusedError({ code: `${code}_${response.status}` });
   }
   throw new Error(`${code}_${response.status}`);
+}
+
+async function kondisChecked(response: Response) {
+  if (response.ok) {
+    return response;
+  }
+  await response.body?.cancel();
+  const reason = kondisRefusal(response.status, response.headers.get('WWW-Authenticate'));
+
+  if (reason) {
+    throw new DeliveryRefusedError({ code: `kondis_${reason}` });
+  }
+
+  return checked(response, 'kondis');
+}
+
+async function kondisStatus(access: KondisAccess, upload: string, signal: AbortSignal | undefined) {
+  for (const delay of kondisPolling.delaysMs) {
+    try {
+      await sleep(delay, undefined, { signal });
+
+      const response = await fetch(`${access.baseUrl}/api/v1/uploads/${encodeURIComponent(upload)}`, {
+        headers: { Authorization: access.authorization, Accept: 'application/json' },
+        signal: within(signal, 10_000),
+      });
+
+      if (!response.ok) {
+        await response.body?.cancel();
+
+        return null;
+      }
+
+      const status = decodeKondisUpload(await response.json());
+
+      if (status === null || kondisSettled(status)) {
+        return status;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function pairedEvent(
@@ -78,13 +150,17 @@ const make = Effect.gen(function* () {
   const workoutsService = yield* WorkoutsService;
   const jobs = yield* JobsService;
 
-  function rememberRemote(attempt: Attempt | undefined, id: string | null) {
+  function rememberRemote(attempt: Attempt | undefined, id: string | null, step?: string) {
     if (!attempt || !id) {
       return;
     }
 
     try {
-      repositories.uploadsRepository.setRemote(attempt.activity, attempt.provider, attempt.token, id);
+      if (step) {
+        repositories.uploadsRepository.progress(attempt.activity, attempt.provider, attempt.token, step, id);
+      } else {
+        repositories.uploadsRepository.setRemote(attempt.activity, attempt.provider, attempt.token, id);
+      }
     } catch (error) {
       context.world.lifecycle.log.warn('upload.remote_id', 'Could not store the remote activity id', {
         error: error instanceof Error ? error.message : String(error),
@@ -120,6 +196,10 @@ const make = Effect.gen(function* () {
       providers.push('zwift');
     }
 
+    if (settings.uploads.kondis.enabled && repositories.connectionsRepository.has(player, 'kondis')) {
+      providers.push('kondis');
+    }
+
     return providers;
   }
 
@@ -143,9 +223,29 @@ const make = Effect.gen(function* () {
 
     return configured(player).map((provider) => {
       const delivery = repositories.uploadsRepository.get(activity, provider);
+      const url = delivery ? remoteUrl(player, provider, delivery) : null;
 
-      return { provider, state: delivery?.state ?? null, error: delivery?.last_error ?? null };
+      return { provider, state: delivery?.state ?? null, error: delivery?.last_error ?? null, ...(url && { url }) };
     });
+  }
+
+  function remoteUrl(player: number, provider: UploadProvider, delivery: Delivery) {
+    if (
+      provider !== 'kondis' ||
+      delivery.state !== 'sent' ||
+      parseKondisStep(delivery.step).kind !== 'activity' ||
+      !delivery.remote_id
+    ) {
+      return null;
+    }
+
+    try {
+      const access = kondisAccess(player);
+
+      return `${access.baseUrl}/activities/${encodeURIComponent(delivery.remote_id)}`;
+    } catch {
+      return null;
+    }
   }
 
   function request(player: number, activity: number, provider: UploadProvider, again: boolean) {
@@ -381,6 +481,10 @@ const make = Effect.gen(function* () {
         return intervals(player, activity, attempt);
       }
 
+      case 'kondis': {
+        return kondis(player, activity, attempt);
+      }
+
       default: {
         return ({ strava, runalyze } as const)[attempt.provider](player, activity);
       }
@@ -581,6 +685,84 @@ const make = Effect.gen(function* () {
     }
   }
 
+  function kondisAccess(player: number): KondisAccess {
+    const credentials = repositories.connectionsRepository.read(player, 'kondis');
+    const baseUrl = credentials ? kondisBaseUrl(credentials[0]) : null;
+
+    if (!credentials || !baseUrl || !credentials[1]) {
+      throw new DeliveryRefusedError({ code: 'kondis_unauthorized' });
+    }
+
+    return { baseUrl, authorization: `Bearer ${credentials[1]}` };
+  }
+
+  async function kondis(player: number, activity: Activity, attempt?: Attempt) {
+    const access = kondisAccess(player);
+    const id = attempt?.activity ?? activity.id;
+    const generation = kondisGeneration(attempt?.delivery.step);
+    const name = activity.name.trim().slice(0, 200);
+    const form = new FormData();
+    form.set('file', repositories.sessionRepository.binaryBlob(activity.fit), fitName(activity, id));
+    form.set('externalId', kondisExternalId(repositories.systemFlagsRepository.instanceId(), id, generation));
+    form.set('source', 'zluggish');
+    form.set('sport', 'virtual_ride');
+
+    if (name) {
+      form.set('name', name);
+    }
+
+    const response = await kondisChecked(
+      await fetch(`${access.baseUrl}/api/v1/upload/activity`, {
+        method: 'POST',
+        headers: { Authorization: access.authorization },
+        body: form,
+        signal: within(attempt?.signal, 60_000),
+      }),
+    );
+
+    const upload = decodeKondisUpload(await response.json().catch(() => null));
+
+    if (upload === null) {
+      return;
+    }
+
+    rememberRemote(attempt, upload.uploadId, kondisStep('upload', generation));
+    const settled: KondisUpload | null = kondisSettled(upload)
+      ? upload
+      : await kondisStatus(access, upload.uploadId, attempt?.signal);
+
+    if (settled?.status === 'failed') {
+      rememberRemote(attempt, upload.uploadId, kondisStep('failed', generation));
+      throw new DeliveryRefusedError({ code: kondisFailure(settled.error) });
+    }
+
+    rememberRemote(attempt, settled?.activityId ?? null, kondisStep('activity', generation));
+  }
+
+  async function kondisCheck(player: number): Promise<{ valid: true } | { valid: false; reason: KondisRefusal }> {
+    const access = kondisAccess(player);
+    const query = new URLSearchParams({ externalId: 'zluggish:connection-test' });
+
+    const response = await fetch(`${access.baseUrl}/api/v1/uploads?${query}`, {
+      headers: { Authorization: access.authorization, Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const reason = kondisRefusal(response.status, response.headers.get('WWW-Authenticate'));
+
+    if (!response.ok) {
+      await response.body?.cancel();
+    }
+
+    if (reason) {
+      return { valid: false, reason };
+    }
+
+    if (response.ok && isKondisLookup(await response.json().catch(() => null))) {
+      return { valid: true };
+    }
+    throw new Error(`kondis_check_${response.status}`);
+  }
+
   async function zwift(player: number, activity: Activity, attempt?: Attempt) {
     const credentials = repositories.connectionsRepository.read(player, 'zwift');
 
@@ -742,6 +924,10 @@ const make = Effect.gen(function* () {
     }),
     zwift: Effect.fn('UploadsService.zwift')(function* (player: number, activity: Activity, attempt?: Attempt) {
       return yield* Effect.promise(() => zwift(player, activity, attempt));
+    }),
+
+    kondisCheck: Effect.fn('UploadsService.kondisCheck')(function* (player: number) {
+      return yield* Effect.promise(() => kondisCheck(player));
     }),
   };
 });

@@ -16,6 +16,9 @@ function resolveRiderSettings(defaults: RiderSettings, overrides: Overrides) {
       zwift: {
         enabled: overrides['uploads.zwift.enabled'] ?? defaults.uploads.zwift.enabled,
       },
+      kondis: {
+        enabled: overrides['uploads.kondis.enabled'] ?? defaults.uploads.kondis.enabled,
+      },
       strava: {
         method: overrides['uploads.strava.method'] ?? defaults.uploads.strava.method,
       },

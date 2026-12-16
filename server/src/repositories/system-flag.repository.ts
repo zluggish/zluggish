@@ -1,10 +1,12 @@
 import { query, SqliteExecutor } from '#src/db/query';
+import { CryptoRepository } from '#src/repositories/crypto.repository';
 import type { DatabaseSync } from 'node:sqlite';
 
 export const SystemFlag = {
   UploadPause: 'uploads.paused',
   ZwiftUpdatesAllowed: 'zwift.updates_allowed',
   RetiredPlayerId: 'accounts.retired_player_id',
+  InstanceId: 'instance.id',
 } as const;
 
 export type SystemFlag = (typeof SystemFlag)[keyof typeof SystemFlag];
@@ -27,6 +29,17 @@ export class SystemFlagsRepository {
         .values({ name, value })
         .onConflict((conflict) => conflict.column('name').doUpdateSet({ value })),
     );
+  }
+
+  instanceId() {
+    this.executor.run(
+      query
+        .insertInto('system_flag')
+        .values({ name: SystemFlag.InstanceId, value: new CryptoRepository().randomUUID() })
+        .onConflict((conflict) => conflict.column('name').doNothing()),
+    );
+
+    return this.get(SystemFlag.InstanceId) ?? '';
   }
 
   retiredPlayerId() {

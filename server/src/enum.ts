@@ -27,6 +27,7 @@ export const ConnectionProvider = {
   Intervals: 'intervals',
   Garmin: 'garmin',
   Strava: 'strava',
+  Kondis: 'kondis',
 } as const;
 
 export type ConnectionProvider = (typeof ConnectionProvider)[keyof typeof ConnectionProvider];
@@ -141,6 +142,7 @@ export const RemovableCredentialFile = {
   Strava4SessionTxt: 'strava4_session.txt',
   GarminCredentialsBin: 'garmin_credentials.bin',
   GarthOauth1TokenJson: 'garth/oauth1_token.json',
+  KondisCredentialsBin: 'kondis_credentials.bin',
 } as const;
 
 export type RemovableCredentialFile = (typeof RemovableCredentialFile)[keyof typeof RemovableCredentialFile];
@@ -175,6 +177,7 @@ export const UploadProvider = {
   Runalyze: 'runalyze',
   Intervals: 'intervals',
   Zwift: 'zwift',
+  Kondis: 'kondis',
 } as const;
 
 export type UploadProvider = (typeof UploadProvider)[keyof typeof UploadProvider];
@@ -206,6 +209,7 @@ export const RiderDocumentName = {
   StravaTokenTxt: 'strava_token.txt',
   Strava4SessionTxt: 'strava4_session.txt',
   RunalyzeTokenTxt: 'runalyze_token.txt',
+  KondisCredentialsBin: 'kondis_credentials.bin',
   GarthOauth1TokenJson: 'garth/oauth1_token.json',
   GarthOauth2TokenJson: 'garth/oauth2_token.json',
   EncryptionKeyBin: 'encryption_key.bin',

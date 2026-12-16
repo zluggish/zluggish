@@ -9,6 +9,7 @@ export const connectionDocuments: Record<Connection, RiderDocumentName> = {
   intervals: 'intervals_credentials.bin',
   garmin: 'garmin_credentials.bin',
   strava: 'strava_api.bin',
+  kondis: 'kondis_credentials.bin',
 };
 
 export class Connections {
