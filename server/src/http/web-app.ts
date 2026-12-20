@@ -199,7 +199,7 @@ export function createWebApp(runtime: HttpRuntime) {
       return c.text(t('access_link_refused'), 403);
     }
 
-    return c.redirect(access.ticketUrl(email, state), 302);
+    return c.redirect(access.ticketUrl(email, state, c.req.query('host')), 302);
   });
 
   app.use('/api/*', async (c: Context<WebEnv>, next: Next) => {

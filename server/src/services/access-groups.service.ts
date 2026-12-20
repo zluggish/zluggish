@@ -19,6 +19,11 @@ const KEY_REFRESH_MS = 60_000;
 
 const STATE = /^[\w-]{43}$/;
 
+const LAUNCHER_HOSTS = new Set(['secure.zwift.com', 'launcher.zwift.com']);
+
+const launcherHost = (host: string | undefined) =>
+  host && LAUNCHER_HOSTS.has(host.toLowerCase()) ? host.toLowerCase() : 'secure.zwift.com';
+
 const tokenHeader = Schema.Struct({ alg: Schema.String, kid: Schema.String });
 
 const tokenClaims = Schema.Struct({
@@ -182,13 +187,14 @@ const make = Effect.gen(function* () {
     configured,
     identify,
     newState: () => crypto.randomBytes(32).toString('base64url'),
-    signInUrl: (state: string) => `${publicUrl ?? ''}/launcher/link?state=${encodeURIComponent(state)}`,
+    signInUrl: (state: string, host?: string) =>
+      `${publicUrl ?? ''}/launcher/link?state=${encodeURIComponent(state)}&host=${launcherHost(host)}`,
     accessEmail,
-    ticketUrl: (email: string, state: string) => {
+    ticketUrl: (email: string, state: string, host?: string) => {
       const ticket = sign(`access-ticket-v1:${base64url(email)}:${state}:${Date.now() + TICKET_MS}`);
       const port = apiPort === 443 ? '' : `:${apiPort}`;
 
-      return `https://secure.zwift.com${port}/login/?ticket=${encodeURIComponent(ticket)}`;
+      return `https://${launcherHost(host)}${port}/login/?ticket=${encodeURIComponent(ticket)}`;
     },
     redeemTicket: (ticket: string, state: string | undefined) => {
       const match =
