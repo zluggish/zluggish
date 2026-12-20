@@ -536,7 +536,7 @@
   },
   {
     "file": "server/src/services/access-groups.service.ts",
-    "value": "{value1}/launcher/link?state={value2}",
+    "value": "{value1}/launcher/link?state={value2}&host={value3}",
     "reason": "URL of the web app's launcher sign-in route, not shown to people."
   },
   {
