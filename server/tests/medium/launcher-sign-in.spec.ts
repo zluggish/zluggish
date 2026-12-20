@@ -186,6 +186,40 @@ await test('a ticket only works for the launcher session that started the sign-i
   assert.equal(altered.message, translate('access_link_expired'));
 });
 
+await test('a ticket returns to the host where the launcher started the sign-in', async (t) => {
+  const f = await fixture(t);
+  const launcher = f.launcher();
+
+  const started = await launcher.request('https://launcher.zwift.com/login/access');
+  const link = new URL(started.headers.get('Location') ?? '');
+  assert.equal(link.searchParams.get('host'), 'launcher.zwift.com');
+
+  const response = await f.web.request(`${link.pathname}${link.search}`, {
+    headers: { 'Cf-Access-Jwt-Assertion': token() },
+  });
+  assert.equal(response.status, 302);
+  const ticket = new URL(response.headers.get('Location') ?? '');
+  assert.equal(ticket.origin, 'https://launcher.zwift.com');
+
+  const back = await launcher.request(`https://launcher.zwift.com${ticket.pathname}${ticket.search}`);
+  assert.equal(back.status, 302);
+  assert.equal(back.headers.get('Location'), '/login/');
+
+  const picker = await props(await launcher.request('https://launcher.zwift.com/login/'));
+  assert.deepEqual(riderIds(picker), [f.rider.player_id]);
+});
+
+await test('a ticket never returns to a host outside the launcher hosts', async (t) => {
+  const f = await fixture(t);
+  const state = await f.launcher().start();
+
+  const response = await f.web.request(
+    `/launcher/link?state=${encodeURIComponent(state)}&host=${encodeURIComponent('evil.example.com')}`,
+    { headers: { 'Cf-Access-Jwt-Assertion': token() } },
+  );
+  assert.equal(new URL(response.headers.get('Location') ?? '').origin, 'https://secure.zwift.com');
+});
+
 await test('a ticket expires after a minute', async (t) => {
   const f = await fixture(t);
   const launcher = f.launcher();

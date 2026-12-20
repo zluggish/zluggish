@@ -280,7 +280,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const state = access.newState();
     c.get('browser').accessState = state;
 
-    return c.redirect(access.signInUrl(state), 302);
+    return c.redirect(access.signInUrl(state, new URL(c.req.url).hostname), 302);
   });
 
   function loginPage(c: Context<RuntimeEnv>, identity: Exclude<LauncherIdentity, 'unidentified'>, error = '') {
