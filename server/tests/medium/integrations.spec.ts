@@ -143,7 +143,7 @@ await test('an expired Strava token is saved before an upload whose result is un
     '1\nsecret\nnew\nnewer\n9000000000\n',
   );
   await deliver(f, user.player_id, id, 'runalyze');
-  assert.ok(calls.some((url) => url.includes('runalyze.com')));
+  assert.ok(calls.includes('https://runalyze.com/api/v1/activities/uploads'));
 });
 
 await test('per-rider variants override the base set and unknown names stay explicit', async (t) => {

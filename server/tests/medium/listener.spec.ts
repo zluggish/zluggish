@@ -47,7 +47,8 @@ await test('Node adapter serves HTTPS, binary bodies, forms, and actual peer add
           port,
           path,
           method: body ? 'POST' : 'GET',
-          rejectUnauthorized: false,
+          ca: tls.cert,
+          servername: 'us-or-rly101.zwift.com',
           headers: {
             'Content-Type': contentType,
             'X-Forwarded-For': '198.51.100.1',
