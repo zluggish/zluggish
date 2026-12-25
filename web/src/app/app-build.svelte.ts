@@ -3,7 +3,11 @@ import { errorText } from '../lib/errors';
 export class AppBuild<Status extends { activity: { state: string } | null }> {
   admin = $state<Status | null>(null);
 
-  failure = $state('');
+  #loadFailure = $state('');
+
+  #actionFailure = $state('');
+
+  readonly failure = $derived(this.#actionFailure || this.#loadFailure);
 
   notice = $state('');
 
@@ -36,9 +40,9 @@ export class AppBuild<Status extends { activity: { state: string } | null }> {
   async refresh() {
     try {
       this.admin = await this.#load();
-      this.failure = '';
+      this.#loadFailure = '';
     } catch (error) {
-      this.failure = errorText(error);
+      this.#loadFailure = errorText(error);
     }
   }
 
@@ -48,13 +52,14 @@ export class AppBuild<Status extends { activity: { state: string } | null }> {
     }
     this.working = true;
     this.notice = '';
-    this.failure = '';
+    this.#loadFailure = '';
+    this.#actionFailure = '';
 
     try {
       this.admin = await work();
       this.notice = done;
     } catch (error) {
-      this.failure = errorText(error);
+      this.#actionFailure = errorText(error);
     } finally {
       this.working = false;
     }

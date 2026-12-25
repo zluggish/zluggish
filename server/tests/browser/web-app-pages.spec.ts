@@ -258,6 +258,32 @@ await test('an abandoned TrainingPeaks folder is not saved by another setting', 
   assert.equal(await patched.promise, '/old');
 });
 
+await test('a TrainingPeaks folder saved while its dialog closes is kept by the next setting', async (t) => {
+  const folders: Array<unknown> = [];
+  const release = Promise.withResolvers<void>();
+  const page = await open(t, '/integrations', {
+    'PATCH /api/me/settings': async (route) => {
+      const { overrides } = route.request().postDataJSON();
+      folders.push(overrides['workouts.trainingpeaks.bridgeFolder']);
+      await release.promise;
+
+      return route.fulfill({ json: { ...settings, revision: 1 + folders.length, overrides } });
+    },
+  });
+  await page.getByRole('button', { name: /TrainingPeaks/ }).click();
+  await page.locator('#bridge-folder').fill('/new');
+  await page.getByRole('button', { name: 'Save folder' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  release.resolve();
+  await saved;
+  await page.getByRole('button', { name: /Kondis/ }).click();
+  const next = page.waitForRequest((request) => request.method() === 'PATCH');
+  await page.getByRole('dialog').getByRole('checkbox').click();
+  await next;
+  assert.deepEqual(folders, ['/new', '/new']);
+});
+
 await test('launcher access names the riders a deletion hides and never sends a rider twice', async (t) => {
   const added: Array<string> = [];
   const riders: Array<number> = [2, 3];
@@ -447,11 +473,46 @@ await test('the Zwift for Android page recovers from failed status requests and 
   await page.locator('label.drop').waitFor();
 });
 
+await test('a failed attempt to stop a build stays visible while the status is refreshed', async (t) => {
+  const activity = {
+    kind: 'upload',
+    state: 'running',
+    steps: ['build'],
+    step: 'build',
+    progress: null,
+    message: null,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  const page = await open(t, '/manage/zwift-android', {
+    'GET /api/manage/zwift-android': (route) =>
+      route.fulfill({ json: { ...bodies['/api/manage/zwift-android'], activity } }),
+    'POST /api/manage/zwift-android/stop': failing('Stop failed.'),
+  });
+  await page.getByRole('button', { name: 'Stop build' }).click();
+  const alert = page.getByRole('alert').getByText('Stop failed.');
+  await alert.waitFor();
+
+  for (let poll = 0; poll < 2; poll++) {
+    await page.waitForResponse('**/api/manage/zwift-android');
+  }
+
+  assert.ok(await alert.isVisible());
+});
+
 await test('a canceled Strava authorization still shows the integrations', async (t) => {
   const page = await open(t, '/integrations?state=abc&error=access_denied');
   await page.getByRole('dialog').getByRole('alert').getByText('Strava authorization canceled.').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Kondis/ }).waitFor();
+});
+
+await test('a canceled Strava authorization opens no empty dialog when the integrations are missing', async (t) => {
+  const page = await open(t, '/integrations?state=abc&error=access_denied', {
+    'GET /api/me/connections': failing('Connections failed.'),
+  });
+  await page.getByRole('alert').getByText('Strava authorization canceled.').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
 });
 
 await test('a failed Garmin device request cannot delete the stored device', async (t) => {

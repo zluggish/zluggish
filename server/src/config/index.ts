@@ -1,11 +1,11 @@
 import { t } from '#src/i18n/index';
-import { configSchema } from '#src/config/schema';
+import { configSchema, riderSettingsSchema } from '#src/config/schema';
 import { schemaProblems, strict } from '#src/schema';
 import { Predicate, Schema } from 'effect';
 
 export type { ConfigInput, ResolvedConfig, RiderSettings } from '#src/config/schema';
 
-import type { ConfigInput, ResolvedConfig } from '#src/config/schema';
+import type { ConfigInput, ResolvedConfig, RiderSettings } from '#src/config/schema';
 
 export interface ConfigContext {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -21,6 +21,7 @@ export function defineConfig<T extends ConfigDefinition>(config: T): T {
 export class ConfigError extends Error {}
 
 const decodeConfig = Schema.decodeUnknownSync(configSchema, strict);
+const decodeRiderSettings = Schema.decodeUnknownSync(riderSettingsSchema, strict);
 
 export function validationError(error: Schema.SchemaError): ConfigError {
   return new ConfigError(
@@ -81,6 +82,10 @@ export function validateConfig(value: ConfigInput): ResolvedConfig {
   }
 
   return freezeDeep(config);
+}
+
+export function validateRiderSettings(value: typeof riderSettingsSchema.Encoded): RiderSettings {
+  return freezeDeep(decoding(() => decodeRiderSettings(value)));
 }
 
 export function envBoolean(value: string | undefined, fallback = false): boolean {

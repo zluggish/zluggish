@@ -29,7 +29,8 @@ await test('web connections require web authentication and CSRF, isolate riders 
       secret: 'private-password',
     });
     assert.equal(saved.status, 200);
-    assert.ok(!(await saved.text()).includes('private-password'));
+    const reply = await saved.text();
+    assert.ok(!reply.includes('private-password'));
     assert.equal(
       await responseStatus(request(`/api/me/connections/${provider}`, 'PUT', { username: '12345', secret: '' })),
       200,

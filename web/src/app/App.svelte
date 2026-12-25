@@ -112,6 +112,8 @@
   let pending = $state<Pending | null>(null);
   let removing = $state<DeletionFootprint | null>(null);
   let deleteButton = $state<HTMLButtonElement>();
+  let passwordButton = $state<HTMLButtonElement>();
+  let regenerateButton = $state<HTMLButtonElement>();
   let operation = randomUUID();
 
   let mode = $state<'new' | 'existing'>('new');
@@ -2048,6 +2050,7 @@
             <p class="muted">{t('power_curves_rebuild_hint')}</p>
             <button
               type="button"
+              bind:this={regenerateButton}
               disabled={busy}
               onclick={() => {
                 rebuild = true;
@@ -2167,7 +2170,8 @@
           />
           <div class="actions">
             <button class="primary" disabled={busy}>{t('save_profile')}</button>
-            {#if !profileId}<button type="button" disabled={busy} onclick={openPassword}>{t('change_password')}</button
+            {#if !profileId}<button type="button" bind:this={passwordButton} disabled={busy} onclick={openPassword}
+                >{t('change_password')}</button
               >{/if}
             {#if profileId}<button type="button" onclick={() => navigate(`/manage/users/${profileId}`)}
                 >{t('back_to_user_settings')}</button
@@ -2185,7 +2189,14 @@
 </div>
 
 {#if changing && user}
-  <Modal role="dialog" labelledby="password-title" describedby="password-detail" {busy} oncancel={closePassword}>
+  <Modal
+    role="dialog"
+    labelledby="password-title"
+    describedby="password-detail"
+    {busy}
+    opener={passwordButton}
+    oncancel={closePassword}
+  >
     <h2 id="password-title">{t('change_password')}</h2>
     <p id="password-detail" class="muted">{t('password_sign_out_warning')}</p>
     <form
@@ -2238,6 +2249,7 @@
     labelledby="curves-dialog-title"
     describedby="curves-dialog-detail"
     {busy}
+    opener={regenerateButton}
     oncancel={() => (regenerating = false)}
   >
     <h2 id="curves-dialog-title">{t('power_curves_rebuild_confirm')}</h2>

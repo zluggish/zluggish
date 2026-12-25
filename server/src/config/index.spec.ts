@@ -1,4 +1,11 @@
-import { ConfigError, decodeConfigInput, envBoolean, envInteger, validateConfig } from '#src/config/index';
+import {
+  ConfigError,
+  decodeConfigInput,
+  envBoolean,
+  envInteger,
+  validateConfig,
+  validateRiderSettings,
+} from '#src/config/index';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -30,6 +37,14 @@ await test('runtime validation rejects unknown, non-finite, invalid ranges and d
   assert.throws(() => envInteger('8e3', 1));
   assert.equal(envBoolean('false'), false);
   assert.equal(envInteger('8080', 1), 8080);
+});
+
+await test('rider settings are validated on their own', () => {
+  const settings = validateRiderSettings({ ghosts: { enabled: false } });
+  assert.equal(settings.ghosts.enabled, false);
+  assert.equal(settings.uploads.strava.method, 'paid');
+  assert.ok(Object.isFrozen(settings.uploads.strava));
+  assert.throws(() => validateRiderSettings({ workouts: { trainingpeaks: { bridgeFolder: ' ' } } }), ConfigError);
 });
 
 await test('network configuration rejects invalid advertised IPs and listener hosts', () => {

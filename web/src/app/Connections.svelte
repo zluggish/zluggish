@@ -64,6 +64,7 @@
   type GarminDevices = z.infer<typeof garminDevicesSchema>;
 
   let connections = $state<Record<Provider, Connection> | null>(null);
+  const loaded = $derived(connections !== null);
   let secrets = $state<Record<Provider, string>>({ strava: '', garmin: '', intervals: '', kondis: '' });
   let cookie = $state('');
   let cookieStatus = $state<'unchecked' | 'checking' | 'valid' | 'invalid' | 'error'>('unchecked');
@@ -234,7 +235,7 @@
   }
 
   $effect(() => {
-    if (open && connections && dialog && !dialog.open) {
+    if (open && loaded && dialog && !dialog.open) {
       dialog.showModal();
     }
   });
@@ -817,6 +818,7 @@
             event.preventDefault();
             void run(async () => {
               await save();
+              prefs.bridgeFolder = saved.bridgeFolder;
               message = t('connections_export_folder_saved');
             });
           }}
