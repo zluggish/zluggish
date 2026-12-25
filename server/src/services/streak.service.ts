@@ -85,12 +85,7 @@ const make = Effect.gen(function* () {
     return repositories.streakRepository.readStreaks(id) ?? fromProfile(repositories.profileRepository.get(id));
   });
 
-  const updateStreaks = Effect.fn('StreakService.updateStreaks')(function* (id: number, activity: Activity) {
-    const streaks = advancedStreak(yield* streaksFor(id), activity);
-    repositories.streakRepository.saveStreaks(id, streaks);
-  });
-
-  return { streaksFor, updateStreaks };
+  return { streaksFor };
 });
 
 export class StreakService extends Context.Service<StreakService, Effect.Success<typeof make>>()(

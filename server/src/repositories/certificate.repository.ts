@@ -188,12 +188,16 @@ export class CertificateRepository {
     }
 
     return {
-      signer: {
-        key: material.key,
-        certificate: Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
-        publicKey: this.crypto.certificatePublicKey(material.cert),
-      },
+      signer: this.signer(material),
       created: !stored,
+    };
+  }
+
+  signer(material: CertificateMaterial): ApkSigner {
+    return {
+      key: material.key,
+      certificate: Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
+      publicKey: this.crypto.certificatePublicKey(material.cert),
     };
   }
 

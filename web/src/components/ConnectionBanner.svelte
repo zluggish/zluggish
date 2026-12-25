@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n/shared';
+  import { t } from '../lib/i18n/index';
   import { onMount } from 'svelte';
   import { connection, checkConnection, monitorConnection } from '../lib/connection';
 

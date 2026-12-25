@@ -100,10 +100,8 @@ await test('a tool stopped by a signal says which signal', { skip: !unix }, asyn
         toolchain.editor(['b'], { cwd: folder, signal: new AbortController().signal }),
         (failure) => {
           assert.ok(failure instanceof ToolchainProcessError);
-
-          if (failure.memory === null) {
-            assert.match(failure.message, /SIGKILL/);
-          }
+          assert.equal(failure.memory, null);
+          assert.match(failure.message, /SIGKILL/);
 
           return true;
         },

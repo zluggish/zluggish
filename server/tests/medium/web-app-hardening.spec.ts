@@ -16,20 +16,14 @@ import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { Simulation } from '#src/world/simulation';
 import { worldTime } from '#src/world/state';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
-import { binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import { anonymousPost, binary, mediumFixture, mediumWeb } from '#tests/medium/support';
 import { ConnectionsService } from '#src/services/connections.service';
 import { AppReleasesService } from '#src/services/app-releases.service';
 import { runtimeFixture } from '#tests/support/runtime';
 import { Schema, Effect } from 'effect';
-import { responseStatus } from '#tests/support/html';
+import { responseJson, responseStatus } from '#tests/support/html';
 
 const flush = () => Promise.resolve();
-
-async function json(request: Response | Promise<Response>): Promise<any> {
-  const response = await request;
-
-  return response.json();
-}
 
 await test('requests without cookies allocate no web sessions, and anonymous writes need the CSRF cookie', async (t) => {
   const f = runtimeFixture(t);
@@ -103,7 +97,7 @@ await test('recent server logs are available only to administrators and are neve
   assert.doesNotMatch(entries[0], /secret-value/);
 
   log.warn('server.test', 'New server entry');
-  const refreshed = await json(admin.request(url));
+  const refreshed = await responseJson(admin.request(url));
 
   assert.match(refreshed.entries[0], /New server entry/);
   assert.equal(refreshed.entries[1], entries[0]);
@@ -373,27 +367,11 @@ await test('behind a trusted proxy, sign-in attempts count per forwarded client 
   });
 
   const web = createWebApp({ ...f, config });
-  const state = await web.request('http://local:8080/api/setup');
-  const { csrf } = await state.json();
-  const csrfCookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+  const post = await anonymousPost(web);
 
   const signIn = (peer: string, forwarded: string | null, username = 'nobody', password = 'wrong') =>
     responseStatus(
-      web.request(
-        'http://local:8080/api/session',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Origin: 'http://local:8080',
-            Cookie: csrfCookie,
-            'X-CSRF-Token': csrf,
-            ...(forwarded && { 'X-Forwarded-For': forwarded }),
-          },
-          body: JSON.stringify({ username, password }),
-        },
-        { incoming: { socket: { remoteAddress: peer, remotePort: 12_345, remoteFamily: 'IPv4' } } },
-      ),
+      post('/api/session', { username, password }, peer, forwarded === null ? {} : { 'X-Forwarded-For': forwarded }),
     );
 
   for (let i = 0; i < 10; i++) {
@@ -473,7 +451,7 @@ await test('web app lists an activity whose Strava ids exceed 32 bits', async (t
   });
 
   assert.equal(list.status, 200);
-  const body: { activities: Array<{ id: string; name: string }> } = await json(list);
+  const body: { activities: Array<{ id: string; name: string }> } = await responseJson(list);
 
   assert.deepEqual(
     body.activities.map((a) => [a.id, a.name]),
@@ -525,18 +503,18 @@ await test('riders list, inspect and download only their own activities in the w
   const other = as(f.other);
 
   const list: { activities: Array<{ id: string; name: string; fit: boolean; images: number; world: number }> } =
-    await json(owner('/api/me/activities'));
+    await responseJson(owner('/api/me/activities'));
   assert.deepEqual(
     list.activities.map((a) => [a.id, a.name, a.fit, a.images, a.world]),
     [[String(id), 'Volcano loop', true, 1, 6]],
   );
-  const others = await json(other('/api/me/activities'));
+  const others = await responseJson(other('/api/me/activities'));
   assert.deepEqual(others.activities, []);
 
-  const pending = await json(owner(`/api/me/activities/${id}`));
+  const pending = await responseJson(owner(`/api/me/activities/${id}`));
   assert.deepEqual([pending.imageIds, pending.chart, pending.chartPending], [[image], null, true]);
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
-  const detail = await json(owner(`/api/me/activities/${id}`));
+  const detail = await responseJson(owner(`/api/me/activities/${id}`));
   assert.equal(detail.chartPending, false);
   assert.ok(detail.chart.timeInSec.length > 0);
 
@@ -628,7 +606,7 @@ await test('riders delete their own activities in the web app, but not a ride th
   );
   assert.equal(await responseStatus(owner(`/api/me/activities/${riding}`, 'DELETE')), 409);
 
-  const list: { activities: Array<{ id: string }> } = await json(owner('/api/me/activities'));
+  const list: { activities: Array<{ id: string }> } = await responseJson(owner('/api/me/activities'));
   assert.deepEqual(list.activities.map((a) => a.id).sort(), [kept, riding].sort());
 });
 
@@ -686,7 +664,7 @@ await test('web app lists the climb portals a rider has ridden with the best tim
   });
 
   assert.equal(response.status, 200);
-  const body = await json(response);
+  const body = await responseJson(response);
 
   assert.equal(body.total, 57);
   assert.deepEqual(body.climbs, [
@@ -749,24 +727,9 @@ await test('web password checks are limited per account across source addresses,
   const rider = await f.accounts.create('Guessed Rider', 'test-password', 'guessed');
   await f.accounts.create('Other Rider', 'test-password', 'other');
   const signedIn = mediumWeb(f, rider);
-  const state = await web.request('http://local:8080/api/setup');
-  const { csrf } = await state.json();
-  const cookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+  const post = await anonymousPost(web);
   const signIn = (username: string, password: string, address: string) =>
-    web.request(
-      'http://local:8080/api/session',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Origin: 'http://local:8080',
-          Cookie: cookie,
-          'X-CSRF-Token': csrf,
-        },
-        body: JSON.stringify({ username, password }),
-      },
-      { incoming: { socket: { remoteAddress: address, remotePort: 12_345, remoteFamily: 'IPv4' } } },
-    );
+    post('/api/session', { username, password }, address);
 
   for (let i = 0; i < 10; i++) {
     assert.equal(await responseStatus(signIn(i % 2 ? 'GUESSED' : 'guessed', 'wrong', `192.0.2.${i}`)), 401);
@@ -806,18 +769,8 @@ await test('a web session cannot keep guessing its account password to change it
   assert.equal(blocked.headers.get('Retry-After'), '60');
   assert.equal(await f.accounts.verify(f.accounts.get(rider.player_id)!, 'test-password'), true);
 
-  const state = await web.request('http://local:8080/api/setup');
-  const { csrf } = await state.json();
-  const owner = await web.request('http://local:8080/api/session', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Origin: 'http://local:8080',
-      Cookie: state.headers.getSetCookie()[0]!.split(';', 1)[0]!,
-      'X-CSRF-Token': csrf,
-    },
-    body: JSON.stringify({ username: 'borrowed', password: 'test-password' }),
-  });
+  const post = await anonymousPost(web);
+  const owner = await post('/api/session', { username: 'borrowed', password: 'test-password' });
   assert.equal(owner.status, 200);
 
   t.mock.timers.tick(60_000);

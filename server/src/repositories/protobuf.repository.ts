@@ -50,12 +50,9 @@ export class ProtobufRows {
     const values = new Map<string, SQLInputValue>();
 
     for (const field of schema.fields) {
-      if (!columns.has(field.name) || exclude.includes(field.name) || !(field.name in json)) {
-        continue;
-      }
       const value = json[field.name];
 
-      if (value === undefined) {
+      if (value === undefined || !columns.has(field.name)) {
         continue;
       }
 

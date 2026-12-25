@@ -4,6 +4,8 @@ import { ProfilesService } from '#src/services/profile.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { RecordDataService } from '#src/services/record-data.service';
 import { effectRoutes } from '#src/http/effect';
+import { AchievementService } from '#src/services/achievement.service';
+import { EventsService } from '#src/services/events.service';
 import { RecordsService } from '#src/services/records.service';
 import { routeCompletionStatsSchema, meetupAccessSchema } from '#src/dtos/records.dto';
 import { meetupVisibleTo } from '#src/dtos/meetup.dto';
@@ -75,9 +77,9 @@ function resultJSON(result: SegmentResult, count: number) {
 
 const meetupFor = (id: bigint, player: number) =>
   Effect.gen(function* () {
-    const recordsService = yield* RecordsService;
+    const eventsService = yield* EventsService;
 
-    const row = yield* recordsService.findPrivateEvent(id);
+    const row = yield* eventsService.findPrivateEvent(id);
 
     if (!row) {
       return;
@@ -369,6 +371,8 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   );
   appRoutes.get('/api/route-results/completion-stats/all', (c) =>
     Effect.gen(function* () {
+      const achievementService = yield* AchievementService;
+
       const recordsService = yield* RecordsService;
 
       const user = authenticated(c);
@@ -381,7 +385,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1000)),
       )(c.req.query('pageSize') ?? 100);
 
-      yield* recordsService.backfillRoutes(user.player_id);
+      yield* achievementService.backfillRoutes(user.player_id);
 
       const rows = yield* recordsService.listRouteResult(user.player_id);
 

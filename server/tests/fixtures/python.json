@@ -4,43 +4,35 @@
   "packets": [
     {
       "flags": 0,
-      "wire": "006fa73a52546c32c37c160c18d9d85b976d3955990fbd",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b65a84e866a"
+      "wire": "006fa73a52546c32c37c160c18d9d85b976d3955990fbd"
     },
     {
       "flags": 1,
-      "wire": "010000002a6fa73a52546c32c37c160c18d9d85b976d39ca0e2580",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b6537d9ac57"
+      "wire": "010000002a6fa73a52546c32c37c160c18d9d85b976d39ca0e2580"
     },
     {
       "flags": 2,
-      "wire": "0200076fa73a52546c32c37c160c18d9d85b976d39ecfa925b",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b65112d1b8c"
+      "wire": "0200076fa73a52546c32c37c160c18d9d85b976d39ecfa925b"
     },
     {
       "flags": 3,
-      "wire": "0300070000002a6fa73a52546c32c37c160c18d9d85b976d399a0dc5ad",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b6567da4c7a"
+      "wire": "0300070000002a6fa73a52546c32c37c160c18d9d85b976d399a0dc5ad"
     },
     {
       "flags": 4,
-      "wire": "040000007b6fa73a52546c32c37c160c18d9d85b976d394dece49c",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b65b03b6d4b"
+      "wire": "040000007b6fa73a52546c32c37c160c18d9d85b976d394dece49c"
     },
     {
       "flags": 5,
-      "wire": "050000007b0000002a6fa73a52546c32c37c160c18d9d85b976d39fe2666c4",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b6503f1ef13"
+      "wire": "050000007b0000002a6fa73a52546c32c37c160c18d9d85b976d39fe2666c4"
     },
     {
       "flags": 6,
-      "wire": "060000007b00076fa73a52546c32c37c160c18d9d85b976d39c9fe9c02",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b65342915d5"
+      "wire": "060000007b00076fa73a52546c32c37c160c18d9d85b976d39c9fe9c02"
     },
     {
       "flags": 7,
-      "wire": "070000007b00070000002a6fa73a52546c32c37c160c18d9d85b976d39e74843f8",
-      "decrypted": "080110ffffffffffffffff7f1a0462696b651a9fca2f"
+      "wire": "070000007b00070000002a6fa73a52546c32c37c160c18d9d85b976d39e74843f8"
     }
   ],
   "credentialKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",

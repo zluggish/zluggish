@@ -3,6 +3,7 @@ import type { Activity } from '#src/protocol/generated/activity_pb';
 import { UploadsService } from '#src/services/uploads.service';
 import { WebSessionsService } from '#src/services/web-session.service';
 import { inputValue } from '#tests/support/html';
+import { Schema } from 'effect';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { DescMessage } from '@bufbuild/protobuf';
@@ -85,16 +86,9 @@ export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>
       method: 'POST',
       body: new URLSearchParams({
         csrf_token: csrf,
-        revision: String(f.settings.revision(rider.player_id)),
         ...fields,
       }),
     });
-
-  const upload = (path: string, files: FormData) => {
-    files.set('csrf_token', csrf);
-
-    return request(path, { method: 'POST', body: files });
-  };
 
   const picker = await request('/login/');
   assert.equal(picker.status, 200);
@@ -109,7 +103,7 @@ export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>
   const dashboard = await request(selected.headers.get('Location')!);
   assert.equal(dashboard.status, 200);
 
-  return { request, form, upload };
+  return { request, form };
 }
 
 export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
@@ -181,6 +175,30 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
   };
 
   return { app, request, hold, cookie: `zluggish_web_session=${id}` };
+}
+
+export async function anonymousPost(app: ReturnType<typeof createWebApp>) {
+  const origin = 'http://local:8080';
+  const state = await app.request(`${origin}/api/setup`);
+  const { csrf } = Schema.decodeUnknownSync(Schema.Struct({ csrf: Schema.String }))(await state.json());
+  const cookie = state.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+
+  return (path: string, data: Record<string, JsonValue>, peer?: string, headers: Record<string, string> = {}) =>
+    app.request(
+      origin + path,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: origin,
+          Cookie: cookie,
+          'X-CSRF-Token': csrf,
+          ...headers,
+        },
+        body: JSON.stringify(data),
+      },
+      peer && { incoming: { socket: { remoteAddress: peer, remotePort: 12_345, remoteFamily: 'IPv4' } } },
+    );
 }
 
 export function activityFolderOf(

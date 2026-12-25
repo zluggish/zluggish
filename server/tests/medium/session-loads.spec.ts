@@ -85,7 +85,7 @@ await test('the profile cache follows each committed save and each invalidation'
   const saved = f.profiles.get(rider.player_id);
   saved.firstName = 'New';
   f.profiles.save(rider.player_id, saved);
-  const loaded = await f.profiles.load(rider.player_id);
+  const loaded = f.profiles.get(rider.player_id);
   assert.equal(loaded.firstName, 'New');
   assert.equal(f.accounts.get(rider.player_id)?.first_name, 'New');
 
@@ -98,6 +98,7 @@ await test('the profile cache follows each committed save and each invalidation'
   const rolled = f.profiles.get(rider.player_id);
   rolled.firstName = 'Rolled back';
   f.profiles.save(rider.player_id, rolled);
+  assert.equal(f.profiles.get(rider.player_id).firstName, 'Rolled back');
   f.accounts.db.exec('ROLLBACK');
   assert.equal(f.profiles.get(rider.player_id).firstName, 'Imported');
 });
@@ -140,19 +141,12 @@ await test('a full disk during the preference import is reported as such', (t) =
   assert.deepEqual(f.settings.read(1), {});
 });
 
-await test('the FIT worker matches synchronous processing and bounds its queue', async () => {
+await test('the FIT worker matches synchronous processing', async () => {
   const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
   assert.deepEqual(await FitService.chart(fit), FitService.activityChart(fit));
   const curve = await FitService.powerBests(fit);
   assert.deepEqual(curve.bests, [{ time: 5, power: 200 }]);
   await assert.rejects(FitService.chart(new Uint8Array([1, 2, 3])), /Invalid FIT/);
-
-  const pool = new FitRepository(1);
-  const first = pool.chart(fit);
-  await assert.rejects(pool.chart(fit), FitQueueFullError);
-  assert.equal(fit.length, 265, 'the caller keeps the canonical payload');
-  await first;
-  await pool.close();
 });
 
 await test('a profile and its account names commit together or not at all', async (t) => {

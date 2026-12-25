@@ -169,17 +169,15 @@ await test('the Garmin device is refused with a product or serial number out of 
 
 await test('a file that cannot be given the device is sent as it is, with a warning', async (t) => {
   const { f, sent } = await garmin(t, 'manufacturer=1\nproduct=3843\nserial=1234567890\n', true);
-  const warnings: Array<string> = [];
   const broken = create(ActivitySchema, { name: 'Ride', fit: new Uint8Array([1, 2, 3]), fitFilename: 'ride.fit' });
 
-  t.mock.method(f.world.lifecycle.log, 'warn', (event: string, message: string) => {
-    if (event === 'garmin.device') {
-      warnings.push(message);
-    }
-  });
+  const warnings = t.mock.method(f.world.lifecycle.log, 'warn');
 
   await deliver(f, f.rider.player_id, storeActivity(f, f.rider.player_id, broken), 'garmin');
 
   assert.deepEqual(sent, [new Uint8Array([1, 2, 3])]);
-  assert.equal(warnings.length, 1);
+  assert.deepEqual(
+    warnings.mock.calls.map((call) => call.arguments[0]),
+    ['garmin.device'],
+  );
 });

@@ -1,11 +1,8 @@
-import { runtimeFixture } from '#tests/support/runtime';
+import { listen, runtimeFixture } from '#tests/support/runtime';
 import { createWebApp } from '#src/http/web-app';
 import type { TestContext } from 'node:test';
-import { serve } from '@hono/node-server';
 import type { BrowserContextOptions, Route } from 'playwright';
 import { chromium } from 'playwright';
-import { Schema } from 'effect';
-import { once } from 'node:events';
 
 export type Replies = Record<string, (route: Route) => Promise<void>>;
 
@@ -30,10 +27,7 @@ export async function mockedPage(
   replies: Replies = {},
   options: BrowserContextOptions = {},
 ) {
-  const web = serve({ fetch: createWebApp(runtimeFixture(t)).fetch, hostname: '127.0.0.1', port: 0 });
-  t.after(() => web.close());
-  await once(web, 'listening');
-  const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(web.address());
+  const origin = await listen(t, createWebApp(runtimeFixture(t)).fetch);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const context = await browser.newContext({
@@ -57,7 +51,7 @@ export async function mockedPage(
 
     await (reply ? reply(route) : route.fulfill({ json: known.get(pathname) ?? {} }));
   });
-  await page.goto(`http://127.0.0.1:${port}${path}`);
+  await page.goto(origin + path);
 
   return page;
 }

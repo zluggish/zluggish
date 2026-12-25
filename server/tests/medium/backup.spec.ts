@@ -457,7 +457,10 @@ await test('nightly jobs run at 02:00 UTC, keep ten complete nights and leave ma
   assert.equal(existsSync(resolve(storage, '..', 'backups')), false);
   const manifest = readArchivedFile(resolve(directory, nights.at(-1)!), 'backup-manifest.json');
   assert.doesNotMatch(manifest, /"backups\//);
-  assert.equal(repository.pending(JobType.StorageBackup), 1);
+  assert.equal(
+    repository.list(JobType.StorageBackup).filter((job) => job.state === 'queued' || job.state === 'running').length,
+    1,
+  );
   assert.equal(repository.list(JobType.StorageBackup).at(-1)?.next_run_at, Date.UTC(2026, 0, 13, 2));
 });
 

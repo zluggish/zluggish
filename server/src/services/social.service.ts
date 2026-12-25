@@ -1,12 +1,10 @@
 import { Context, Effect, Layer } from 'effect';
 import { RuntimeContext } from '#src/context';
 import type { SocialRepository } from '#src/repositories/social.repository';
-import { MessageService } from '#src/services/message.service';
 
 const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
   const repositories = context.accounts.repositories;
-  const messageService = yield* MessageService;
 
   const listUser = Effect.fn('SocialService.listUser')(function* (...values: Parameters<SocialRepository['listUser']>) {
     return repositories.socialRepository.listUser(...values);
@@ -30,15 +28,7 @@ const make = Effect.gen(function* () {
     return repositories.socialRepository.playbackForSegment(...values);
   });
 
-  const sendMessage = Effect.fn('SocialService.sendMessage')(function* (
-    message: string,
-    recipients?: Array<bigint>,
-    sender: string = 'Server',
-  ) {
-    return yield* messageService.sendMessage(message, recipients, sender);
-  });
-
-  return { listUser, findActivity, insertPlayback, playbackForSegment, sendMessage };
+  return { listUser, findActivity, insertPlayback, playbackForSegment };
 });
 
 export class SocialService extends Context.Service<SocialService, Effect.Success<typeof make>>()(

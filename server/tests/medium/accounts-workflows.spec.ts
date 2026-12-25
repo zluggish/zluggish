@@ -1,5 +1,5 @@
 import { ManagementService } from '#src/services/management.service';
-import { responseStatus, inputValue } from '#tests/support/html';
+import { responseStatus, inputValue, launcherProps } from '#tests/support/html';
 import { createGameApp } from '#src/http/app';
 import { migrateAccounts } from '#src/migrations/accounts';
 import { LoginRequestSchema, LoginResponseSchema } from '#src/protocol/generated/login_pb';
@@ -236,14 +236,7 @@ await test('the rider picker advertises the workout planned today under each rid
   const pickerResponse = await f.app.request('http://local:8080/login/');
   const picker = await pickerResponse.text();
   assert.match(picker, /<title>Who's riding\?<\/title>/);
-  const props: { forms: Array<{ user?: { workout?: { name: string; minutes: number } | null } }> } = JSON.parse(
-    picker
-      .match(/<script type="application\/json" id="launcher-props">([\s\S]*?)<\/script>/)?.[1]
-      ?.replaceAll(String.raw`\u003c`, '<')
-      .replaceAll(String.raw`\u003e`, '>')
-      .replaceAll(String.raw`\u0026`, '&') ?? 'null',
-  );
-  const workouts = props.forms.map((form) => form.user?.workout);
+  const workouts = launcherProps(picker).forms.map((form) => form.user?.workout);
 
   assert.deepEqual(
     workouts,

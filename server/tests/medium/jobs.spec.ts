@@ -1,5 +1,4 @@
 import { ActivitiesService } from '#src/services/activities.service';
-import { RuntimeContext } from '#src/context';
 import { DocumentsService } from '#src/services/documents.service';
 import { immediate } from '#src/db/transaction';
 import { JobError } from '#src/errors';
@@ -15,15 +14,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { Effect, Layer, Schema } from 'effect';
-
-function jobRunner(f: Awaited<ReturnType<typeof mediumFixture>>) {
-  return Effect.runSync(
-    Effect.gen(function* () {
-      return yield* JobsService;
-    }).pipe(Effect.provide(JobsService.layer), Effect.provide(Layer.succeed(RuntimeContext, f))),
-  );
-}
+import { Effect, Schema } from 'effect';
 
 const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
@@ -158,7 +149,7 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
     return gate.promise;
   });
 
-  const jobs = jobRunner(f);
+  const jobs = f.effects.runSync(JobsService);
   f.effects.runSync(UploadsService.use((uploads) => uploads.registerJobs(jobs)));
 
   const first = repository.claim('delivery', 30_000);
@@ -190,7 +181,7 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
 
 await test('a job that exceeds its time limit is stopped, retried, then failed after its attempts', async (t) => {
   const f = await mediumFixture(t);
-  const jobs = jobRunner(f);
+  const jobs = f.effects.runSync(JobsService);
   const repository = f.accounts.repositories.jobsRepository;
   let runs = 0;
 
@@ -236,7 +227,7 @@ await test('a job that exceeds its time limit is stopped, retried, then failed a
 
 await test('a job that cannot succeed fails at once, and each type runs at most its concurrency', async (t) => {
   const f = await mediumFixture(t);
-  const jobs = jobRunner(f);
+  const jobs = f.effects.runSync(JobsService);
   const repository = f.accounts.repositories.jobsRepository;
   let running = 0;
   let peak = 0;
@@ -284,7 +275,7 @@ await test('a job that cannot succeed fails at once, and each type runs at most 
 for (const replaced of [false, true]) {
   await test(`a throwing lease renewal aborts and fences the job (replaced: ${replaced})`, async (t) => {
     const f = await mediumFixture(t);
-    const jobs = jobRunner(f);
+    const jobs = f.effects.runSync(JobsService);
     const repository = f.accounts.repositories.jobsRepository;
     const started = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
@@ -353,6 +344,8 @@ await test('release checks keep one queued job, also when a database already hol
   t.mock.method(AppReleaseRepository.prototype, 'apkpure', () => Promise.resolve(null));
   const apps = 2;
   const drain = () => f.effects.runPromise(JobsService.use((service) => service.drain()));
+  const pending = () =>
+    repository.list('app_release_check').filter((job) => job.state === 'queued' || job.state === 'running').length;
   await f.effects.runPromise(AppReleasesService.use((service) => service.setEnabled(true)));
 
   for (let checkAt = 1; checkAt <= 4; checkAt++) {
@@ -360,13 +353,13 @@ await test('release checks keep one queued job, also when a database already hol
   }
   await drain();
   assert.equal(feed.mock.callCount(), apps, 'the queued duplicates run one check');
-  assert.equal(repository.pending('app_release_check'), 1);
+  assert.equal(pending(), 1);
 
   for (let manual = 0; manual < 3; manual++) {
     await f.effects.runPromise(AppReleasesService.use((service) => service.check()));
   }
   assert.equal(feed.mock.callCount(), 4 * apps);
-  assert.equal(repository.pending('app_release_check'), 1);
+  assert.equal(pending(), 1);
 
   f.accounts.db.exec('UPDATE job SET next_run_at=0');
   await drain();
@@ -377,22 +370,126 @@ await test('release checks keep one queued job, also when a database already hol
 
 await test('a kicked poll contains database errors and can poll again', async (t) => {
   const f = await mediumFixture(t);
-  const jobs = jobRunner(f);
+  const jobs = f.effects.runSync(JobsService);
   const repository = f.accounts.repositories.jobsRepository;
   const warnings = t.mock.method(f.world.lifecycle.log, 'warn');
+  t.after(() => Effect.runPromise(jobs.close()));
   Effect.runSync(jobs.start(60_000));
   const ready = t.mock.method(repository, 'ready', () => {
     throw new Error('injected poll DB failure');
   });
-  Effect.runSync(jobs.kick());
+  repository.notify();
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
   assert.ok(warnings.mock.calls.some(({ arguments: args }) => args[0] === 'job.poll_failed'));
   ready.mock.restore();
-  Effect.runSync(jobs.kick());
+  const again = t.mock.method(repository, 'ready');
+  repository.notify();
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
-  await Effect.runPromise(jobs.close());
+  assert.equal(again.mock.callCount(), 1);
+});
+
+await test('the periodic poll continues after a database error', async (t) => {
+  const f = await mediumFixture(t);
+  const jobs = f.effects.runSync(JobsService);
+  const repository = f.accounts.repositories.jobsRepository;
+  const warnings = t.mock.method(f.world.lifecycle.log, 'warn');
+  const failed = Promise.withResolvers<void>();
+  const polled = Promise.withResolvers<void>();
+  const ready = repository.ready.bind(repository);
+  let polls = 0;
+
+  t.mock.method(repository, 'ready', () => {
+    polls++;
+
+    if (polls === 2) {
+      failed.resolve();
+      throw new Error('injected poll DB failure');
+    }
+
+    if (polls === 3) {
+      polled.resolve();
+    }
+
+    return ready();
+  });
+
+  t.after(() => Effect.runPromise(jobs.close()));
+  Effect.runSync(jobs.start(5));
+  await failed.promise;
+  await polled.promise;
+  assert.equal(warnings.mock.calls.filter(({ arguments: args }) => args[0] === 'job.poll_failed').length, 1);
+});
+
+await test('a failed job whose result cannot be saved runs again after its lease', async (t) => {
+  const f = await mediumFixture(t);
+  const jobs = f.effects.runSync(JobsService);
+  const repository = f.accounts.repositories.jobsRepository;
+  const warnings = t.mock.method(f.world.lifecycle.log, 'warn');
+  let runs = 0;
+
+  Effect.runSync(
+    jobs.register('retention', {
+      concurrency: 1,
+      attempts: 3,
+      timeoutMs: 60_000,
+      run: () => (++runs === 1 ? Effect.fail(new Error('handler failed')) : Effect.void),
+    }),
+  );
+
+  const retry = t.mock.method(repository, 'retry', () => {
+    throw new Error('injected retry DB failure');
+  });
+
+  repository.enqueue('retention', {});
+  await Effect.runPromise(jobs.drain());
+  assert.deepEqual(
+    warnings.mock.calls.map(({ arguments: args }) => args[0]),
+    ['job.failed', 'job.result_failed'],
+  );
+  assert.equal(repository.list()[0]?.state, 'running');
+
+  retry.mock.restore();
+  f.accounts.db.exec('UPDATE job SET lease_expires_at=0');
+  await Effect.runPromise(jobs.drain());
+  assert.equal(runs, 2);
+  assert.equal(repository.list()[0]?.state, 'done');
+});
+
+await test('a job with an expired lease does not start again while it still runs here', async (t) => {
+  const f = await mediumFixture(t);
+  const jobs = f.effects.runSync(JobsService);
+  const repository = f.accounts.repositories.jobsRepository;
+  const gate = Promise.withResolvers<void>();
+  let runs = 0;
+
+  Effect.runSync(
+    jobs.register('chart', {
+      concurrency: 2,
+      attempts: 3,
+      timeoutMs: 60_000,
+      run: () =>
+        Effect.promise(async () => {
+          runs++;
+          await gate.promise;
+        }),
+    }),
+  );
+  t.after(() => {
+    gate.resolve();
+
+    return Effect.runPromise(jobs.close());
+  });
+  repository.enqueue('chart', {});
+  Effect.runSync(jobs.start(60_000));
+  assert.equal(runs, 1);
+  f.accounts.db.exec('UPDATE job SET lease_expires_at=0');
+  repository.notify();
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  assert.equal(runs, 1);
 });

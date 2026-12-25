@@ -1,5 +1,5 @@
 import { t } from '#src/i18n/index';
-import { Effect, Schema, Scope } from 'effect';
+import { Cause, Effect, Schema, Scope } from 'effect';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ResolvedConfig } from '#src/config/index';
@@ -17,7 +17,6 @@ import { DiscordService } from '#src/services/discord.service';
 import { DurabilityService } from '#src/services/durability.service';
 import { JobsService } from '#src/services/jobs.service';
 import { MatrixService } from '#src/services/matrix.service';
-import { MetricsService } from '#src/services/metrics.service';
 import { ImportsService } from '#src/services/profile-import.service';
 import { BackupService } from '#src/services/backup.service';
 import { AppReleasesService } from '#src/services/app-releases.service';
@@ -26,6 +25,7 @@ import { RetentionService } from '#src/services/retention.service';
 import { RideCompletionService } from '#src/services/ride-completion.service';
 import { RideRecoveryService } from '#src/services/ride-recovery.service';
 import { UploadsService } from '#src/services/uploads.service';
+import { problemPaths } from '#src/schema';
 import { Simulation } from '#src/world/simulation';
 import { World } from '#src/world/state';
 
@@ -38,14 +38,29 @@ const releasing = (dispose: () => void | Promise<void>): Effect.Effect<void, nev
     }),
   );
 
+function bridgeProblem(cause: Cause.Cause<unknown>) {
+  const error = Cause.squash(cause);
+
+  if (Schema.isSchemaError(error)) {
+    return `${error.name}: ${problemPaths(error)}`;
+  }
+
+  if (error instanceof Error && 'syscall' in error) {
+    return error.message;
+  }
+
+  return error instanceof Error ? error.name : typeof error;
+}
+
 const optionalBridge = (world: World, name: string, start: Effect.Effect<Bridge>) =>
   start.pipe(
     Effect.map((bridge): Array<Bridge> => [bridge]),
-    Effect.catchCause(() =>
+    Effect.catchCause((cause) =>
       Effect.sync((): Array<Bridge> => {
         world.lifecycle.log.warn(
           `${name.toLowerCase()}.configuration_failed`,
           `${name} configuration failed; local riding remains available`,
+          { error: bridgeProblem(cause) },
         );
 
         return [];
@@ -107,8 +122,6 @@ const acquireRuntime = Effect.fn('runtime.acquire')(function* (
   const recovery = effects.runSync(RideRecoveryService);
   yield* Effect.addFinalizer(() => recovery.close());
   yield* releasing(() => world.lifecycle.close());
-  const stopMetrics = yield* effects.runSync(MetricsService).start(config.logging.metricsIntervalSeconds);
-  yield* releasing(stopMetrics);
 
   yield* Effect.promise(() => simulation.ready);
   simulation.start();

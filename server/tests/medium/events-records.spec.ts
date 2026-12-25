@@ -1,4 +1,3 @@
-import { EventsService } from '#src/services/events.service';
 import { storedSchema } from '#src/dtos/meetup.dto';
 import type { MeetupInput } from '#src/dtos/meetup.dto';
 import {
@@ -13,17 +12,18 @@ import {
   SegmentResultsSchema,
   SegmentRideStatsSchema,
 } from '#src/protocol/generated/segment-result_pb';
-import { WA_TYPE } from '#src/protocol/generated/udp-node-msgs_pb';
+import { PlayerStateSchema, WA_TYPE } from '#src/protocol/generated/udp-node-msgs_pb';
+import { AssetFiles } from '#src/repositories/files.repository';
 import { worldTime } from '#src/world/state';
 import { binary, decode, mediumFixture } from '#tests/medium/support';
-import { fromBinary, isFieldSet } from '@bufbuild/protobuf';
+import { create, fromBinary, isFieldSet } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Schema } from 'effect';
 
-const jsonRequest = (body: MeetupInput) => ({
+const jsonRequest = (body: Omit<MeetupInput, 'description'> | { read: boolean; readDate: string }) => ({
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
 });
@@ -76,17 +76,16 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
 
   const updated = await f.request(path, {
     method: 'PUT',
-    ...jsonRequest({ ...input, eventStart, invitedProfileIds: [retained.player_id, added.player_id] }),
+    ...jsonRequest({ ...input, eventStart, routeId: 456, invitedProfileIds: [retained.player_id, added.player_id] }),
   });
 
   assert.equal(updated.status, 200);
+  const moved = await f.request(path, { headers: { Accept: 'application/json' } });
+  assert.equal(Schema.decodeUnknownSync(storedSchema)(await moved.json()).name, 'Route #456');
   await counts(2);
   const removed = await f.request('/api/notifications', {}, f.other);
   assert.deepEqual(await removed.json(), []);
-  assert.equal(
-    f.effects.runSync(EventsService.use((service) => service.notificationsForPlayer(f.other.player_id))).length,
-    0,
-  );
+  assert.equal(f.accounts.repositories.eventsRepository.notificationsForPlayer(f.other.player_id).length, 0);
 
   for (const rider of [retained, added]) {
     const notifications = await f.request('/api/notifications', {}, rider);
@@ -114,11 +113,11 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
   assert.equal(feed.pef[0]?.invitedTotalCount, 3);
 });
 
-await test('F06/F09/F10 meetups persist invitations, reset notifications, broadcast signup and summarize race time', async (t) => {
+await test('meetups persist invitations, reset notifications, broadcast signup and summarize race time', async (t) => {
   const f = await mediumFixture(t);
   const outsider = await f.accounts.create('Outsider Rider', 'test-password');
 
-  const input = {
+  const input: Omit<MeetupInput, 'description'> = {
     culling: true,
     distanceInMeters: 10_000,
     durationInSeconds: 0,
@@ -132,21 +131,23 @@ await test('F06/F09/F10 meetups persist invitations, reset notifications, broadc
     workoutHash: 0,
   };
 
-  const json = (value: typeof input | { read: boolean; readDate: string }) => ({
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(value),
-  });
-
-  const response = await f.request('/api/private_event', { method: 'POST', ...json(input) });
+  f.world.online.set(BigInt(f.other.player_id), create(PlayerStateSchema, { id: BigInt(f.other.player_id) }));
+  const response = await f.request('/api/private_event', { method: 'POST', ...jsonRequest(input) });
   assert.equal(response.status, 201);
   const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
   const base = `/api/private_event/${id}`;
   const event = await decode(await f.request(base, {}, f.other), PrivateEventProtoSchema);
   assert.equal(event.organizerId, BigInt(f.rider.player_id));
   assert.equal(event.eventInvites.length, 2);
-  const joined = f.world.updates.get(BigInt(f.rider.player_id))?.find((a) => a.waType === WA_TYPE.WAT_JOIN_E);
-  assert.ok(joined);
-  assert.equal(fromBinary(PlayerJoinedEventSchema, joined.payload).playerId, BigInt(f.rider.player_id));
+
+  for (const rider of [f.rider, f.other]) {
+    const update = f.world.updates.get(BigInt(rider.player_id))?.find((a) => a.waType === WA_TYPE.WAT_JOIN_E);
+    assert.ok(update);
+    const joined = fromBinary(PlayerJoinedEventSchema, update.payload);
+    assert.equal(joined.playerId, BigInt(f.rider.player_id));
+    assert.equal(joined.relId, BigInt(id));
+  }
+
   const response1 = await f.request(base, { method: 'DELETE' }, outsider);
   assert.equal(response1.status, 403);
 
@@ -166,24 +167,27 @@ await test('F06/F09/F10 meetups persist invitations, reset notifications, broadc
   assert.equal(notifications.length, 1);
   const notification = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(JSON.parse(notifications[0]!));
 
+  const readDate = '2026-11-01T00:00:00.000Z';
+
   const response4 = await f.request(
     `/api/notifications/${notification.id}`,
-    { method: 'PUT', ...json({ read: true, readDate: new Date().toISOString() }) },
+    { method: 'PUT', ...jsonRequest({ read: true, readDate }) },
     f.other,
   );
 
   assert.equal(response4.status, 204);
-  const response5 = await f.request(base, { method: 'PUT', ...json({ ...input, distanceInMeters: 20_000 }) });
+  const response5 = await f.request(base, { method: 'PUT', ...jsonRequest({ ...input, distanceInMeters: 20_000 }) });
   assert.equal(response5.status, 200);
   const response6 = await f.request('/api/notifications', {}, f.other);
-  const reset = Schema.decodeUnknownSync(Schema.Array(Schema.String))(await response6.json());
-  assert.equal(Schema.decodeUnknownSync(Schema.Struct({ read: Schema.Boolean }))(JSON.parse(reset[0]!)).read, false);
-  assert.equal(
-    Schema.decodeUnknownSync(Schema.Struct({ readDate: Schema.Union([Schema.String, Schema.Null]) }))(
-      JSON.parse(reset[0]!),
-    ).readDate,
-    null,
-  );
+  const [entry] = Schema.decodeUnknownSync(Schema.Array(Schema.String))(await response6.json());
+
+  const reset = Schema.decodeUnknownSync(
+    Schema.Struct({ read: Schema.Boolean, readDate: Schema.NullOr(Schema.String), lastModified: Schema.String }),
+  )(JSON.parse(entry!));
+
+  assert.equal(reset.read, false);
+  assert.equal(reset.readDate, null);
+  assert.notEqual(reset.lastModified, readDate);
   const finish = BigInt(Date.parse(input.eventStart) + 90_000) - 1_414_016_074_397n;
 
   const response7 = await f.request('/api/race-results', {
@@ -237,6 +241,47 @@ await test('F06/F09/F10 meetups persist invitations, reset notifications, broadc
       entitled: true,
     });
   }
+
+  const nonnumeric = await f.request('/api/private_event/nonnumeric');
+  assert.equal(nonnumeric.status, 404);
+});
+
+await test('race summary derives meetup durations and avatars without changing submitted data', async (t) => {
+  const f = await mediumFixture(t);
+  new AssetFiles().writeDurable(
+    resolve(f.profiles.folder(f.rider.player_id), 'avatarLarge.jpg'),
+    Buffer.from('avatar'),
+  );
+  f.accounts.db.prepare('INSERT INTO private_event(id,json) VALUES (42,?)').run(
+    JSON.stringify({
+      eventStart: '2026-11-13T12:00:00Z',
+      organizerProfileId: f.rider.player_id,
+      invitedProfileIds: [],
+    }),
+  );
+
+  const response = await f.request('/api/race-results', {
+    method: 'POST',
+    ...binary(RaceResultEntrySaveRequestSchema, {
+      eventSubgroupId: 42n,
+      activityData: { worldTime: BigInt(Date.parse('2026-11-13T12:01:00Z')) - 1_414_016_074_397n, elapsedMs: 5n },
+    }),
+  });
+
+  assert.equal(response.status, 202);
+  const summary = async () =>
+    decode(await f.request('/api/race-results/summary?event_subgroup_id=42'), RaceResultSummarySchema);
+
+  for (let i = 0; i < 2; i++) {
+    const { f1, f2 } = await summary();
+    assert.equal(f1[0]?.activityData?.elapsedMs, 60_000n);
+    assert.match(f1[0]?.profileData?.avatarUrl ?? '', /avatarLarge.jpg$/);
+    assert.deepEqual(f1, f2);
+  }
+
+  f.accounts.db.prepare('DELETE FROM private_event WHERE id=42').run();
+  const stored = await summary();
+  assert.equal(stored.f1[0]?.activityData?.elapsedMs, 5n);
 });
 
 await test('segment records flow through personal summaries, quarterly queries and public leaderboards', async (t) => {
@@ -311,7 +356,7 @@ await test('segment records flow through personal summaries, quarterly queries a
   }
 });
 
-await test('F05 imported route badges backfill once, preserving real completions and rider isolation', async (t) => {
+await test('imported route badges backfill once, preserving real completions and rider isolation', async (t) => {
   const f = await mediumFixture(t);
 
   const dictionary = Schema.decodeUnknownSync(

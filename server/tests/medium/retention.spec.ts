@@ -133,7 +133,7 @@ await test('a cleanup preview lists the candidates and removes nothing', async (
   assert.equal(reasons.get(resolve(folder, 'ghosts', '6', '1', 'a.bin')), 'old ghost recording');
   assert.equal(reasons.get(resolve(root, 'backups', 'storage-v6-2026-01-01')), 'old migration backup');
   assert.equal(plan.files.length, 6);
-  assert.ok(plan.jobs >= 4);
+  assert.equal(plan.jobs, 4);
   assert.equal(plan.deliveries, 1);
   assert.deepEqual(plan.media, [{ table: 'activity_media', id: reserved }]);
 
@@ -141,6 +141,63 @@ await test('a cleanup preview lists the candidates and removes nothing', async (
     assert.ok(existsSync(path), `the preview keeps ${path}`);
   }
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM activity_upload').get()?.n, 2);
+});
+
+await test('migration backups are kept by date, not by the text of their version', async (t) => {
+  const f = await mediumFixture(t);
+  const directory = resolve(f.config.storageDir, 'backups');
+  const names = ['storage-v11-2026-12-01', 'storage-v18-2027-01-01', 'storage-v6-2026-11-10'];
+
+  for (const name of names) {
+    write(resolve(directory, name, 'zluggish.db'));
+  }
+
+  for (const [migrationBackups, removed] of [
+    [1, ['storage-v11-2026-12-01', 'storage-v6-2026-11-10']],
+    [2, ['storage-v6-2026-11-10']],
+  ] as const) {
+    const service = RetentionService.forScope({
+      repositories: f.accounts.repositories,
+      retention: { ...f.config.retention, migrationBackups },
+      storage: f.config.storageDir,
+    });
+    const plan = await Effect.runPromise(service.plan());
+    assert.deepEqual(
+      plan.files.map((file) => file.path),
+      removed.map((name) => resolve(directory, name)),
+    );
+  }
+});
+
+await test('a cleanup that fails every attempt still runs again the next day', async (t) => {
+  const f = await mediumFixture(t);
+  const repository = f.accounts.repositories.jobsRepository;
+  const scan = t.mock.method(AssetFiles.prototype, 'entriesAsync', () => Promise.reject(new Error('unreadable')));
+  f.effects.runSync(RetentionService.use((service) => service.schedule()));
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    f.accounts.db.exec('UPDATE job SET next_run_at=0 WHERE attempts>0');
+    await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
+  }
+
+  const jobs = repository.list('retention');
+  assert.deepEqual(
+    jobs.map((job) => [job.state, job.attempts]),
+    [
+      ['failed', 3],
+      ['queued', 0],
+    ],
+  );
+  assert.ok(jobs[1] && jobs[1].next_run_at > Date.now() + day - 60_000);
+
+  scan.mock.restore();
+  f.effects.runSync(RetentionService.use((service) => service.schedule()));
+  f.accounts.db.exec("UPDATE job SET next_run_at=0 WHERE state='queued'");
+  await f.effects.runPromise(JobsService.use((service) => service.drain()));
+  assert.deepEqual(
+    repository.list('retention').map((job) => job.state),
+    ['failed', 'done', 'queued'],
+  );
 });
 
 await test('a cleanup keeps unfinished work, owned artifacts and the canonical FIT payload', async (t) => {
@@ -159,14 +216,7 @@ await test('a cleanup keeps unfinished work, owned artifacts and the canonical F
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM job WHERE state='queued'").get()?.n, 1);
   assert.equal(db.prepare("SELECT count(*) AS n FROM job WHERE state='done'").get()?.n, 0);
-  assert.deepEqual(
-    Buffer.from(
-      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
-        db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
-      ),
-    ),
-    fit,
-  );
+  assert.deepEqual(Buffer.from(f.accounts.repositories.activitiesRepository.fit(id)?.fit ?? []), fit);
   assert.ok(existsSync(resolve(activity, 'activity.fit')));
   assert.ok(existsSync(resolve(activity, 'chart.json')));
   assert.ok(existsSync(resolve(folder, 'activities', 'orphaned', '3 - 2026-08-15-09-10-45.fit')));
@@ -206,11 +256,11 @@ await test('storage use is reported by category', async (t) => {
   const usage = await Effect.runPromise(service.usage());
 
   assert.ok(usage.database > 0);
-  assert.ok(usage.media > 0);
-  assert.ok(usage.fitExports > 0);
+  assert.equal(usage.media, 12);
+  assert.equal(usage.fitExports, fit.length + 8);
   assert.ok(usage.charts > 0);
-  assert.ok(usage.ghosts > 0);
-  assert.ok(usage.backups > 0);
+  assert.equal(usage.ghosts, 15);
+  assert.equal(usage.backups, 12);
 });
 
 await test('a media row is ready only after its file is durable', async (t) => {

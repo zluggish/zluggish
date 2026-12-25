@@ -63,9 +63,11 @@
     checking = false;
   }
 
-  async function setEnabled(enabled: boolean) {
+  async function setEnabled(input: HTMLInputElement) {
+    const enabled = input.checked;
     saving = true;
     await releaseAction(() => api(appReleasesStatus, '/api/manage/app-releases/settings', 'PUT', { enabled }));
+    input.checked = releases?.enabled ?? enabled;
     saving = false;
   }
 
@@ -166,7 +168,7 @@
             type="checkbox"
             checked={releases.enabled}
             disabled={saving}
-            onchange={(event) => void setEnabled(event.currentTarget.checked)}
+            onchange={(event) => void setEnabled(event.currentTarget)}
           />
           {t('release_daily_check')}
         </label>

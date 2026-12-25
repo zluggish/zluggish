@@ -141,8 +141,6 @@ export default defineConfig({
     level: 'INFO',
     // Seconds between ride progress lines. 0 turns them off; otherwise at least 10.
     rideProgressIntervalSeconds: 60,
-    // Seconds between server metrics lines. 0 turns them off; otherwise at least 10.
-    metricsIntervalSeconds: 60,
   },
 
   recovery: {

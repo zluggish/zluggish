@@ -24,6 +24,18 @@ await test('workout ramps split at power boundaries and cached schedules retain 
     100,
   );
   assert.deepEqual(details?.zonePercentages, [7, 27, 53, 13, 0, 0]);
+
+  const zonesOf = (steps: string) =>
+    WorkoutsService.workoutDetails(
+      `<workout_file><sportType>bike</sportType><workout>${steps}</workout></workout_file>`,
+    )?.zonePercentages;
+
+  const constant = '<SteadyState Duration="600" Power="0.8"/>';
+  assert.deepEqual(
+    zonesOf(`${constant}<SteadyState Duration="600" PowerLow="0.6" PowerHigh="0.7"/>`),
+    [0, 50, 50, 0, 0, 0],
+  );
+  assert.deepEqual(zonesOf(`${constant}<SteadyState Duration="600" PowerLow="0.6"/>`), [0, 0, 0, 0, 0, 0]);
   assert.throws(() => WorkoutsService.workoutDetails('<!DOCTYPE foo><workout_file/>'));
   const workouts = f.effects.runSync(WorkoutsService);
   const id = '84e16aa6-2e13-4cc5-9bea-76595a66abe0';
@@ -47,6 +59,28 @@ await test('workout ramps split at power boundaries and cached schedules retain 
     f.effects.runSync(workouts.list(user.player_id, new Date(2026, 10, 12)))[0]?.schedule.scheduleId,
   );
   assert.equal(f.effects.runSync(workouts.list(user.player_id, new Date(2026, 10, 13))).length, 0);
+
+  new AssetFiles().writeDurable(
+    resolve(f.profiles.folder(user.player_id), 'intervals_icu_workout.json'),
+    JSON.stringify({
+      workouts: [
+        { workout_id: 5 },
+        {
+          provider: 'intervals-icu',
+          event_id: 42,
+          workout_id: id,
+          start_date_local: '2026-11-12T08:00:00',
+          icu_training_load: '34',
+        },
+      ],
+    }),
+    true,
+  );
+  const readable = f.effects.runSync(workouts.list(user.player_id, new Date(2026, 10, 12)));
+  assert.deepEqual(
+    readable.map((entry) => entry.schedule.workoutSummary.stressPoints),
+    [34],
+  );
 });
 
 await test('blob chat overrides survive reconstruction, gestures change mode, stale anchors disappear', async (t) => {

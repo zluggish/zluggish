@@ -4,7 +4,7 @@ import type { JobType } from '#src/enum';
 import { RuntimeContext } from '#src/context';
 import { JobError } from '#src/errors';
 import { RunningJob } from '#src/repositories/jobs.repository';
-import type { Claim, JobPayload } from '#src/repositories/jobs.repository';
+import type { Claim } from '#src/repositories/jobs.repository';
 import { SystemFlag } from '#src/repositories/system-flag.repository';
 
 export type JobHandler = {
@@ -23,7 +23,7 @@ const make = Effect.gen(function* () {
   const jobs = repositories.jobsRepository;
   const handlers = new Map<JobType, JobHandler>();
   const active = new Map<JobType, number>();
-  const running = new Set<Promise<void>>();
+  const running = new Map<number, Promise<void>>();
   const controllers = new Set<AbortController>();
   let poller: Fiber.Fiber<unknown> | null = null;
   let status: 'idle' | 'running' | 'stopped' = 'idle';
@@ -48,14 +48,18 @@ const make = Effect.gen(function* () {
     kicked = true;
     setImmediate(() => {
       kicked = false;
-      try {
-        poll();
-      } catch (error) {
-        context.world.lifecycle.log.warn('job.poll_failed', 'Background job poll failed', {
-          error: error instanceof Error ? error : String(error),
-        });
-      }
+      tryPoll();
     });
+  }
+
+  function tryPoll() {
+    try {
+      poll();
+    } catch (error) {
+      context.world.lifecycle.log.warn('job.poll_failed', 'Background job poll failed', {
+        error: error instanceof Error ? error : String(error),
+      });
+    }
   }
 
   function poll() {
@@ -70,7 +74,7 @@ const make = Effect.gen(function* () {
       }
 
       while ((active.get(type) ?? 0) < handler.concurrency && !excluded(type)) {
-        const claim = jobs.claim(type, leaseMs);
+        const claim = jobs.claim(type, leaseMs, running.keys());
 
         if (!claim) {
           break;
@@ -85,11 +89,11 @@ const make = Effect.gen(function* () {
 
     const run = execute(claim, handler).finally(() => {
       active.set(claim.type, (active.get(claim.type) ?? 1) - 1);
-      running.delete(run);
+      running.delete(claim.id);
       kick();
     });
 
-    running.add(run);
+    running.set(claim.id, run);
   }
 
   async function execute(claim: Claim, handler: JobHandler) {
@@ -133,14 +137,6 @@ const make = Effect.gen(function* () {
       const code = error instanceof JobError ? error.code : error instanceof Error ? error.name : 'error';
       const retry = !(error instanceof JobError) || error.retry;
 
-      if (status === 'stopped') {
-        jobs.retry(claim, code, 0);
-      } else if (retry && claim.attempts < handler.attempts) {
-        jobs.retry(claim, code, Math.min(3_600_000, 1000 * 4 ** claim.attempts));
-      } else {
-        jobs.fail(claim, code);
-      }
-
       context.world.lifecycle.log.warn('job.failed', 'Background job failed', {
         jobId: claim.id,
         type: claim.type,
@@ -148,6 +144,22 @@ const make = Effect.gen(function* () {
         code,
         error: error instanceof Error ? error : String(error),
       });
+
+      try {
+        if (status === 'stopped') {
+          jobs.retry(claim, code, 0);
+        } else if (retry && claim.attempts < handler.attempts) {
+          jobs.retry(claim, code, Math.min(3_600_000, 1000 * 4 ** claim.attempts));
+        } else {
+          jobs.fail(claim, code);
+        }
+      } catch (storeError) {
+        context.world.lifecycle.log.warn('job.result_failed', 'Background job result could not be saved', {
+          jobId: claim.id,
+          type: claim.type,
+          error: storeError instanceof Error ? storeError : String(storeError),
+        });
+      }
     } finally {
       clearInterval(renewal);
       clearTimeout(timeout);
@@ -166,7 +178,7 @@ const make = Effect.gen(function* () {
         if (running.size === 0) {
           return;
         }
-        await Promise.all(running);
+        await Promise.all(running.values());
       }
     } finally {
       if (status === 'running') {
@@ -182,21 +194,17 @@ const make = Effect.gen(function* () {
       handlers.set(type, handler);
     }),
 
-    enqueue: Effect.fn('JobsService.enqueue')(function* (type: JobType, payload: JobPayload, delayMs: number = 0) {
-      return jobs.enqueue(type, payload, delayMs);
-    }),
-
     start: Effect.fn('JobsService.start')(function* (intervalMs: number = 1000) {
       if (status === 'stopped' || poller) {
         return;
       }
       status = 'running';
       poller = yield* Effect.sleep(intervalMs).pipe(
-        Effect.andThen(Effect.sync(poll)),
+        Effect.andThen(Effect.sync(tryPoll)),
         Effect.forever,
         Effect.forkDetach,
       );
-      poll();
+      tryPoll();
     }),
 
     busy: Effect.fn('JobsService.busy')(function* () {
@@ -206,10 +214,6 @@ const make = Effect.gen(function* () {
       const ready = jobs.ready();
 
       return handlers.keys().some((type) => ready.has(type) && !paused(type));
-    }),
-
-    kick: Effect.fn('JobsService.kick')(function* () {
-      kick();
     }),
 
     run: Effect.fn('JobsService.run')(function* (claim: Claim) {
@@ -237,7 +241,7 @@ const make = Effect.gen(function* () {
       for (const controller of controllers) {
         controller.abort(new JobError({ code: 'shutdown' }));
       }
-      yield* Effect.promise(() => Promise.allSettled(running));
+      yield* Effect.promise(() => Promise.allSettled(running.values()));
     }),
   };
 });

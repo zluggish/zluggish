@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -61,6 +61,17 @@ export default defineConfig(({ mode, isSsrBuild }) => {
           const used = usedMessages(directories);
           const scoped = Object.fromEntries(Object.entries(catalog).filter(([key]) => used.has(key)));
           return `export default ${JSON.stringify(scoped)};`;
+        },
+      },
+      {
+        name: 'serve-media',
+        configureServer({ middlewares }) {
+          const media = normalizePath(fileURLToPath(new URL('../media/', import.meta.url)));
+
+          middlewares.use((request, _response, next) => {
+            request.url = request.url?.replace(/^\/media\//, `/@fs/${media}`);
+            next();
+          });
         },
       },
       svelte(),

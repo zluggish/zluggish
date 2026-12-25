@@ -196,7 +196,8 @@ export const configSchema = Schema.Struct({
   logging: section({
     level: logLevel,
     rideProgressIntervalSeconds: seconds.pipe(withDefault(60)),
-    metricsIntervalSeconds: seconds.pipe(withDefault(60)),
+    /** Deprecated and ignored. */
+    metricsIntervalSeconds: Schema.optional(seconds),
   }),
   network: section({
     host: listenerHost.pipe(withDefault('127.0.0.1')),

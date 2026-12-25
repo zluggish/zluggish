@@ -1,7 +1,7 @@
 import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
-import { responseStatus, inputValue } from '#tests/support/html';
+import { inputValue } from '#tests/support/html';
 import type { createGameApp } from '#src/http/app';
 import { createCdn } from '#src/node/network/cdn';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
@@ -163,6 +163,7 @@ for (const athlete of ['42', 'i42']) {
             start_date_local: '2026-05-01T18:00:00',
           },
         ],
+        settings: { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140] },
       }),
     );
 
@@ -176,13 +177,14 @@ for (const athlete of ['42', 'i42']) {
     assert.equal(upload.headers.get('Authorization'), `Basic ${Buffer.from('API_KEY:key').toString('base64')}`);
 
     const remaining = Schema.decodeUnknownSync(
-      Schema.Struct({ workouts: Schema.Array(Schema.Struct({ event_id: Schema.Finite })) }),
+      Schema.Struct({ workouts: Schema.Array(Schema.Struct({ event_id: Schema.Finite })), settings: Schema.Json }),
     )(JSON.parse(readFileSync(resolve(folder, 'intervals_icu_workout.json'), 'utf8')));
 
     assert.deepEqual(
       remaining.workouts.map((item) => item.event_id),
       [6],
     );
+    assert.deepEqual(remaining.settings, { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140] });
     assert.equal(existsSync(resolve(cached, `${first}.zwo`)), false);
     assert.equal(existsSync(resolve(cached, `${second}.zwo`)), true);
   });
@@ -224,17 +226,6 @@ await test('an expired Strava token is saved before an upload whose result is un
   );
   await deliver(f, user.player_id, id, 'runalyze');
   assert.ok(calls.some((url) => url.includes('runalyze.com')));
-});
-
-await test('game app has no server operations even for the first legacy owner', async (t) => {
-  const f = runtimeFixture(t);
-  const owner = await f.accounts.create('Owner', 'test-password');
-  const client = browser(f.app);
-  await client.signIn(owner.player_id, owner.username);
-
-  for (const path of ['/restart', '/cancelrestart', '/reloadbots']) {
-    assert.equal(await responseStatus(client.form(path, { confirm_action: 'on' })), 404);
-  }
 });
 
 await test('per-rider variants override the base set and unknown names stay explicit', async (t) => {

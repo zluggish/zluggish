@@ -7,13 +7,5 @@ export const staticResponseSchema = Schema.Struct({
   body: Schema.Json,
   mode: Schema.Enum(ResponseMode),
   authenticated: Schema.Boolean,
-  status: Schema.Union([
-    Schema.Literal(200),
-    Schema.Literal(201),
-    Schema.Literal(202),
-    Schema.Literal(204),
-    Schema.Literal(400),
-    Schema.Literal(404),
-    Schema.Literal(500),
-  ]),
+  status: Schema.Literals([200, 204, 404, 500]),
 });

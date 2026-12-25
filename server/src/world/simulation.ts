@@ -508,7 +508,7 @@ export class Simulation {
       }
     }
 
-    const rider = recordings.length > 0 ? await this.runtime.profiles.load(Number(id)) : null;
+    const rider = recordings.length > 0 ? this.runtime.profiles.get(Number(id)) : null;
 
     if (this.ghosts.get(id) !== ghosts || this.closed) {
       return;

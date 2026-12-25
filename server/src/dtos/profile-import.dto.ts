@@ -7,15 +7,13 @@ export type ImportFile = (typeof importFilenameSchema)['Type'];
 
 export type ImportFiles = Partial<Record<ImportFile, Uint8Array>>;
 
-export const filenameSchema = importFilenameSchema;
-
 export const manifestSchema = Schema.Struct({
   playerId: Schema.Int.check(Schema.isGreaterThan(0)),
   authVersion: Schema.Int,
   sourceId: Schema.NullOr(Schema.String),
   firstName: Schema.String,
   lastName: Schema.String,
-  files: Schema.Array(filenameSchema),
+  files: Schema.Array(importFilenameSchema),
   before: Schema.Struct({
     firstName: Schema.String,
     lastName: Schema.String,

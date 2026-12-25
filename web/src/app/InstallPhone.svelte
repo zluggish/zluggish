@@ -1,5 +1,5 @@
 <script lang="ts">
-  import CopyButton from '../components/CopyButton.svelte';
+  import Command from '../components/Command.svelte';
   import { t } from '../lib/i18n/index';
   import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
@@ -32,6 +32,7 @@
   let failure = $state('');
 
   const address = $derived(status?.serverAddress ?? '<server-ip>');
+  const hostNames = $derived(status?.zwiftHostNames ?? []);
 
   const file = $derived(`zluggish-zwift-${(status?.certificate?.thumbprint ?? '').slice(0, 8).toLowerCase()}.crt`);
 
@@ -41,17 +42,12 @@
   const data = '/data/data/com.zwift.zwiftgame/dataES';
 
   const blocks = $derived({
-    hosts: [
-      `${address} us-or-rly101.zwift.com`,
-      `${address} secure.zwift.com`,
-      `${address} cdn.zwift.com`,
-      `${address} launcher.zwift.com`,
-    ].join('\n'),
+    hosts: hostNames.map((name) => `${address} ${name}`).join('\n'),
     certificate: [
       t('adb_push_zluggish_crt', { value1: file, value2: data }),
       t('phone_setup_rooted_android_append_certificate_command', { value1: data, value2: data }),
     ].join('\n'),
-    etcHosts: t('phone_setup_rooted_android_hostnames', { value1: address }),
+    etcHosts: `${address} ${hostNames.join(' ')}`,
   });
 
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
@@ -77,13 +73,6 @@
   });
 </script>
 
-{#snippet code(key: keyof typeof blocks)}
-  <div class="command">
-    <code>{blocks[key]}</code>
-    <CopyButton text={blocks[key]} />
-  </div>
-{/snippet}
-
 {#snippet manageLink()}
   <a href="/manage/zwift-android" onclick={(event) => follow(event, '/manage/zwift-android', navigate)}
     >{t('manage_zwift_for_android')}</a
@@ -106,7 +95,7 @@
 {:else if platform === 'android'}
   <section class="panel" aria-label={t('android_setup_steps')}>
     {#if zwift?.app && !zwift.app.current}
-      <p class="risk" role="status">
+      <p class="notice warning" role="status">
         {t('phone_setup_app_stale_certificate_warning')}
         {#if administrator}{t('build_it_again_under')} {@render manageLink()}.{:else}{t(
             'phone_setup_app_rebuild_hint',
@@ -163,7 +152,7 @@
           >{t('save_these_lines_as')} <strong>{t('hosts_txt')}</strong>
           {t('phone_setup_hosts_select_file_suffix')}
         </p>
-        {@render code('hosts')}
+        <Command text={blocks.hosts} />
         <p class="hint">
           {t('turn_off')} <strong>{t('private_dns')}</strong>
           {t('android_settings_hint')}
@@ -195,13 +184,13 @@
           {t('as_root')}
         </p>
         <a class="download" href="/api/tls/certificate" download>{t('download_certificate')}</a>
-        {@render code('certificate')}
+        <Command text={blocks.certificate} />
         <p class="hint">{t('phone_setup_rooted_android_permissions_hint')}</p>
       </li>
       <li>
         <h2>{t('phone_setup_description')}</h2>
         <p>{t('append_this_line_to')} <strong>{t('etc_hosts')}</strong>:</p>
-        {@render code('etcHosts')}
+        <Command text={blocks.etcHosts} />
         <p class="hint">
           {t('phone_setup_rooted_android_edit_hosts_hint')}
           <code class="inline">{t('adb_pull_etc_hosts')}</code>
@@ -249,60 +238,6 @@
   .empty {
     color: var(--muted);
   }
-  .risk a {
-    color: inherit;
-  }
-  .risk {
-    margin: 0 0 1.25rem;
-    padding: 0.75rem 0.9rem;
-    border-left: 3px solid #ff6b57;
-    border-radius: 0 8px 8px 0;
-    background: rgb(255 90 70 / 0.12);
-    color: var(--alarm);
-  }
-
-  .walk {
-    counter-reset: step;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .walk > li {
-    counter-increment: step;
-    position: relative;
-    padding: 0 0 1.5rem 3.25rem;
-  }
-  .walk > li:last-child {
-    padding-bottom: 0;
-  }
-  .walk > li::before {
-    content: counter(step);
-    position: absolute;
-    left: 0;
-    top: -0.2rem;
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 50%;
-    background: var(--orange);
-    font-weight: 800;
-  }
-  .walk > li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: calc(1.05rem - 1px);
-    top: 2.2rem;
-    bottom: 0.3rem;
-    border-left: 2px solid var(--line);
-  }
-  .walk h2 {
-    margin-bottom: 0.5rem;
-    padding-top: 0.15rem;
-  }
-  .walk p {
-    margin: 0 0 0.4rem;
-  }
 
   a.download {
     display: inline-block;
@@ -324,28 +259,6 @@
     transform: translateY(2px);
     box-shadow: 0 1px 0 var(--orange-deep);
   }
-  .command {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0.5rem 0;
-    padding: 0.55rem 0.55rem 0.55rem 1rem;
-    border-radius: 8px;
-    background: var(--well);
-  }
-  .command code {
-    flex: 1 1 16rem;
-    min-width: 0;
-    overflow-x: auto;
-    white-space: pre;
-    font:
-      600 0.875rem/1.5 ui-monospace,
-      'Cascadia Mono',
-      'DejaVu Sans Mono',
-      monospace;
-    user-select: all;
-  }
   .path {
     overflow-wrap: anywhere;
   }
@@ -355,12 +268,6 @@
       'Cascadia Mono',
       'DejaVu Sans Mono',
       monospace;
-  }
-  .command :global(button.copy) {
-    flex: none;
-    margin: 0 0 0 auto;
-    padding: 0.35rem 0.8rem;
-    font-size: 0.75rem;
   }
 
   .prints {

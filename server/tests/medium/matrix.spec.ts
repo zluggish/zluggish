@@ -56,6 +56,7 @@ const join = (name: string) => ({
 const login = Schema.Struct({
   identifier: Schema.Struct({ type: Schema.String, user: Schema.String }),
   device_id: Schema.optional(Schema.String),
+  password: Schema.String,
 });
 
 type Json = typeof Schema.Json.Type;
@@ -266,6 +267,25 @@ await test('Matrix transport logs in again with the same device when the stored 
   assert.equal(JSON.parse(readFileSync(resolve(dir, 'matrix-session.json'), 'utf8')).accessToken, 'token-1');
 });
 
+for (const [value, password] of [
+  ['ab#cd;ef', 'ab#cd;ef'],
+  ['#start', '#start'],
+  ['"ab#cd ;ef"', 'ab#cd ;ef'],
+  ["'ab#cd'", 'ab#cd'],
+  [String.raw`ab\#cd`, 'ab#cd'],
+  ['secret # bot account', 'secret'],
+  ['a=b', 'a=b'],
+  ['true', 'true'],
+] as const) {
+  await test(`Matrix password setting ${value} logs in with ${password}`, async (t) => {
+    const server = await homeserver(t);
+    const { transport } = open(t, server, storage(t, `[other]\npassword = no\n[matrix]\npassword = ${value}\n`));
+    await until(() => server.logins.length === 1);
+    await transport.close();
+    assert.equal(server.logins[0]?.password, password);
+  });
+}
+
 await test('Matrix transport never posts plain text into an encrypted room', async (t) => {
   const server = await homeserver(t);
   server.encrypted = true;
@@ -332,7 +352,7 @@ await test('Matrix bridge prefixes rider names, handles commands and stops after
   bridge.online(BigInt(user.player_id), true);
   await until(() => sent.length === 4);
   const profile = f.profiles.get(user.player_id);
-  assert.deepEqual(sent, ['1 riders online', 'Help text', 'pong', `${profile.firstName} ${profile.lastName}: Riding`]);
+  assert.deepEqual(sent, ['1 rider online', 'Help text', 'pong', `${profile.firstName} ${profile.lastName}: Riding`]);
   assert.deepEqual(presence, [1]);
   await bridge.close();
   bridge.send('after close');

@@ -1,4 +1,4 @@
-import { t } from './i18n/shared';
+import { t } from './i18n/index';
 import type { GameField, GameForm } from '../lib/game-app.dto';
 
 export function values(form: GameForm) {

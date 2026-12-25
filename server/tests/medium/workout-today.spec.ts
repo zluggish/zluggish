@@ -63,13 +63,16 @@ await test('today summarises the synced Intervals.icu workout of today and repor
     ConnectionsService.use((service) => service.save(f.rider.player_id, 'intervals', ['i123', 'medium-key'])),
   );
   store(f, f.rider.player_id, today);
+  const profile = f.profiles.get(f.rider.player_id);
+  profile.ftp = 250;
+  f.profiles.save(f.rider.player_id, profile);
 
   const synced = f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
 
   assert.equal(synced.day, today);
   assert.equal(synced.connected, true);
-  assert.equal(synced.ftp, f.profiles.get(f.rider.player_id).ftp);
-  assert.equal(synced.ftpSource, f.profiles.get(f.rider.player_id).ftp > 0 ? 'profile' : 'none');
+  assert.equal(synced.ftp, 250);
+  assert.equal(synced.ftpSource, 'profile');
   assert.deepEqual(synced.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
   assert.equal(synced.syncedAt, `${today}T07:00:00.000Z`);
   assert.deepEqual(synced.otherDays, []);
@@ -112,10 +115,11 @@ await test('stored Intervals.icu settings replace the profile FTP and zone limit
           workout_id: workoutId,
           name: 'Intervals Ride',
           start_date_local: `${today}T08:00:00`,
+          icu_training_load: null,
           filename: `${workoutId}.zwo`,
         },
       ],
-      settings: { ftp: 280, power_zones: [55, 75, 90, 105, 120, 150, 999] },
+      settings: { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140, 999] },
     }),
     true,
   );
@@ -124,7 +128,8 @@ await test('stored Intervals.icu settings replace the profile FTP and zone limit
 
   assert.equal(synced.ftp, 280);
   assert.equal(synced.ftpSource, 'intervals');
-  assert.deepEqual(synced.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
+  assert.equal(synced.workouts[0]?.load, null);
+  assert.deepEqual(synced.zoneLimits, [0.5, 0.7, 0.85, 1, 1.15, 1.4]);
 });
 
 await test('the web app reads today workouts only with a session', async (t) => {

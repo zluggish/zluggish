@@ -8,16 +8,13 @@ import { DocumentsService } from '#src/services/documents.service';
 import { createWebApp } from '#src/http/web-app';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import type { User } from '#src/repositories/accounts.repository';
-import { runtimeFixture } from '#tests/support/runtime';
+import { listen, runtimeFixture } from '#tests/support/runtime';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Encoder, Profile } from '@garmin/fitsdk';
 import type { ActivityMesg, FileIdMesg, RecordMesg, SessionMesg } from '@garmin/fitsdk';
-import { serve } from '@hono/node-server';
-import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import { chromium } from 'playwright';
 import type { Browser, Page } from 'playwright';
 import { Schema } from 'effect';
@@ -261,15 +258,6 @@ function connect(f: Fixture, player: number) {
 
   for (const activity of f.effects.runSync(activities.own(player)).slice(0, 3))
     for (const provider of ['strava', 'garmin', 'intervals']) upload.run(Number(activity.id), provider, Date.now());
-}
-
-async function listen(t: TestContext, fetch: (request: Request) => Response | Promise<Response>) {
-  const server = serve({ fetch, hostname: '127.0.0.1', port: 0 });
-
-  if (!server.listening) await once(server, 'listening');
-  t.after(() => server.close());
-
-  return `http://127.0.0.1:${Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(server.address()).port}`;
 }
 
 async function shot(page: Page, name: string) {

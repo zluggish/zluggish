@@ -56,7 +56,8 @@ const make = Effect.gen(function* () {
         const current = settings();
 
         if (content === '!online') {
-          send(t('riders_online', { value1: context.world.online.size }));
+          const count = context.world.online.size;
+          send(t('rider_online', { value1: count, value2: count === 1 ? '' : 's' }));
         } else if (content === '!ping') {
           send('pong');
         } else if (content === '!help' && current.helpMessage) {

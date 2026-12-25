@@ -23,7 +23,6 @@ export interface GameForm {
   navigation?: boolean;
   confirmation?: string;
   primary?: boolean;
-  transient?: boolean;
   user?: {
     initials: string;
     photo: string | null;

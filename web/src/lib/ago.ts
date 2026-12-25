@@ -1,4 +1,4 @@
-import { t } from './i18n/shared';
+import { t } from './i18n/index';
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 

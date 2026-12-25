@@ -54,7 +54,7 @@ const cases = [
 ] as const;
 
 for (const item of cases) {
-  await test(`F12 web restore stages, cancels and confirms ${item.name} with backup and rider isolation`, async (t) => {
+  await test(`web restore stages, cancels and confirms ${item.name} with backup and rider isolation`, async (t) => {
     const f = await mediumFixture(t);
     const web = mediumWeb(f, f.rider);
     const other = mediumWeb(f, f.other);
@@ -125,7 +125,7 @@ for (const item of cases) {
   });
 }
 
-await test('F12 multipart restore accepts selected empty protobuf files and requires CSRF before staging', async (t) => {
+await test('multipart restore accepts selected empty protobuf files and requires CSRF before staging', async (t) => {
   const f = await mediumFixture(t);
   const web = mediumWeb(f, f.rider);
   const names = ['achievements.bin', 'user_storage.bin', 'streaks.bin'];
@@ -158,7 +158,7 @@ await test('F12 multipart restore accepts selected empty protobuf files and requ
   }
 });
 
-await test('F12 app reconstruction removes a stage whose restore already committed', async (t) => {
+await test('app reconstruction removes a stage whose restore already committed', async (t) => {
   const f = await mediumFixture(t);
   const web = mediumWeb(f, f.rider);
   const folder = f.profiles.folder(f.rider.player_id);
@@ -182,7 +182,7 @@ await test('F12 app reconstruction removes a stage whose restore already committ
   assert.equal(existsSync(resolve(folder, stage)), false);
 });
 
-await test('F12 a staged restore is removed when its session ends or expires and at the next start', async (t) => {
+await test('a staged restore is removed when its session ends or expires and at the next start', async (t) => {
   const f = await mediumFixture(t);
   const folder = f.profiles.folder(f.rider.player_id);
   const sessions = f.effects.runSync(WebSessionsService);
@@ -215,9 +215,12 @@ await test('F12 a staged restore is removed when its session ends or expires and
 });
 
 for (const choice of ['profile', 'achievements', 'both']) {
-  await test(`F12 official ${choice} download uses saved encrypted credentials and requires web confirmation`, async (t) => {
+  await test(`official ${choice} download uses saved encrypted credentials and requires web confirmation`, async (t) => {
     const f = await mediumFixture(t);
     const web = mediumWeb(f, f.rider);
+
+    const blank = await web.request('/api/me/zwift', 'PUT', { username: '', password: '', upload: true, click: false });
+    assert.equal(blank.status, 400);
 
     const saved = await web.request('/api/me/zwift', 'PUT', {
       username: 'official@example.test',
@@ -227,7 +230,7 @@ for (const choice of ['profile', 'achievements', 'both']) {
     });
 
     assert.equal(saved.status, 200);
-    assert.doesNotMatch(await saved.text(), /medium-secret|official@example.test/);
+    assert.deepEqual(await saved.json(), { connected: true, upload: true, click: true });
     const connections = f.accounts.repositories.connectionsRepository;
     assert.deepEqual(connections.read(f.rider.player_id, 'zwift'), ['official@example.test', 'medium-secret']);
     assert.equal(
@@ -355,7 +358,7 @@ for (const choice of ['profile', 'achievements', 'both']) {
 }
 
 for (const failure of ['login', 'profile', 'invalid profile']) {
-  await test(`F12 failed official import preserves rider data and creates no pending stage: ${failure}`, async (t) => {
+  await test(`failed official import preserves rider data and creates no pending stage: ${failure}`, async (t) => {
     const f = await mediumFixture(t);
     const web = mediumWeb(f, f.rider);
     await web.request('/api/me/zwift', 'PUT', {

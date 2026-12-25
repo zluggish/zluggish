@@ -13,13 +13,16 @@ const fit = new Uint8Array(readFileSync(new URL('../fixtures/ride.fit', import.m
 
 const activity = create(ActivitySchema, { name: 'Ride', fit, fitFilename: 'ride.fit' });
 
-async function withImages(t: TestContext, created: string | null, refuse = false, photosEnabled = true) {
+async function withImages(t: TestContext, created: string | null, photosEnabled?: boolean, refuse = false) {
   const f = await mediumFixture(t);
 
   await f.effects.runPromise(
     DocumentsService.use((documents) => documents.put(f.rider.player_id, 'garth/oauth1_token.json', '{}')),
   );
-  f.settings.save(f.rider.player_id, { 'uploads.garmin.photos.enabled': photosEnabled });
+
+  if (photosEnabled !== undefined) {
+    f.settings.save(f.rider.player_id, { 'uploads.garmin.photos.enabled': photosEnabled });
+  }
 
   const sent: Array<string> = [];
   const posted: Array<[string, ReadonlyArray<string>]> = [];
@@ -59,7 +62,7 @@ async function upload(f: Awaited<ReturnType<typeof mediumFixture>>) {
 }
 
 await test('the photos of the ride are added to the activity Garmin created, the videos of it are not', async (t) => {
-  const { f, posted } = await withImages(t, '1234567890');
+  const { f, posted } = await withImages(t, '1234567890', true);
 
   await upload(f);
 
@@ -67,7 +70,7 @@ await test('the photos of the ride are added to the activity Garmin created, the
 });
 
 await test('a duplicate is not given photos: without the id of the activity there is nothing to add them to', async (t) => {
-  const { f, posted } = await withImages(t, null);
+  const { f, posted } = await withImages(t, null, true);
 
   await upload(f);
 
@@ -75,7 +78,7 @@ await test('a duplicate is not given photos: without the id of the activity ther
 });
 
 await test('photos that Garmin refuses do not fail the delivery of the activity', async (t) => {
-  const { f, posted } = await withImages(t, '1234567890', true);
+  const { f, posted } = await withImages(t, '1234567890', true, true);
   const warnings: Array<string> = [];
 
   t.mock.method(f.world.lifecycle.log, 'warn', (event: string, message: string) => {
@@ -92,7 +95,7 @@ await test('photos that Garmin refuses do not fail the delivery of the activity'
 });
 
 await test('a rider who left the setting at its default gets the FIT file on Garmin and no photos', async (t) => {
-  const { f, sent, posted } = await withImages(t, '1234567890', false, false);
+  const { f, sent, posted } = await withImages(t, '1234567890');
 
   await upload(f);
 

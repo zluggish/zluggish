@@ -85,13 +85,7 @@ const serve = Effect.fn('server.start')(function* () {
 
   if (
     webConfig.enabled &&
-    [
-      config.network.api.port,
-      config.network.cdn.port,
-      config.network.tcp.port,
-      config.network.udp.port,
-      ...(config.dns.enabled ? [53] : []),
-    ].includes(webConfig.port)
+    [config.network.api.port, config.network.cdn.port, config.network.tcp.port].includes(webConfig.port)
   ) {
     throw new ConfigError(t('main_web_port_conflict'));
   }

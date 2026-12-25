@@ -167,16 +167,18 @@ await test('Calendar clears pending map and climb selections for the launching c
 
 await test('game login establishes relay key, refresh/renew work and logout clears session', async (t) => {
   const f = await mediumFixture(t);
+  const key = new Uint8Array(16).fill(7);
 
   const login = await decode(
     await f.request('/api/users/login', {
       method: 'POST',
-      ...binary(LoginRequestSchema, { key: new Uint8Array(16).fill(7) }),
+      ...binary(LoginRequestSchema, { key }),
     }),
     LoginResponseSchema,
   );
 
-  assert.ok(login);
+  assert.equal(login.relaySessionId, f.rider.player_id);
+  assert.deepEqual(f.world.relays.get(BigInt(f.rider.player_id))?.key, Buffer.from(key));
 
   for (const action of ['refresh', 'renew']) {
     const refreshed = await decode(
@@ -184,7 +186,7 @@ await test('game login establishes relay key, refresh/renew work and logout clea
       RelaySessionRefreshResponseSchema,
     );
 
-    assert.ok(refreshed);
+    assert.equal(refreshed.relaySessionId, f.rider.player_id);
   }
 
   const state = create(PlayerStateSchema, { id: BigInt(f.rider.player_id), roadTime: 1, worldTime: worldTime() });

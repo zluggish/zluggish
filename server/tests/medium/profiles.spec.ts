@@ -26,7 +26,7 @@ const profileJSON = Schema.Struct({
   bt: Schema.String,
 });
 
-await test('F13 Companion profile reads preserve numeric IDs, DOB age, equipment, explicit false and attribute maps', async (t) => {
+await test('Companion profile reads preserve numeric IDs, DOB age, equipment, explicit false and attribute maps', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
   const f = await mediumFixture(t);
 
@@ -79,7 +79,7 @@ await test('F13 Companion profile reads preserve numeric IDs, DOB age, equipment
   assert.equal(binaryProfile.publicAttributes[0]?.numberValue, 9_223_372_036_854_775_807n);
 });
 
-await test('F13 profile edits negotiate JSON/protobuf and preserve avatar URLs and account names', async (t) => {
+await test('profile edits negotiate JSON/protobuf and preserve avatar URLs and account names', async (t) => {
   const f = await mediumFixture(t);
   const image = new Uint8Array([255, 216, 255, 217]);
   const uploaded = await f.request(`/api/profiles/${f.rider.player_id}/photo`, { method: 'POST', body: image });
@@ -136,7 +136,7 @@ await test('F13 profile edits negotiate JSON/protobuf and preserve avatar URLs a
   assert.equal(unknown.status, 404);
 });
 
-await test('F13 unsafe integer scalar values are rejected in Companion JSON while binary data remains exact', async (t) => {
+await test('unsafe integer scalar values are rejected in Companion JSON while binary data remains exact', async (t) => {
   const f = await mediumFixture(t);
 
   const saved = await f.request(`/api/profiles/${f.rider.player_id}`, {
@@ -197,43 +197,25 @@ await test('anonymous and other-rider profile projections retain appearance but 
   assert.equal(own.weightInGrams, 80_000);
 });
 
-await test('bot profiles expose their weight but clones of real riders keep it hidden', async (t) => {
-  const f = await mediumFixture(t);
-  const botId = 9_000_001n;
-  const ghostId = 9_000_002n;
-  const pool = new RiderPool(resolve(packageRoot(), '../assets'), '');
-  f.profiles.synthetic.set(botId, pool.profile(botId));
-  f.profiles.synthetic.set(ghostId, create(PlayerProfileSchema, { id: ghostId, weightInGrams: 80_000 }));
-
-  for (const [id, weight] of [
-    [botId, f.profiles.synthetic.get(botId)?.weightInGrams],
-    [ghostId, 0],
-  ] as const) {
-    const response = await f.app.request(`/api/profiles?id=${id}`, { headers: f.headers(f.other) });
-    const body = await decode(response, PlayerProfilesSchema);
-
-    assert.ok(weight !== undefined);
-    assert.equal(body.profiles[0]?.weightInGrams, weight);
-  }
-});
-
-await test('bot profiles expose their FTP, which the game poses avatars by, but clones of real riders keep it hidden', async (t) => {
+await test('bot profiles expose their weight and FTP, which the game poses avatars by, but clones of real riders hide them', async (t) => {
   const f = await mediumFixture(t);
   const botId = 9_000_001n;
   const ghostId = 9_000_002n;
   const pool = new RiderPool(resolve(packageRoot(), '../assets'), '');
   const bot = pool.profile(botId);
   bot.ftp = 420;
+  assert.ok(bot.weightInGrams > 0);
   f.profiles.synthetic.set(botId, bot);
-  f.profiles.synthetic.set(ghostId, create(PlayerProfileSchema, { id: ghostId, ftp: 300 }));
+  f.profiles.synthetic.set(ghostId, create(PlayerProfileSchema, { id: ghostId, weightInGrams: 80_000, ftp: 300 }));
 
-  for (const [id, ftp] of [
-    [botId, 420],
-    [ghostId, 0],
+  for (const [id, weight, ftp] of [
+    [botId, bot.weightInGrams, 420],
+    [ghostId, 0, 0],
   ] as const) {
     const response = await f.app.request(`/api/profiles?id=${id}`, { headers: f.headers(f.other) });
     const body = await decode(response, PlayerProfilesSchema);
 
+    assert.equal(body.profiles[0]?.weightInGrams, weight);
     assert.equal(body.profiles[0]?.ftp, ftp);
   }
 });

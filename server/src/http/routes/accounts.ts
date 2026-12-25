@@ -81,7 +81,7 @@ function unlockPage(c: Context<RuntimeEnv>, user: User, error = '') {
           checkbox('remember', t('remember_password')),
         ],
         t('sign_in'),
-        { primary: true, transient: true },
+        { primary: true },
       ),
     ],
     {
@@ -515,7 +515,9 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const climbs = yield* readClimbs(runtime);
 
-      const ridden = new Set(yield* recordsService.riddenClimbRoads(user.player_id));
+      const ridden = new Set(
+        (yield* recordsService.climbPortalStats(user.player_id)).map((row) => String(row.route_hash)),
+      );
 
       const calendar = calendarLabels(
         yield* filesService.readText(resolve(runtime.assets, 'cdn/gameassets/MapSchedule_v2.xml')),

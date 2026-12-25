@@ -226,11 +226,6 @@
     "reason": "Stable sender sentinel; localized when rendered into a chat message."
   },
   {
-    "file": "server/src/services/social.service.ts",
-    "value": "Server",
-    "reason": "Stable sender sentinel; localized when rendered into a chat message."
-  },
-  {
     "file": "server/src/http/app.ts",
     "value": "zluggish",
     "reason": "Stable service identity in API metadata."

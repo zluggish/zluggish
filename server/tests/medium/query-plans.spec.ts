@@ -9,22 +9,6 @@ import type { SQLInputValue, StatementSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Effect, Schema } from 'effect';
 
-const tables = new Set([
-  'activity',
-  'segment_result',
-  'route_result',
-  'power_curve',
-  'playback',
-  'zfile',
-  'notification',
-  'goal',
-  'activity_upload',
-  'activity_file',
-  'activity_image',
-  'activity_media',
-  'job',
-]);
-
 await test('the main queries use an index on several years of history', async (t) => {
   const f = runtimeFixture(t);
   const db = f.accounts.db;
@@ -111,7 +95,6 @@ await test('the main queries use an index on several years of history', async (t
   f.accounts.repositories.uploadsRepository.waiting();
   f.accounts.repositories.jobsRepository.ready();
   f.effects.runSync(StorageService.use((storage) => storage.list(rider.player_id, 'customworkouts')));
-  db.prepare('SELECT 1').get();
 
   const plans = new Map<string, Array<string>>();
 
@@ -130,8 +113,7 @@ await test('the main queries use an index on several years of history', async (t
 
   for (const [sql, details] of plans) {
     for (const detail of details) {
-      const scan = /^SCAN (\w+)$/.exec(detail);
-      assert.ok(!scan || !tables.has(scan[1] ?? ''), `${detail} in ${sql}`);
+      assert.doesNotMatch(detail, /^SCAN \w+$/, `${detail} in ${sql}`);
     }
   }
 });

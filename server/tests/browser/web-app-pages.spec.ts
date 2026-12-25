@@ -1,7 +1,7 @@
 import { mockedPage, rider } from '#tests/support/browser';
 import type { Replies } from '#tests/support/browser';
 import type { TestContext } from 'node:test';
-import type { BrowserContextOptions, Page } from 'playwright';
+import type { BrowserContextOptions, Page, Route } from 'playwright';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -319,4 +319,166 @@ await test('a release check can be started while the server is already checking'
   await page.goto(new URL('/manage/android', page.url()).href);
   await check.waitFor();
   assert.equal(await check.isEnabled(), true);
+});
+
+const failing = (message: string) => (route: Route) => route.fulfill({ status: 500, json: { message } });
+
+const tls = {
+  mode: 'managed',
+  canRotate: true,
+  certificate: { fingerprint256: 'AA', thumbprint: 'BB', notBefore: '', notAfter: '', hosts: [], key: '' },
+  serverAddress: '10.0.0.2',
+  zwiftHostNames: ['one.zwift.com', 'two.zwift.com'],
+};
+
+const companion = {
+  app: null,
+  tlsMode: 'managed',
+  serverAddress: '10.0.0.2',
+  toolchain: { java: null, editor: true, downloadBytes: 0, supported: true, folder: '' },
+  activity: null,
+  pending: false,
+  original: null,
+  uploadLimit: 100,
+};
+
+async function dropFile(page: Page, name: string) {
+  const dataTransfer = await page.evaluateHandle((name) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['abc'], name));
+
+    return transfer;
+  }, name);
+  await page.locator('label.drop').dispatchEvent('drop', { dataTransfer });
+}
+
+await test('the apps page shows why the Zwift for Android status is missing', async (t) => {
+  const page = await open(t, '/apps', {
+    'GET /api/tls': (route) => route.fulfill({ json: tls }),
+    'GET /api/companion': (route) => route.fulfill({ json: companion }),
+    'GET /api/install/android': failing('Status failed.'),
+  });
+  await page.locator('a[href="/install/android"]').getByText('Status failed.').waitFor({ state: 'attached' });
+});
+
+await test('the rooted Android steps list the host names of the server', async (t) => {
+  const page = await open(t, '/install/android-rooted', { 'GET /api/tls': (route) => route.fulfill({ json: tls }) });
+  await page.getByText('10.0.0.2 one.zwift.com two.zwift.com', { exact: true }).waitFor();
+});
+
+await test('the daily release check returns to the saved value when saving fails', async (t) => {
+  const page = await open(t, '/manage/android', {
+    'GET /api/install/android': (route) => route.fulfill({ json: { app: null } }),
+    'GET /api/companion': (route) => route.fulfill({ json: companion }),
+    'PUT /api/manage/app-releases/settings': failing('Saving failed.'),
+  });
+  const daily = page.getByRole('checkbox');
+  await daily.click();
+  await page.getByRole('alert').getByText('Saving failed.').waitFor();
+  assert.equal(await daily.isChecked(), true);
+});
+
+await test('the Companion page uploads a dropped file only with a certificate of its own', async (t) => {
+  let tlsMode = 'legacy';
+  const uploads: Array<string | null> = [];
+  const page = await open(t, '/manage/companion', {
+    'GET /api/manage/companion': (route) => route.fulfill({ json: { ...companion, tlsMode } }),
+    'PUT /api/manage/companion/app?name=app.apk': (route) => {
+      uploads.push(route.request().postData());
+
+      return route.fulfill({ status: 409, json: { message: 'Upload refused.' } });
+    },
+  });
+  await dropFile(page, 'app.apk');
+  assert.equal(await page.getByText('Uploading app.apk').count(), 0);
+  tlsMode = 'managed';
+  await page.reload();
+  await dropFile(page, 'app.apk');
+  await page.getByRole('alert').getByText('Upload refused.').waitFor();
+  assert.deepEqual(uploads, ['abc']);
+});
+
+await test('the Zwift for Android page recovers from failed status requests and uploads in chunks', async (t) => {
+  const status = bodies['/api/manage/zwift-android'];
+  const activity = {
+    kind: 'upload',
+    state: 'running',
+    steps: ['build'],
+    step: 'build',
+    progress: null,
+    message: null,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  const id = '3f0c5a52-9a55-4a0e-8d6a-0d3c1f1f7a10';
+  const uploads = '/api/manage/zwift-android/uploads';
+  const chunks: Array<string | null> = [];
+  let online = false;
+  let building = false;
+  const chunk =
+    (offset: number): Replies[string] =>
+    (route) => {
+      chunks.push(route.request().postData());
+      building = offset === 3;
+
+      return route.fulfill({ json: { id, offset, size: 3 } });
+    };
+  const page = await open(t, '/manage/zwift-android', {
+    'GET /api/manage/zwift-android': (route) =>
+      online
+        ? route.fulfill({ json: { ...status, uploadLimit: 100, chunkSize: 2, activity: building ? activity : null } })
+        : failing('Status failed.')(route),
+    [`POST ${uploads}`]: (route) => route.fulfill({ json: { id, offset: 0, size: 3 } }),
+    [`PUT ${uploads}/${id}?offset=0`]: chunk(2),
+    [`PUT ${uploads}/${id}?offset=2`]: chunk(3),
+  });
+  const alert = page.getByRole('alert').getByText('Status failed.');
+  await alert.waitFor();
+  online = true;
+  await page.getByRole('button', { name: 'Retry now' }).click();
+  await dropFile(page, 'zwift.apkm');
+  await page.getByRole('button', { name: 'Stop build' }).waitFor();
+  assert.deepEqual(chunks, ['ab', 'c']);
+  online = false;
+  await alert.waitFor();
+  online = true;
+  await alert.waitFor({ state: 'detached' });
+  building = false;
+  await page.locator('label.drop').waitFor();
+});
+
+await test('a canceled Strava authorization still shows the integrations', async (t) => {
+  const page = await open(t, '/integrations?state=abc&error=access_denied');
+  await page.getByRole('dialog').getByRole('alert').getByText('Strava authorization canceled.').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Kondis/ }).waitFor();
+});
+
+await test('a failed Garmin device request cannot delete the stored device', async (t) => {
+  let online = false;
+  const page = await open(t, '/integrations', {
+    'GET /api/me/settings': (route) =>
+      route.fulfill({ json: { ...settings, overrides: { 'uploads.garmin.device.enabled': true } } }),
+    'GET /api/me/connections/garmin/device': (route) =>
+      online
+        ? route.fulfill({
+            json: {
+              device: { manufacturer: 1, product: 3843, serial: 123_456 },
+              devices: [{ product: 3843, name: 'Edge 1040' }],
+            },
+          })
+        : failing('Device failed.')(route),
+  });
+  const garmin = page.getByRole('button', { name: /^Garmin/ });
+  const save = page.getByRole('button', { name: 'Save device' });
+  await garmin.click();
+  await page.getByRole('alert').getByText('Device failed.').waitFor();
+  assert.equal(await save.isDisabled(), true);
+  assert.equal(await page.locator('#garmin-device').isDisabled(), true);
+  await page.keyboard.press('Escape');
+  online = true;
+  await garmin.click();
+  await page.getByText('Edge 1040 · serial number 123456').waitFor();
+  assert.equal(await save.isEnabled(), true);
+  assert.equal(await page.locator('#garmin-device').inputValue(), '3843');
 });

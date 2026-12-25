@@ -4,11 +4,11 @@ import type { notificationUpdateSchema } from '#src/dtos/events.dto';
 import { notificationPayloadSchema, notificationEventSchema } from '#src/dtos/events.dto';
 import type { Meetup, MeetupInput } from '#src/dtos/meetup.dto';
 import { decodeMeetup } from '#src/dtos/meetup.dto';
+import { MeetupInviteStatus } from '#src/enum';
 import { ApplicationError } from '#src/errors';
 import { EventSchema, PlayerJoinedEventSchema, PlayerLeftEventSchema } from '#src/protocol/generated/events_pb';
 import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { User } from '#src/repositories/accounts.repository';
-import type { EventsRepository } from '#src/repositories/events.repository';
 import { EventCatalogService } from '#src/services/event-catalog.service';
 import { worldTime } from '#src/world/state';
 import { create, toBinary } from '@bufbuild/protobuf';
@@ -20,32 +20,8 @@ const make = Effect.gen(function* () {
   const repositories = context.accounts.repositories;
   const eventCatalogService = yield* EventCatalogService;
 
-  const findPrivateEvent = Effect.fn('EventsService.findPrivateEvent')(function* (
-    ...values: Parameters<EventsRepository['findPrivateEvent']>
-  ) {
-    return repositories.eventsRepository.findPrivateEvent(...values);
-  });
-
-  const updateNotification = Effect.fn('EventsService.updateNotification')(function* (
-    ...values: Parameters<EventsRepository['updateNotification']>
-  ) {
-    return repositories.eventsRepository.updateNotification(...values);
-  });
-
-  const notificationsForPlayer = Effect.fn('EventsService.notificationsForPlayer')(function* (
-    ...values: Parameters<EventsRepository['notificationsForPlayer']>
-  ) {
-    return repositories.eventsRepository.notificationsForPlayer(...values);
-  });
-
-  const findNotification = Effect.fn('EventsService.findNotification')(function* (
-    ...values: Parameters<EventsRepository['findNotification']>
-  ) {
-    return repositories.eventsRepository.findNotification(...values);
-  });
-
   const notifications = Effect.fn('EventsService.notifications')(function* (player: number, now = Date.now()) {
-    return (yield* notificationsForPlayer(player)).flatMap((row) => {
+    return repositories.eventsRepository.notificationsForPlayer(player).flatMap((row) => {
       const notification = Schema.decodeUnknownSync(notificationPayloadSchema)(JSON.parse(row.json));
 
       return Schema.decodeUnknownSync(notificationEventSchema)(JSON.parse(notification.argString0)).eventStartDate *
@@ -61,7 +37,7 @@ const make = Effect.gen(function* () {
     id: string,
     update: (typeof notificationUpdateSchema)['Type'],
   ) {
-    const row = yield* findNotification(id, player);
+    const row = repositories.eventsRepository.findNotification(id, player);
 
     if (!row) {
       return yield* new ApplicationError({ status: 404 });
@@ -70,7 +46,7 @@ const make = Effect.gen(function* () {
     const notification = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(JSON.parse(row.json));
 
     Object.assign(notification, update, { lastModified: update.readDate });
-    yield* updateNotification(JSON.stringify(notification), id);
+    repositories.eventsRepository.updateNotification(JSON.stringify(notification), id);
   });
 
   function profileOf(id: number) {
@@ -87,12 +63,8 @@ const make = Effect.gen(function* () {
     };
   }
 
-  const profile = Effect.fn('EventsService.profile')(function* (id: number) {
-    return profileOf(id);
-  });
-
   const read = Effect.fn('EventsService.read')(function* (id: string) {
-    const row = yield* findPrivateEvent(id);
+    const row = repositories.eventsRepository.findPrivateEvent(id);
 
     if (!row) {
       return yield* new ApplicationError({ status: 404 });
@@ -159,7 +131,7 @@ const make = Effect.gen(function* () {
   const notify = Effect.fn('EventsService.notify')(function* (event: Meetup, id: number) {
     const notificationId = Number(repositories.eventsRepository.insertNotification(event.id, id, '').lastInsertRowid);
 
-    const organizer = yield* profile(event.organizerProfileId);
+    const organizer = profileOf(event.organizerProfileId);
 
     const notification = {
       activity: null,
@@ -188,7 +160,7 @@ const make = Effect.gen(function* () {
       type: 'PRIVATE_EVENT_INVITE',
     };
 
-    yield* updateNotification(JSON.stringify(notification), notificationId);
+    repositories.eventsRepository.updateNotification(JSON.stringify(notification), notificationId);
   });
 
   const announceSignup = Effect.fn('EventsService.announceSignup')(function* (
@@ -274,7 +246,7 @@ const make = Effect.gen(function* () {
             { invitedProfile: organizer, status: 'ACCEPTED' },
             ...input.invitedProfileIds.map((id) => ({
               invitedProfile: profileOf(id),
-              status: Schema.decodeUnknownSync(Schema.Literal('PENDING'))('PENDING'),
+              status: MeetupInviteStatus.Pending,
             })),
           ],
         };
@@ -320,18 +292,21 @@ const make = Effect.gen(function* () {
         return yield* new ApplicationError({ status: 400 });
       }
     }
-    const next = { ...event, ...update, updateDate: new Date().toISOString() };
+    const next = {
+      ...event,
+      ...update,
+      name: t('route', { value1: update.routeId }),
+      updateDate: new Date().toISOString(),
+    };
     next.eventInvites = [
       { invitedProfile: profileOf(event.organizerProfileId), status: 'ACCEPTED' },
-      ...update.invitedProfileIds
-        .filter((id) => id !== event.organizerProfileId)
-        .map(
-          (id) =>
-            event.eventInvites.find((invite) => invite.invitedProfile.id === id) ?? {
-              invitedProfile: profileOf(id),
-              status: Schema.decodeUnknownSync(Schema.Literal('PENDING'))('PENDING'),
-            },
-        ),
+      ...update.invitedProfileIds.map(
+        (id) =>
+          event.eventInvites.find((invite) => invite.invitedProfile.id === id) ?? {
+            invitedProfile: profileOf(id),
+            status: MeetupInviteStatus.Pending,
+          },
+      ),
     ];
     yield* transaction(context.accounts.db)(
       Effect.gen(function* () {
@@ -357,7 +332,7 @@ const make = Effect.gen(function* () {
               otherInviteeCount: next.invitedProfileIds.length,
             }),
           });
-          yield* updateNotification(JSON.stringify(notification), row.id);
+          repositories.eventsRepository.updateNotification(JSON.stringify(notification), row.id);
         }
 
         for (const id of update.invitedProfileIds) {
@@ -387,17 +362,13 @@ const make = Effect.gen(function* () {
   });
 
   return {
-    findPrivateEvent,
-    updateNotification,
-    notificationsForPlayer,
-    findNotification,
+    findPrivateEvent: Effect.fn('EventsService.findPrivateEvent')(function* (id: bigint) {
+      return repositories.eventsRepository.findPrivateEvent(id);
+    }),
     notifications,
     markNotification,
-    profile,
     read,
     all,
-    broadcast,
-    notify,
     announceSignup,
     eventsAt,
     eventJSON,

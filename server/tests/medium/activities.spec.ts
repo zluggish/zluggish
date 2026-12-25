@@ -105,7 +105,7 @@ await test('activity create, feeds, details, update, images, signed media and ow
   assert.equal(response8.status, 404);
 });
 
-await test('F08 goals mirror progress through JSON, protobuf and mobile; update/delete enforce ownership', async (t) => {
+await test('goals mirror progress through JSON, protobuf and mobile; update/delete enforce ownership', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 12, 12) });
   const f = await mediumFixture(t);
 
@@ -208,7 +208,7 @@ await test('F08 goals mirror progress through JSON, protobuf and mobile; update/
   assert.equal(other.goals?.cycling?.distance, 100_000);
 });
 
-await test('F11 activity startup list excludes old dates without losing detail, feed or another rider history', async (t) => {
+await test('activity startup list excludes old dates without losing detail, feed or another rider history', async (t) => {
   const f = await mediumFixture(t);
 
   const { cutoff } = Schema.decodeUnknownSync(Schema.Struct({ cutoff: Schema.String }))(
@@ -563,6 +563,12 @@ await test('hidden fitness is redacted in protobuf lists, detail, feeds and char
     assert.equal(feed[0]?.avgWatts, undefined);
   }
 
-  const chart = await f.request(`/api/activities/${id}/file/1`, {}, f.other);
+  const chartId = f.accounts.db
+    .prepare('INSERT INTO activity_file (activity_id,full) VALUES (?,0)')
+    .run(id).lastInsertRowid;
+  new AssetFiles().writeDurable(resolve(activityFolderOf(f, id), 'chart.json'), '{}');
+  const ownChart = await f.request(`/api/activities/${id}/file/${chartId}`);
+  assert.equal(ownChart.status, 200);
+  const chart = await f.request(`/api/activities/${id}/file/${chartId}`, {}, f.other);
   assert.equal(chart.status, 404);
 });

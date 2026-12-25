@@ -3,6 +3,7 @@ import { AccountsService } from '#src/services/auth.service';
 import { FilesService } from '#src/services/files.service';
 import { ProfilesService } from '#src/services/profile.service';
 import { effectRoutes } from '#src/http/effect';
+import { MessageService } from '#src/services/message.service';
 import { SocialService } from '#src/services/social.service';
 import {
   profileSearchSchema,
@@ -274,7 +275,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const profilesService = yield* ProfilesService;
 
-      const socialService = yield* SocialService;
+      const messageService = yield* MessageService;
 
       const user = authenticated(c);
       const id = BigInt(user.player_id);
@@ -307,7 +308,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           if (action.message.startsWith('.')) {
             const reply = runtime.world.simulation?.command(id, action.message.slice(1)) ?? t('simulation_unavailable');
 
-            yield* socialService.sendMessage(reply, [id]);
+            yield* messageService.sendMessage(reply, [id]);
 
             return c.body(null, 201);
           }
@@ -350,7 +351,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           const reply = runtime.world.simulation?.gesture(id, update.payload);
 
           if (reply) {
-            yield* socialService.sendMessage(reply, [id]);
+            yield* messageService.sendMessage(reply, [id]);
           }
           break;
         }

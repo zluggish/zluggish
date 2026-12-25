@@ -33,6 +33,7 @@
   let android = $state<ZwiftAndroidStatus | null>(null);
   let tlsFailure = $state('');
   let companionFailure = $state('');
+  let androidFailure = $state('');
   let loaded = $state(false);
 
   const mark = (device: string, tag: string) => (here === device ? tag : undefined);
@@ -59,11 +60,13 @@
     {
       to: '/install/android',
       name: t('android'),
-      detail: !android?.app
-        ? t('not_added_yet')
-        : android.app.current
-          ? t('apps_zwift', { value1: android.app.versionName })
-          : t('zwift_needs_a_rebuild', { value1: android.app.versionName }),
+      detail:
+        androidFailure ||
+        (!android?.app
+          ? t('not_added_yet')
+          : android.app.current
+            ? t('apps_zwift', { value1: android.app.versionName })
+            : t('zwift_needs_a_rebuild', { value1: android.app.versionName })),
       tag: mark('android', t('this_device')),
     },
     {
@@ -114,6 +117,8 @@
 
     if (zwift.status === 'fulfilled') {
       android = zwift.value;
+    } else {
+      androidFailure = reason(zwift.reason, t('phone_setup_load_error'));
     }
 
     if (certificate.status === 'fulfilled') {

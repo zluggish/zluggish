@@ -1,5 +1,5 @@
 <script lang="ts">
-  import CopyButton from '../components/CopyButton.svelte';
+  import Command from '../components/Command.svelte';
   import { t } from '../lib/i18n/index';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
@@ -8,6 +8,7 @@
   import type { TlsStatus } from './tls';
   import type { Api } from '../lib/api';
   import { detect } from './device';
+  import type { Computer } from './device';
 
   type Confirmation = {
     title: string;
@@ -27,9 +28,7 @@
     confirm: (confirmation: Confirmation) => void;
   } = $props();
 
-  type Platform = 'windows' | 'macos' | 'linux';
-
-  const systems: Array<{ id: Platform; name: string }> = [
+  const systems: Array<{ id: Computer; name: string }> = [
     { id: 'windows', name: t('windows') },
     { id: 'macos', name: t('macos') },
     { id: 'linux', name: t('linux') },
@@ -141,7 +140,7 @@
     {#if target}
       <h2>{t('hosts_file')}</h2>
       <p>{t('desktop_setup_hosts_edit_hint')}</p>
-      {@render line(hostsLine)}
+      <Command text={hostsLine} />
       <p class="hint">{t('desktop_setup_hosts_path_hint')}</p>
     {/if}
   </section>
@@ -209,7 +208,7 @@
           <p>
             {platform.id === 'macos' ? t('macos_terminal_command_hint') : t('terminal_command_hint')}
           </p>
-          {@render line(command)}
+          <Command text={command} />
           <p class="hint">
             {platform.id === 'macos'
               ? t('desktop_setup_macos_permission_hint')
@@ -233,13 +232,6 @@
     </ol>
   </section>
 {/if}
-
-{#snippet line(text: string)}
-  <div class="command">
-    <code>{text}</code>
-    <CopyButton {text} />
-  </div>
-{/snippet}
 
 <style>
   .panel {
@@ -344,77 +336,8 @@
     padding: 0.45rem 0.9rem;
     font-size: 0.75rem;
   }
-  .walk {
-    counter-reset: step;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .walk > li {
-    counter-increment: step;
-    position: relative;
-    padding: 0 0 1.5rem 3.25rem;
-  }
-  .walk > li:last-child {
-    padding-bottom: 0;
-  }
-  .walk > li::before {
-    content: counter(step);
-    position: absolute;
-    left: 0;
-    top: -0.2rem;
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 50%;
-    background: var(--orange);
-    font-weight: 800;
-  }
-  .walk > li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: calc(1.05rem - 1px);
-    top: 2.2rem;
-    bottom: 0.3rem;
-    border-left: 2px solid var(--line);
-  }
-  .walk h2 {
-    margin-bottom: 0.5rem;
-    padding-top: 0.15rem;
-  }
-  .walk p {
-    margin: 0 0 0.4rem;
-  }
   .walk label.check:first-of-type {
     margin-top: 0;
-  }
-  .command {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0.5rem 0;
-    padding: 0.55rem 0.55rem 0.55rem 1rem;
-    border-radius: 8px;
-    background: var(--well);
-  }
-  .command code {
-    flex: 1 1 16rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font:
-      600 0.9375rem/1.5 ui-monospace,
-      'Cascadia Mono',
-      'DejaVu Sans Mono',
-      monospace;
-    user-select: all;
-  }
-  .command :global(button.copy) {
-    flex: none;
-    margin: 0 0 0 auto;
-    padding: 0.35rem 0.8rem;
-    font-size: 0.75rem;
   }
 
   .lede {

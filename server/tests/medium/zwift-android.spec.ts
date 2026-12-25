@@ -8,8 +8,8 @@ import {
   skipSignatureCheckVariable,
 } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
-import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { ZwiftAndroidService, zwiftAndroidChunkSize } from '#src/services/zwift-android.service';
+import type { ZwiftAndroidAdminStatus } from '#src/services/zwift-android.service';
 import { mediumWeb } from '#tests/medium/support';
 import { binaryManifest, zip } from '#tests/support/apk';
 import { runtimeFixture } from '#tests/support/runtime';
@@ -21,12 +21,33 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-interface Activity {
-  kind: string;
-  state: string;
-  step: string;
-  steps: Array<string>;
-  message: string | null;
+const zwift = 'com.zwift.zwiftgame';
+const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
+const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
+const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
+const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
+
+const bundle = (apks: Array<Buffer>) =>
+  zip([
+    ['base.apk', apks[0]!, false],
+    ['split_config.arm64_v8a.apk', apks[1]!, true],
+    [`Android/obb/${zwift}/main.124.${zwift}.obb`, obb, true],
+  ]);
+
+async function finished(admin: ReturnType<typeof mediumWeb>) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const response = await admin.request('/api/manage/zwift-android');
+    assert.equal(response.status, 200);
+    const status: ZwiftAndroidAdminStatus = await response.json();
+    const { activity } = status;
+    assert.ok(activity);
+
+    if (activity.state !== 'running') {
+      return { ...status, activity };
+    }
+    await sleep(20);
+  }
+  throw new Error('The build did not finish.');
 }
 
 await test('an administrator uploads a Zwift APKM in chunks and follows the build', async (t) => {
@@ -53,11 +74,6 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   const missing = await web.request('/api/install/android/app');
   assert.equal(missing.status, 404);
 
-  const zwift = 'com.zwift.zwiftgame';
-  const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
-  const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
-  const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
-  const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
   const apkm = zip([
     ['base.apk', base, false],
     ['split_config.arm64_v8a.apk', split, true],
@@ -124,21 +140,8 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   const deniedRetry = await otherSession.request(retryUrl, 'PUT', finalChunk);
   assert.equal(deniedRetry.status, 404);
 
-  const settle = async () => {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const response = await admin.request('/api/manage/zwift-android');
-      assert.equal(response.status, 200);
-      const status = await response.json();
-      const activity: Activity = status.activity;
-      if (activity.state !== 'running') {
-        return { status, activity };
-      }
-      await sleep(20);
-    }
-    throw new Error('The build did not finish.');
-  };
-
-  const { status, activity } = await settle();
+  const status = await finished(admin);
+  const { activity } = status;
   assert.equal(activity.message !== null && /too old/.test(activity.message), true, activity.message ?? '');
   assert.equal(activity.state, 'failed');
   assert.equal(activity.kind, 'upload');
@@ -147,8 +150,8 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   assert.equal(status.app, null);
   assert.equal(status.disk.recommended, 10_000_000_000);
   assert.ok(status.disk.free === null || status.disk.free > 0);
-  assert.equal(status.original.name, 'zwift.apkm');
-  assert.equal(status.original.bytes, apkm.length);
+  assert.equal(status.original?.name, 'zwift.apkm');
+  assert.equal(status.original?.bytes, apkm.length);
 
   const originals = resolve(fixture.config.storageDir, 'zwift-android', 'originals');
   assert.deepEqual(await readdir(originals), [id]);
@@ -158,7 +161,7 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   assert.equal(riderRebuild.status, 403);
   const rebuild = await admin.request('/api/manage/zwift-android/rebuild', 'POST', {});
   assert.equal(rebuild.status, 202);
-  const rebuilt = await settle();
+  const rebuilt = await finished(admin);
   assert.equal(rebuilt.activity.state, 'failed');
   assert.equal(rebuilt.activity.kind, 'rebuild');
   assert.deepEqual(await readFile(resolve(originals, id, 'upload')), apkm);
@@ -259,19 +262,12 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
   );
   const admin = mediumWeb(fixture, owner);
 
-  const material = await new CertificateRepository().createApkSigner({
-    serverId: '0123456789ab',
-    years: 1,
-    now: new Date(),
-  });
-  const certificate = Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64');
-  const signer = {
-    key: material.key,
-    certificate,
-    publicKey: new CryptoRepository().certificatePublicKey(material.cert),
-  };
+  const certificates = new CertificateRepository();
+  const signer = certificates.signer(
+    await certificates.createApkSigner({ serverId: '0123456789ab', years: 1, now: new Date() }),
+  );
   t.mock.property(releaseSources.zwift, 'publishers', [
-    new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
+    new X509Certificate(signer.certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
   ]);
   const folder = await mkdtemp(resolve(tmpdir(), 'zluggish-android-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -282,17 +278,6 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
     return readFile(resolve(folder, name));
   };
 
-  const zwift = 'com.zwift.zwiftgame';
-  const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
-  const obb = zip([['dataES/cacert.pem', Buffer.from(pem + '# description\n'.repeat(256)), false]]);
-  const base = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24), false]]);
-  const split = zip([['AndroidManifest.xml', binaryManifest(zwift, '1.24.0', 124, 24, 'config.arm64_v8a'), false]]);
-  const bundle = (apks: Array<Buffer>) =>
-    zip([
-      ['base.apk', apks[0]!, false],
-      ['split_config.arm64_v8a.apk', apks[1]!, true],
-      [`Android/obb/${zwift}/main.124.${zwift}.obb`, obb, true],
-    ]);
   const genuine = bundle([await signed('base.apk', base), await signed('split.apk', split)]);
   const halfSigned = bundle([await signed('base-again.apk', base), split]);
   const unsigned = bundle([base, split]);
@@ -316,15 +301,7 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
     const started = await admin.request('/api/manage/zwift-android/download', 'POST', {});
     assert.equal(started.status, 202);
 
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const response = await admin.request('/api/manage/zwift-android');
-      const status: { activity: Activity; original: { name: string } | null; app: unknown } = await response.json();
-      if (status.activity.state !== 'running') {
-        return status;
-      }
-      await sleep(20);
-    }
-    throw new Error('The download did not finish.');
+    return finished(admin);
   };
   const logged = () => fixture.world.lifecycle.log.recentEntries().join('\n');
 

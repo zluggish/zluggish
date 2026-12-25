@@ -33,7 +33,6 @@ const gameForm: z.ZodType<GameForm> = z.object({
   navigation: z.boolean().optional(),
   confirmation: z.string().optional(),
   primary: z.boolean().optional(),
-  transient: z.boolean().optional(),
   user: z
     .object({
       initials: z.string(),

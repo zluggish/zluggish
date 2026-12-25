@@ -156,8 +156,6 @@ await test('a restarted server resumes a recent ride on the same course and its 
   const recording = await restarted.recordings.read(f.rider.player_id);
   assert.equal(recording?.states.length, 25);
 
-  const services = { ...f, world };
-
   const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
     method: 'POST',
     ...binary(ActivitySchema, { playerId: id, courseId: 6n, name: 'Recovered', startDate: new Date().toISOString() }),
@@ -165,7 +163,7 @@ await test('a restarted server resumes a recent ride on the same course and its 
 
   const { id: activity } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
   f.world.histories.set(id, world.histories.get(id) ?? new StateHistory());
-  services.effects.runSync(
+  f.effects.runSync(
     ActivitiesService.use((service) =>
       service.finalize(
         create(ActivitySchema, {

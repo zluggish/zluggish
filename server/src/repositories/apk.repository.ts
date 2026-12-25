@@ -137,7 +137,7 @@ const prefixed = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-export const isJarSignature = (name: string) =>
+const isJarSignature = (name: string) =>
   name === 'META-INF/MANIFEST.MF' || /^META-INF\/[^/]+\.(?:SF|RSA|DSA|EC)$/i.test(name);
 
 function qualifyClasses(manifest: string, appPackage: string) {
@@ -803,7 +803,7 @@ export class ApkRepository {
         throw new Error(t('apk_signature_invalid'));
       }
 
-      return this.crypto.sha256Bytes(certificate).toString('hex');
+      return this.crypto.sha256(certificate);
     } catch (error) {
       throw error instanceof RangeError ? new Error(t('apk_signature_invalid'), { cause: error }) : error;
     }

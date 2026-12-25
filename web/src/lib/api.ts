@@ -1,4 +1,4 @@
-import { t } from './i18n/shared';
+import { t } from './i18n/index';
 import { z } from 'zod';
 import type { JsonObject } from './connection';
 

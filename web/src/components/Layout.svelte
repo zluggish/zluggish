@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n/shared';
+  import { t } from '../lib/i18n/index';
   import { plainClick } from '../lib/links';
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
@@ -65,6 +65,15 @@
   }
 </script>
 
+{#snippet versionButton()}
+  {#if version}<button
+      class="version"
+      aria-label={t('about_zluggish_version', { value1: version })}
+      aria-haspopup="dialog"
+      onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
+    >{/if}
+{/snippet}
+
 <div class="bar" class:has-menu={!!menu}>
   {#if menu && !desktop}<button
       class="round"
@@ -89,23 +98,13 @@
     <span class="wordmark">{t('zluggish')}</span>
   </a>
   {@render aside?.()}
-  {#if !menu && version}<button
-      class="version"
-      aria-label={t('about_zluggish_version', { value1: version })}
-      aria-haspopup="dialog"
-      onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-    >{/if}
+  {#if !menu}{@render versionButton()}{/if}
 </div>
 {#if menu && desktop}
   <aside class="sidebar" aria-label={t('menu')}>
     <div class="sheet">
       {@render menu()}
-      {#if version}<button
-          class="version"
-          aria-label={t('about_zluggish_version', { value1: version })}
-          aria-haspopup="dialog"
-          onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-        >{/if}
+      {@render versionButton()}
     </div>
   </aside>
 {:else if menu}
@@ -124,12 +123,7 @@
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button
       >
       {@render menu()}
-      {#if version}<button
-          class="version"
-          aria-label={t('about_zluggish_version', { value1: version })}
-          aria-haspopup="dialog"
-          onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-        >{/if}
+      {@render versionButton()}
     </div>
   </dialog>
 {/if}

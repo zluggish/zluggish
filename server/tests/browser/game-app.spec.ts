@@ -1,16 +1,14 @@
 import { ManagementService } from '#src/services/management.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { WorkoutsService } from '#src/services/workout.service';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { IntegrationsService } from '#src/services/integrations.service';
 import { ConnectionsService } from '#src/services/connections.service';
-import { runtimeFixture } from '#tests/support/runtime';
+import { listen, runtimeFixture } from '#tests/support/runtime';
 import { createWebApp } from '#src/http/web-app';
-import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { create, toBinary } from '@bufbuild/protobuf';
@@ -24,26 +22,13 @@ async function browserFixture(t: TestContext) {
 
   t.after(() => assert.equal(network.mock.callCount(), 0));
   const f = runtimeFixture(t);
-  const server = serve({ fetch: f.app.fetch, hostname: '127.0.0.1', port: 0 });
-  t.after(() => server.close());
-
-  if (!server.listening) {
-    await once(server, 'listening');
-  }
-  const address = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(server.address());
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = await listen(t, f.app.fetch);
   const browser = await chromium.launch();
   t.after(() => browser.close());
 
-  const web = serve({ fetch: createWebApp(f).fetch, hostname: '127.0.0.1', port: 0 });
-  t.after(() => web.close());
+  const webOrigin = await listen(t, createWebApp(f).fetch);
 
-  if (!web.listening) {
-    await once(web, 'listening');
-  }
-  const webAddress = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(web.address());
-
-  return { ...f, origin, browser, webOrigin: `http://127.0.0.1:${webAddress.port}` };
+  return { ...f, origin, browser, webOrigin };
 }
 
 async function webSignIn(page: Page, f: Awaited<ReturnType<typeof browserFixture>>, rider: User) {
@@ -72,7 +57,6 @@ async function signIn(page: Page, origin: string, id: number, password = 'test-p
   if (remember) {
     await page.getByLabel('Remember password', { exact: true }).check();
   }
-  assert.equal(await page.getByText('Unsaved changes').count(), 0);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL('**/user/**');
 }
@@ -125,58 +109,46 @@ await test('refreshing a signed-in page does not show the sign-in heading while 
   await page.getByRole('heading', { name: 'Companion for Android', exact: true }).waitFor();
 });
 
-await test('companion page stays quiet briefly and offers help if its status is slow', async (t) => {
-  const f = await browserFixture(t);
-  const page = await f.browser.newPage();
-  page.setDefaultTimeout(7000);
-  const rider = await f.accounts.create('Companion Rider', 'test-password', 'companion');
-  await webSignIn(page, f, rider);
-  const { promise: paused, resolve: release } = Promise.withResolvers<void>();
-  const { promise: requested, resolve: started } = Promise.withResolvers<void>();
-  await page.route('**/api/manage/companion', async (route) => {
-    started();
-    await paused;
-    await route.continue();
+for (const { title, path, api, ready } of [
+  {
+    title: 'companion page stays quiet briefly and offers help if its status is slow',
+    path: '/manage/companion',
+    api: '/api/manage/companion',
+    ready: (page: Page) => page.getByRole('heading', { name: 'Companion for Android' }),
+  },
+  {
+    title: 'android management stays quiet during a short load and explains a slow one',
+    path: '/manage/android',
+    api: '/api/install/android',
+    ready: (page: Page) => page.getByRole('link', { name: /Zwift for Android/ }).first(),
+  },
+]) {
+  await test(title, async (t) => {
+    const f = await browserFixture(t);
+    const page = await f.browser.newPage();
+    page.setDefaultTimeout(7000);
+    const rider = await f.accounts.create('Slow Rider', 'test-password', 'slow');
+    await webSignIn(page, f, rider);
+    const help = page.getByText("Loading… Please wait, or reload the page if it doesn't respond.");
+    const { promise: paused, resolve: release } = Promise.withResolvers<void>();
+    const { promise: requested, resolve: started } = Promise.withResolvers<void>();
+    await page.route(`**${api}`, async (route) => {
+      started();
+      await paused;
+      await route.continue();
+    });
+    try {
+      await page.goto(`${f.webOrigin}${path}`, { waitUntil: 'domcontentloaded' });
+      await requested;
+      assert.equal(await help.isVisible(), false);
+      await help.waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Reload this page' }).isVisible(), true);
+    } finally {
+      release();
+    }
+    await ready(page).waitFor();
   });
-  try {
-    await page.goto(`${f.webOrigin}/manage/companion`, { waitUntil: 'domcontentloaded' });
-    await requested;
-    assert.equal(await page.getByText('Loading…', { exact: true }).isVisible(), false);
-    await page.getByText("Loading… Please wait, or reload the page if it doesn't respond.").waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Reload this page' }).isVisible(), true);
-  } finally {
-    release();
-  }
-  await page.getByRole('heading', { name: 'Companion for Android' }).waitFor();
-});
-
-await test('android management stays quiet during a short load and explains a slow one', async (t) => {
-  const f = await browserFixture(t);
-  const page = await f.browser.newPage();
-  page.setDefaultTimeout(7000);
-  const rider = await f.accounts.create('Android Rider', 'test-password', 'android');
-  await webSignIn(page, f, rider);
-  const { promise: paused, resolve: release } = Promise.withResolvers<void>();
-  const { promise: requested, resolve: started } = Promise.withResolvers<void>();
-  await page.route('**/api/install/android', async (route) => {
-    started();
-    await paused;
-    await route.continue();
-  });
-  try {
-    await page.goto(`${f.webOrigin}/manage/android`, { waitUntil: 'domcontentloaded' });
-    await requested;
-    assert.equal(await page.getByText('Loading…', { exact: true }).isVisible(), false);
-    await page.getByText("Loading… Please wait, or reload the page if it doesn't respond.").waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Reload this page' }).isVisible(), true);
-  } finally {
-    release();
-  }
-  await page
-    .getByRole('link', { name: /Zwift for Android/ })
-    .first()
-    .waitFor();
-});
+}
 
 for (const javaScriptEnabled of [true, false]) {
   await test(`web-created rider, protected login and native POST with JavaScript ${javaScriptEnabled}`, async (t) => {
@@ -247,6 +219,31 @@ await test('the launcher signs in without AbortSignal.any', async (t) => {
   await signIn(page, f.origin, rider.player_id);
 });
 
+await test('signing in locks the other launcher pages and shows no messages of its own', async (t) => {
+  const f = await browserFixture(t);
+  const rider = await f.accounts.create('Quiet Rider', 'test-password');
+  const context = await f.browser.newContext();
+  const other = await context.newPage();
+  await other.goto(`${f.origin}/login/`);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      for (const error of document.querySelectorAll('.error')) {
+        sessionStorage.setItem('shown', error.textContent);
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.route('**/user/**', async (route) => {
+    await other.getByText('Your session or user changed.').waitFor();
+    await route.continue();
+  });
+  await signIn(page, f.origin, rider.player_id);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('shown')), null);
+  await page.getByLabel('Map').selectOption({ index: 1 });
+  assert.equal(await page.locator('form:has(#launch-map) > p[aria-live]').textContent(), '');
+  await context.close();
+});
+
 await test('a session change locks the dashboard instead of acting as another user', async (t) => {
   const f = await browserFixture(t);
   const rider = await f.accounts.create('Locked Rider', 'test-password');
@@ -264,23 +261,9 @@ await test('import review requires source confirmation and cancel bypasses valid
   const f = await browserFixture(t);
   const rider = await f.accounts.create('Import Rider', 'test-password');
   f.accounts.repository.updateImportedProfile(rider.player_id, 'Import', 'Rider', 123);
-  await f.effects.runPromise(
-    ManagementService.use((management) =>
-      management.setup({
-        mode: 'existing',
-        key: f.effects.runSync(ManagementService.use((management) => management.issueSetupKey()))!,
-        player_id: rider.player_id,
-        password: 'test-password',
-      }),
-    ),
-  );
   const context = await f.browser.newContext();
   const page = await context.newPage();
-  await page.goto(`${f.webOrigin}/sign-in`);
-  await page.getByLabel('Login name', { exact: true }).fill(rider.username);
-  await page.getByLabel('Password', { exact: true }).fill('test-password');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('heading', { name: 'Activities', exact: true }).waitFor();
+  await webSignIn(page, f, rider);
 
   const buffer = Buffer.from(
     toBinary(PlayerProfileSchema, create(PlayerProfileSchema, { id: 999n, firstName: 'Remote', lastName: 'Source' })),
@@ -458,7 +441,6 @@ for (const app of ['webapp', 'launcher']) {
     await page.unroute('**/health');
     await page.getByRole('button', { name: 'Retry now' }).click();
     await page.getByRole('button', { name: 'Retry now' }).waitFor({ state: 'hidden' });
-    assert.equal(await page.getByText('Connection restored.', { exact: true }).count(), 0);
     assert.equal(await field.inputValue(), app === 'webapp' ? 'Unsaved' : 'draft-password');
   });
 }

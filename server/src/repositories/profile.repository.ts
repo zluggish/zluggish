@@ -70,13 +70,12 @@ export class Profiles {
       return clone(PlayerProfileSchema, cached);
     }
     const profile = this.decode(id, this.documents.get(id, 'profile.bin'));
-    this.cache.set(id, profile);
+
+    if (!this.db.isTransaction) {
+      this.cache.set(id, profile);
+    }
 
     return clone(PlayerProfileSchema, profile);
-  }
-
-  load(id: number): Promise<PlayerProfile> {
-    return Promise.try(() => this.get(id));
   }
 
   exists(id: number) {

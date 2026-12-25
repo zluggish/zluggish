@@ -55,6 +55,7 @@ await test('defaults and explicit bootstrap overrides are deterministic', async 
   assert.equal(result.config.network.host, '127.0.0.1');
   assert.equal(result.config.network.api.port, 443);
   assert.equal(validateConfig({ network: { host: '0.0.0.0' } }).network.host, '0.0.0.0');
+  assert.equal(validateConfig({ logging: { metricsIntervalSeconds: 60 } }).logging.level, 'INFO');
   assert.equal(result.config.riderDefaults.ghosts.enabled, true);
   assert.equal(result.config.soloBlob.riders, 8);
   assert.equal(defineConfig({ bots: { multiplier: 2 } }).bots.multiplier, 2);
@@ -314,6 +315,34 @@ await test('an invalid config file stops the server process before creating runt
       assert.equal(existsSync(storage), false, 'configuration must fail before runtime creates storage');
       assert.deepEqual(readdirSync(root), source === null ? [] : ['zluggish.config.ts']);
     });
+  }
+});
+
+await test('the web port may equal a UDP port but not a TCP port', (t) => {
+  for (const [listener, conflict] of [
+    ['udp', false],
+    ['tcp', true],
+  ] as const) {
+    const root = fixture(t);
+    const path = resolve(root, 'zluggish.config.ts');
+    const storage = resolve(root, 'state');
+    mkdirSync(storage);
+    writeFileSync(resolve(storage, 'zluggish.db'), 'This file is not a database.'.repeat(100));
+    writeFileSync(path, `export default { network: { web: { port: 23024 }, ${listener}: { port: 23024 } } };`);
+
+    const result = spawnSync(
+      process.execPath,
+      ['--conditions=development', '--import', 'tsx', 'src/main.ts', '--config', path],
+      {
+        cwd: resolve(import.meta.dirname, '../..'),
+        env: { ...process.env, ZLUGGISH_STORAGE_DIR: storage, ZLUGGISH_CONTAINER_STORAGE_DIR: '' },
+        encoding: 'utf8',
+        timeout: 10_000,
+      },
+    );
+
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, conflict ? /web port must differ/ : /not a database/);
   }
 });
 

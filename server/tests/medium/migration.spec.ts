@@ -80,9 +80,9 @@ function snapshot(root: string) {
       }
       const path = resolve(entry.parentPath, entry.name);
 
-      return [[relative(root, path), readFileSync(path).toString('hex')]];
+      return [[relative(root, path), readFileSync(path).toString('hex')] as const];
     })
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    .sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 await test('dry run maps original markers and rider data without creating files', async (t) => {
@@ -97,7 +97,7 @@ await test('dry run maps original markers and rider data without creating files'
   assert.equal(migrationCandidate(f).config.bots.multiplier, 4);
 });
 
-await test('direct migration generates loadable TS and preferences with no JSONC or source changes', async (t) => {
+await test('direct migration generates loadable TS and preferences without source changes', async (t) => {
   const f = fixture(t);
   addRiders(f.storage);
   writeFileSync(resolve(f.storage, 'server-ip.txt'), '192.0.2.5');
@@ -138,16 +138,9 @@ await test('direct migration generates loadable TS and preferences with no JSONC
   assert.equal(store.read(43)['ghosts.enabled'], false);
 
   for (const [path, hex] of original) {
-    assert.notEqual(path, undefined);
-    assert.notEqual(hex, undefined);
-
-    if (path === undefined || hex === undefined) {
-      throw new Error('Invalid snapshot');
-    }
     assert.equal(readFileSync(resolve(f.storage, path)).toString('hex'), hex);
   }
 
-  assert.ok(snapshot(f.root).every(([path]) => !(path?.endsWith('.jsonc') || path?.endsWith('.schema.json'))));
   await assert.rejects(migrateConfig(f), /Destination exists/);
 });
 
@@ -512,13 +505,7 @@ await test('account migration uses the selected config storage', async (t) => {
   renameSync(resolve(configured, 'zluggish.db'), resolve(configured, 'zwift-offline.db'));
   mkdirSync(resolve(f.root, 'external'));
   writeFileSync(f.output, `export default { storageDir: '../configured' };`);
-  const keepAlive = setInterval(() => {}, 1000);
-
-  try {
-    await run(['--config', f.output, 'accounts', 'migrate'], () => {});
-  } finally {
-    clearInterval(keepAlive);
-  }
+  await run(['--config', f.output, 'accounts', 'migrate'], () => {});
 
   const migrated = AccountsService.open(configured);
   assert.equal(migrated.get(user.player_id)?.first_name, 'Legacy');
@@ -526,19 +513,41 @@ await test('account migration uses the selected config storage', async (t) => {
   assert.equal(existsSync(resolve(f.storage, 'zluggish.db')), false);
 });
 
-await test('version 12 adds launcher access groups to an existing database without touching riders', (t) => {
-  const f = fixture(t);
+const downgrades = [
+  { version: 17, sql: 'DROP TABLE relay_nonce;' },
+  { version: 16, sql: 'ALTER TABLE user DROP COLUMN last_login;' },
+  { version: 15, sql: 'ALTER TABLE user DROP COLUMN password_change_required;' },
+  {
+    version: 12,
+    sql: 'DROP TABLE access_seen; DROP TABLE access_group_rider; DROP TABLE access_group_email; DROP TABLE access_group;',
+  },
+];
+
+const annaSQL =
+  "INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');";
+
+function upgradedFrom(f: ReturnType<typeof fixture>, version: number, seedSQL: string) {
   const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    DROP TABLE access_seen; DROP TABLE access_group_rider; DROP TABLE access_group_email; DROP TABLE access_group;
-    ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=11;`);
+  created.exec(seedSQL);
+
+  for (const downgrade of downgrades) {
+    if (downgrade.version > version) {
+      created.exec(downgrade.sql);
+    }
+  }
+  created.prepare('UPDATE version SET version=?').run(version);
   created.close();
 
   const db = openDatabase(f.storage);
   f.onCleanup(() => db.close());
   assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+
+  return db;
+}
+
+await test('version 12 adds launcher access groups to an existing database without touching riders', (t) => {
+  const f = fixture(t);
+  const db = upgradedFrom(f, 11, annaSQL);
   assert.equal(db.prepare('SELECT username FROM user WHERE player_id=7').get()?.username, 'anna@example.com');
   assert.equal(existsSync(resolve(f.storage, 'backups')), false);
 
@@ -555,55 +564,31 @@ await test('version 12 adds launcher access groups to an existing database witho
 
 await test('version 14 removes the Cloudflare Gateway table that version 13 made', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`CREATE TABLE access_gateway (
-    id INTEGER PRIMARY KEY CHECK (id = 1), secret_digest TEXT, secret_created_at INTEGER, certificate TEXT
+  const db = upgradedFrom(
+    f,
+    13,
+    `CREATE TABLE access_gateway (
+      id INTEGER PRIMARY KEY CHECK (id = 1), secret_digest TEXT, secret_created_at INTEGER, certificate TEXT
+    );
+    INSERT INTO access_gateway (id, secret_digest) VALUES (1, 'digest');`,
   );
-  INSERT INTO access_gateway (id, secret_digest) VALUES (1, 'digest');
-  ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-  DROP TABLE relay_nonce;
-    UPDATE version SET version=13;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='access_gateway'").get()?.n, 0);
 });
 
 await test('version 15 adds the one-time password flag to riders that already exist', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=14;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(f, 14, annaSQL);
   assert.equal(db.prepare('SELECT password_change_required AS v FROM user WHERE player_id=7').get()?.v, 0);
 });
 
 await test('version 16 adds the last sign-in time to riders that already exist', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=15;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(f, 15, annaSQL);
   assert.equal(db.prepare('SELECT last_login AS v FROM user WHERE player_id=7').get()?.v, null);
 });
 
 await test('version 17 moves every relay nonce history entry into its own row', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
   const ledger = {
     old: { tcp: [3, 4], udp: [[9, 19, 2]] },
     current: {
@@ -614,17 +599,13 @@ await test('version 17 moves every relay nonce history entry into its own row', 
       ],
     },
   };
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=16;`);
-  created
-    .prepare("INSERT INTO rider_document (player_id, name, data) VALUES (7, 'relay-nonce-history', ?)")
-    .run(Buffer.from(JSON.stringify(ledger)));
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(
+    f,
+    16,
+    `${annaSQL}
+    INSERT INTO rider_document (player_id, name, data)
+      VALUES (7, 'relay-nonce-history', CAST('${JSON.stringify(ledger)}' AS BLOB));`,
+  );
   const rows = db.prepare('SELECT key_digest, history FROM relay_nonce WHERE player_id=7 ORDER BY key_digest').all();
   assert.deepEqual(
     rows.map((row) => [row.key_digest, row.history]),

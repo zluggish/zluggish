@@ -17,24 +17,6 @@ const make = Effect.gen(function* () {
     return repositories.protobufRepository.insert(table, schema, message, exclude);
   });
 
-  const update = Effect.fn('RecordDataService.update')(function* <Schema extends DescMessage>(
-    table: ProtobufTable,
-    id: bigint,
-    schema: Schema,
-    message: ProtobufMessage<Schema>,
-    exclude: Array<string> = [],
-  ) {
-    repositories.protobufRepository.update(table, id, schema, message, exclude);
-  });
-
-  const select = Effect.fn('RecordDataService.select')(function* <Schema extends DescMessage>(
-    table: ProtobufTable,
-    schema: Schema,
-    playerId: bigint,
-  ) {
-    return repositories.protobufRepository.select(table, schema, playerId);
-  });
-
   const decode = Effect.fn('RecordDataService.decode')(function* <Schema extends DescMessage>(
     schema: Schema,
     row: Parameters<ProtobufRows['decode']>[1],
@@ -42,7 +24,7 @@ const make = Effect.gen(function* () {
     return repositories.protobufRepository.decode(schema, row);
   });
 
-  return { insert, update, select, decode };
+  return { insert, decode };
 });
 
 export class RecordDataService extends Context.Service<RecordDataService, Effect.Success<typeof make>>()(

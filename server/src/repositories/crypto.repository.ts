@@ -231,16 +231,6 @@ export class CryptoRepository {
     return hash.digest('hex');
   }
 
-  sha256Bytes(...parts: Array<Uint8Array>) {
-    const hash = createHash('sha256');
-
-    for (const part of parts) {
-      hash.update(part);
-    }
-
-    return hash.digest();
-  }
-
   hashBytes(algorithm: 'sha256' | 'sha512', ...parts: Array<Uint8Array>) {
     const hash = createHash(algorithm);
 

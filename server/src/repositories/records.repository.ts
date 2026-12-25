@@ -24,10 +24,6 @@ export class RecordsRepository {
     );
   }
 
-  findPrivateEvent(id: number | bigint) {
-    return this.executor.get(query.selectFrom('private_event').select('json').where('id', '=', id));
-  }
-
   routeBadgeCount(player: number) {
     return (
       this.executor.get(
@@ -39,20 +35,6 @@ export class RecordsRepository {
           .where('route_hash', '<=', 11_000),
       )?.count ?? 0
     );
-  }
-
-  riddenClimbRoads(player: number) {
-    return this.executor
-      .all(
-        query
-          .selectFrom('route_result')
-          .select('route_hash')
-          .distinct()
-          .where('player_id', '=', player)
-          .where('route_hash', '>=', 10_000)
-          .where('route_hash', '<=', 11_000),
-      )
-      .map((row) => String(row.route_hash));
   }
 
   climbPortalStats(player: number) {

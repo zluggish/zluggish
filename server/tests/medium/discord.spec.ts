@@ -71,7 +71,7 @@ await test('Discord bridges only configured human chat, handles commands and sto
   bridge.receive('42', 'Friend', false, '!online');
   bridge.receive('42', 'Friend', false, '!help');
   bridge.receive('42', 'Friend', false, '!ping');
-  assert.deepEqual(sent, ['1 riders online', 'Help text', 'pong']);
+  assert.deepEqual(sent, ['1 rider online', 'Help text', 'pong']);
   bridge.online(BigInt(user.player_id), true);
   assert.deepEqual(presence, [1]);
   await bridge.close();

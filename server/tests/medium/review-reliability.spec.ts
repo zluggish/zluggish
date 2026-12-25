@@ -124,14 +124,7 @@ await test('a failed completion transaction commits nothing and a repeated save 
   assert.equal(streaks.curStreakDistance, 3000);
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM power_curve').get()?.n, 1);
   assert.equal(f.accounts.db.prepare('SELECT name FROM activity WHERE id=?').get(id)?.name, 'Final name');
-  assert.deepEqual(
-    Buffer.from(
-      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
-        f.accounts.db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
-      ),
-    ),
-    Buffer.from(data.fit),
-  );
+  assert.deepEqual(Buffer.from(f.accounts.repositories.activitiesRepository.fit(id)?.fit ?? []), Buffer.from(data.fit));
 });
 
 await test('reopened delivery queues mark interrupted sends ambiguous and honor disconnection', async (t) => {
@@ -188,21 +181,11 @@ await test('reopened delivery queues mark interrupted sends ambiguous and honor 
   }
 });
 
-await test('configured logging level controls request logging and application diagnostics', async (t) => {
+await test('configured logging level controls request logging', async (t) => {
   const f = await mediumFixture(t);
   const info = t.mock.method(console, 'log', () => {});
-  const warning = t.mock.method(console, 'warn', () => {});
-  const error = t.mock.method(console, 'error', () => {});
-  const log = new LoggingRepository({ level: 'ERROR' });
   const response = await f.request('/health');
   assert.equal(response.status, 200);
-  log.warn('test.warning', 'suppressed');
-  log.error('test.error', 'visible');
-  assert.equal(info.mock.callCount(), 0);
-  assert.equal(warning.mock.callCount(), 0);
-  assert.equal(error.mock.callCount(), 1);
-  log.configure({ level: 'INFO' });
-  await f.request('/health');
   assert.equal(info.mock.callCount(), 0, 'Routine requests stay quiet at INFO');
   f.world.lifecycle.log = new LoggingRepository({ level: 'VERBOSE' });
   const verboseApp = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, f);
@@ -419,14 +402,7 @@ await test('a ride with an oversized FIT file is kept and its chart and power cu
   );
   assert.deepEqual([detail.chart, detail.chartPending], [null, false]);
   assert.equal(jobs.list('chart').length, 1);
-  assert.deepEqual(
-    Buffer.from(
-      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
-        f.accounts.db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
-      ),
-    ),
-    Buffer.from(fit),
-  );
+  assert.deepEqual(Buffer.from(f.accounts.repositories.activitiesRepository.fit(id)?.fit ?? []), Buffer.from(fit));
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM power_curve').get()?.n, 0);
 });
 

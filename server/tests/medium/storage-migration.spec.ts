@@ -5,7 +5,7 @@ import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { PlayerProfileSchema, StreaksSchema } from '#src/protocol/generated/profile_pb';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { legacyPlan, removeLegacy } from '#src/migrations/legacy';
-import { migrateStorage, MigrationStep, StorageFile } from '#src/migrations/storage';
+import { migrateStorage, MigrationStep, readManifest, StorageFile } from '#src/migrations/storage';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { RiderDocuments } from '#src/repositories/rider-document.repository';
 import { SettingsStore } from '#src/repositories/settings.repository';
@@ -259,11 +259,7 @@ await test('legacy credentials written with another key are reported and left in
   assert.equal(new RiderDocuments(db, storage).has(2, 'garmin_credentials.bin'), false);
   assert.equal(new RiderDocuments(db, storage).has(1, 'zwift_credentials.bin'), true);
 
-  const manifest = Schema.decodeUnknownSync(
-    Schema.Struct({ report: Schema.Struct({ invalidOptional: Schema.Array(Schema.String) }) }),
-  )(JSON.parse(readFileSync(resolve(storage, StorageFile.Manifest), 'utf8')));
-
-  assert.deepEqual(manifest.report.invalidOptional, ['2/garmin_credentials.bin']);
+  assert.deepEqual(readManifest(storage)?.report?.invalidOptional, ['2/garmin_credentials.bin']);
   db.close();
   assert.ok(
     legacyPlan(storage).kept.some(({ path }) => path === resolve(storage, '2/garmin_credentials.bin')),
@@ -280,10 +276,8 @@ await test('a legacy backup preserves the storage tree and the original schema',
 
   open().close();
 
-  const manifest = Schema.decodeUnknownSync(Schema.Struct({ backup: Schema.String }))(
-    JSON.parse(readFileSync(resolve(storage, StorageFile.Manifest), 'utf8')),
-  );
-
+  const manifest = readManifest(storage);
+  assert.ok(manifest);
   assert.equal(resolve(manifest.backup, '..'), resolve(storage, 'backups'));
   assert.equal(existsSync(resolve(storage, '..', 'backups')), false);
   write(storage, 'custom/local.cfg', 'changed setting');
@@ -521,11 +515,9 @@ await test('a legacy cleanup needs a published migration and its backup', (t) =>
   assert.throws(() => legacyPlan(storage), /No published storage migration/);
   open().close();
 
-  const backup = Schema.decodeUnknownSync(Schema.Struct({ backup: Schema.String }))(
-    JSON.parse(readFileSync(resolve(storage, StorageFile.Manifest), 'utf8')),
-  ).backup;
-
-  rmSync(backup, { recursive: true });
+  const manifest = readManifest(storage);
+  assert.ok(manifest);
+  rmSync(manifest.backup, { recursive: true });
   assert.throws(() => legacyPlan(storage), /backup .* is missing/);
 });
 

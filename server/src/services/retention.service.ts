@@ -22,6 +22,8 @@ const day = 24 * hour;
 
 const reservationMs = hour;
 
+const backupDate = (name: string) => name.replace(/^storage-v\d+-/, '');
+
 export type RetentionCandidate = {
   path: string;
   bytes: number;
@@ -167,8 +169,7 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
             entry.name.startsWith('storage-v'),
         )
         .map((entry) => entry.name)
-        .toSorted()
-        .toReversed();
+        .toSorted((a, b) => backupDate(b).localeCompare(backupDate(a)));
 
       for (const name of backups.slice(retention.migrationBackups)) {
         const path = resolve(directory, name);
@@ -372,10 +373,11 @@ const make = Effect.gen(function* () {
     timeoutMs: 600_000,
     run: (job) =>
       Effect.gen(function* () {
+        repositories.jobsRepository.replaceQueued('retention', {}, day);
         const candidates = yield* service.plan();
         const removed = yield* service.apply(candidates);
 
-        job.commit(() => repositories.jobsRepository.enqueue('retention', {}, day));
+        job.commit();
         repositories.loggingRepository.info('storage.retention', 'Storage cleanup finished', {
           files: removed.files,
           bytes: removed.bytes,

@@ -1,14 +1,14 @@
 import { z } from 'zod';
 
+export const androidApp = z.object({
+  versionName: z.string(),
+  bytes: z.number(),
+  createdAt: z.string(),
+  current: z.boolean(),
+});
+
 export const companionStatus = z.object({
-  app: z
-    .object({
-      versionName: z.string(),
-      bytes: z.number(),
-      createdAt: z.string(),
-      current: z.boolean(),
-    })
-    .nullable(),
+  app: androidApp.nullable(),
   tlsMode: z.enum(['managed', 'legacy', 'custom']),
   serverAddress: z.string(),
 });
@@ -69,6 +69,9 @@ export type CompanionStatus = z.infer<typeof companionStatus>;
 export type CompanionStep = z.infer<typeof companionStep>;
 export type CompanionAdminStatus = z.infer<typeof companionAdminStatus>;
 export type JavaMemory = z.infer<typeof javaMemory>;
+
+export const day = (iso: string) =>
+  new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 
 export function megabytes(bytes: number) {
   return bytes >= 1_000_000_000

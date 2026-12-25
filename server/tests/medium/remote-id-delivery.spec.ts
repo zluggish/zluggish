@@ -12,11 +12,14 @@ import { Garmin } from 'garminconnect-js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { Schema } from 'effect';
 
 const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
-async function completed(f: Awaited<ReturnType<typeof mediumFixture>>) {
+type Fixture = Awaited<ReturnType<typeof mediumFixture>>;
+
+async function completed(f: Fixture) {
   const data = {
     playerId: BigInt(f.rider.player_id),
     courseId: 6n,
@@ -41,133 +44,87 @@ async function completed(f: Awaited<ReturnType<typeof mediumFixture>>) {
   return id;
 }
 
-await test('garmin: importActivity with a success id stores the remote id and the delivery is sent', async (t) => {
-  const f = await mediumFixture(t);
-  const tokens = { oauth_token: 't', oauth_token_secret: 's' };
+async function connectGarmin(f: Fixture) {
+  for (const [name, tokens] of [
+    ['garth/oauth1_token.json', { oauth_token: 't', oauth_token_secret: 's' }],
+    [
+      'garth/oauth2_token.json',
+      {
+        scope: '',
+        jti: '',
+        token_type: 'Bearer',
+        access_token: 'a',
+        refresh_token: 'r',
+        expires_in: 3600,
+        refresh_token_expires_in: 7200,
+        expires_at: 9_999_999_999,
+        refresh_token_expires_at: 9_999_999_999,
+      },
+    ],
+  ] as const) {
+    await f.effects.runPromise(
+      DocumentsService.use((documents) => documents.put(f.rider.player_id, name, JSON.stringify(tokens))),
+    );
+  }
+}
 
-  await f.effects.runPromise(
-    DocumentsService.use((documents) =>
-      documents.put(f.rider.player_id, 'garth/oauth1_token.json', JSON.stringify(tokens)),
-    ),
-  );
-
-  await f.effects.runPromise(
-    DocumentsService.use((documents) =>
-      documents.put(
-        f.rider.player_id,
-        'garth/oauth2_token.json',
-        JSON.stringify({
-          scope: '',
-          jti: '',
-          token_type: 'Bearer',
-          access_token: 'a',
-          refresh_token: 'r',
-          expires_in: 3600,
-          refresh_token_expires_in: 7200,
-          expires_at: 9_999_999_999,
-          refresh_token_expires_at: 9_999_999_999,
-        }),
-      ),
-    ),
-  );
-
-  t.mock.method(Garmin.prototype, 'importActivity', () =>
-    Promise.resolve({ detailedImportResult: { successes: [{ internalId: 777 }] } }),
-  );
-
-  const id = await completed(f);
-
-  await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
-
-  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'garmin')?.remote_id, '777');
-
-  const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
-
-  assert.equal(status[0]?.state, 'sent');
-});
-
-await test('garmin: importActivity without an id in the response stores nothing but the delivery is sent', async (t) => {
-  const f = await mediumFixture(t);
-  const tokens = { oauth_token: 't', oauth_token_secret: 's' };
-
-  await f.effects.runPromise(
-    DocumentsService.use((documents) =>
-      documents.put(f.rider.player_id, 'garth/oauth1_token.json', JSON.stringify(tokens)),
-    ),
-  );
-
-  await f.effects.runPromise(
-    DocumentsService.use((documents) =>
-      documents.put(
-        f.rider.player_id,
-        'garth/oauth2_token.json',
-        JSON.stringify({
-          scope: '',
-          jti: '',
-          token_type: 'Bearer',
-          access_token: 'a',
-          refresh_token: 'r',
-          expires_in: 3600,
-          refresh_token_expires_in: 7200,
-          expires_at: 9_999_999_999,
-          refresh_token_expires_at: 9_999_999_999,
-        }),
-      ),
-    ),
-  );
-
-  t.mock.method(Garmin.prototype, 'importActivity', () => Promise.resolve({ status: 'uploaded' }));
-
-  const id = await completed(f);
-
-  await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
-
-  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'garmin')?.remote_id, null);
-
-  const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
-
-  assert.equal(status[0]?.state, 'sent');
-});
-
-await test('intervals: a JSON response with an id stores the remote id and the delivery is sent', async (t) => {
-  const f = await mediumFixture(t);
-
+async function connectIntervals(f: Fixture) {
   await f.effects.runPromise(
     ConnectionsService.use((connections) => connections.save(f.rider.player_id, 'intervals', ['42', 'key'])),
   );
+}
 
-  t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({ id: 'i42' })));
+const importActivity = (result: Awaited<ReturnType<Garmin['importActivity']>>) => (t: TestContext) =>
+  t.mock.method(Garmin.prototype, 'importActivity', () => Promise.resolve(result));
 
-  const id = await completed(f);
+const respond = (response: () => Response) => (t: TestContext) =>
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(response()));
 
-  await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
+for (const [title, provider, connect, answer, remoteId] of [
+  [
+    'garmin: importActivity with a success id stores the remote id and the delivery is sent',
+    'garmin',
+    connectGarmin,
+    importActivity({ detailedImportResult: { successes: [{ internalId: 777 }] } }),
+    '777',
+  ],
+  [
+    'garmin: importActivity without an id in the response stores nothing but the delivery is sent',
+    'garmin',
+    connectGarmin,
+    importActivity({ status: 'uploaded' }),
+    null,
+  ],
+  [
+    'intervals: a JSON response with an id stores the remote id and the delivery is sent',
+    'intervals',
+    connectIntervals,
+    respond(() => Response.json({ id: 'i42' })),
+    'i42',
+  ],
+  [
+    'intervals: a non-JSON response stores nothing but the delivery is sent',
+    'intervals',
+    connectIntervals,
+    respond(() => new Response('ok', { status: 200 })),
+    null,
+  ],
+] as const) {
+  await test(title, async (t) => {
+    const f = await mediumFixture(t);
+    await connect(f);
+    answer(t);
+    const id = await completed(f);
 
-  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'intervals')?.remote_id, 'i42');
+    await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
-  const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
+    assert.equal(f.accounts.repositories.uploadsRepository.get(id, provider)?.remote_id, remoteId);
 
-  assert.equal(status[0]?.state, 'sent');
-});
+    const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
-await test('intervals: a non-JSON response stores nothing but the delivery is sent', async (t) => {
-  const f = await mediumFixture(t);
-
-  await f.effects.runPromise(
-    ConnectionsService.use((connections) => connections.save(f.rider.player_id, 'intervals', ['42', 'key'])),
-  );
-
-  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response('ok', { status: 200 })));
-
-  const id = await completed(f);
-
-  await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
-
-  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'intervals')?.remote_id, null);
-
-  const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
-
-  assert.equal(status[0]?.state, 'sent');
-});
+    assert.equal(status[0]?.state, 'sent');
+  });
+}
 
 await test('garmin: a failure to save the remote id leaves the delivery sent', async (t) => {
   const f = await mediumFixture(t);

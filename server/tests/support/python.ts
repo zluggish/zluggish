@@ -5,7 +5,7 @@ export const pythonFixtures = Schema.decodeUnknownSync(
   Schema.Struct({
     key: Schema.String,
     payload: Schema.String,
-    packets: Schema.Array(Schema.Struct({ flags: Schema.Finite, wire: Schema.String, decrypted: Schema.String })),
+    packets: Schema.Array(Schema.Struct({ flags: Schema.Finite, wire: Schema.String })),
     credentialKey: Schema.String,
     credentials: Schema.String,
     password: Schema.String,

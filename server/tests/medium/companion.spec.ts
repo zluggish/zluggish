@@ -7,7 +7,6 @@ import {
   skipSignatureCheckVariable,
 } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
-import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { ManagementService } from '#src/services/management.service';
 import { TlsService } from '#src/services/tls.service';
 import { mediumWeb } from '#tests/medium/support';
@@ -46,14 +45,12 @@ const unpatched = zip([
 const otherApp = zip([['AndroidManifest.xml', binaryManifest('com.example.other', '1.0', 1, 28), true]]);
 
 async function apkSigner(serverId: string) {
-  const material = await new CertificateRepository().createApkSigner({ serverId, years: 1, now: new Date() });
-  const certificate = Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64');
+  const certificates = new CertificateRepository();
+  const signer = certificates.signer(await certificates.createApkSigner({ serverId, years: 1, now: new Date() }));
 
   return {
-    key: material.key,
-    certificate,
-    publicKey: new CryptoRepository().certificatePublicKey(material.cert),
-    fingerprint: new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
+    ...signer,
+    fingerprint: new X509Certificate(signer.certificate).fingerprint256.replaceAll(':', '').toLowerCase(),
   };
 }
 

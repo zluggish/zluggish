@@ -71,8 +71,6 @@
 
   type Stored = { id: Credential; label: string; detail: string; effect: string };
 
-  type Device = { manufacturer: number; product: number; serial: number };
-
   const garminDevicesSchema = z.object({
     device: z.object({ manufacturer: z.number(), product: z.number(), serial: z.number() }).nullable(),
     devices: z.array(z.object({ product: z.number(), name: z.string() })),
@@ -100,14 +98,22 @@
   let deviceSerial = $state('');
 
   let garminDevices = $state<GarminDevices | null>(null);
+  let deviceFailure = $state('');
 
   const productChosen = $derived(deviceProduct ?? String(garminDevices?.device?.product ?? ''));
 
   async function loadDevice() {
-    garminDevices = await api(garminDevicesSchema, '/api/me/connections/garmin/device');
+    deviceFailure = '';
+
+    try {
+      garminDevices = await api(garminDevicesSchema, '/api/me/connections/garmin/device');
+    } catch (error) {
+      garminDevices = null;
+      deviceFailure = error instanceof Error ? error.message : t('request_error');
+    }
   }
 
-  const deviceName = (device: Device | null | undefined) =>
+  const deviceName = (device: GarminDevices['device'] | undefined) =>
     device
       ? t('garmin_device_identity', {
           model:
@@ -137,19 +143,6 @@
       await loadDevice();
       deviceProduct = null;
       deviceSerial = '';
-    });
-  }
-
-  function saveDeviceSetting() {
-    void run(async () => {
-      try {
-        await save();
-      } catch (error) {
-        garminDevice = saved.garminDevice;
-        throw error;
-      }
-
-      message = t('garmin_photos_setting_saved');
     });
   }
 
@@ -216,6 +209,11 @@
     };
   }
 
+  async function load() {
+    connections = await api(connectionsResponse, '/api/me/connections');
+    jobs = (await api(jobsResponse, '/api/me/uploads')).jobs;
+  }
+
   async function run(action: () => Promise<void>, scope: 'integration' | 'uploads' = 'integration') {
     busy = true;
     message = '';
@@ -224,8 +222,7 @@
 
     try {
       await action();
-      connections = await api(connectionsResponse, '/api/me/connections');
-      jobs = (await api(jobsResponse, '/api/me/uploads')).jobs;
+      await load();
     } catch (error) {
       failed = true;
       message = error instanceof Error ? error.message : t('connection_save_error');
@@ -238,6 +235,10 @@
     open = name;
     removing = null;
     message = '';
+
+    if (name === 'garmin' && deviceFailure) {
+      void loadDevice();
+    }
   }
 
   function closed() {
@@ -342,42 +343,16 @@
     });
   }
 
-  function saveMethod() {
+  function saveSetting(restore: () => void, notice: string) {
     void run(async () => {
       try {
         await save();
       } catch (error) {
-        stravaMethod = saved.stravaMethod;
+        restore();
         throw error;
       }
 
-      message = t('upload_method_saved');
-    });
-  }
-
-  function saveIntervalsUpload() {
-    void run(async () => {
-      try {
-        await save();
-      } catch (error) {
-        intervalsUpload = saved.intervalsUpload;
-        throw error;
-      }
-
-      message = t('intervals_upload_saved');
-    });
-  }
-
-  function saveKondisUpload() {
-    void run(async () => {
-      try {
-        await save();
-      } catch (error) {
-        kondisUpload = saved.kondisUpload;
-        throw error;
-      }
-
-      message = t('intervals_upload_saved');
+      message = notice;
     });
   }
 
@@ -406,19 +381,6 @@
       }
 
       message = t('kondis_key_accepted');
-    });
-  }
-
-  function savePhotos() {
-    void run(async () => {
-      try {
-        await save();
-      } catch (error) {
-        garminPhotos = saved.garminPhotos;
-        throw error;
-      }
-
-      message = t('garmin_photos_setting_saved');
     });
   }
 
@@ -511,7 +473,11 @@
         await api(ignored, '/api/me/connections/strava/authorize', 'POST', { code: authorizationCode, state });
         message = t('strava_authorized');
       }
-    }).then(() => {
+    }).then(async () => {
+      if (!connections) {
+        await load().catch(() => undefined);
+      }
+
       if (connections?.strava.cookie && saved.stravaMethod === 'free') {
         void testCookie();
       }
@@ -654,7 +620,12 @@
 
       {#if open === 'strava'}
         <label for="strava-method">{t('upload_method')}</label>
-        <select id="strava-method" bind:value={stravaMethod} disabled={busy} onchange={saveMethod}>
+        <select
+          id="strava-method"
+          bind:value={stravaMethod}
+          disabled={busy}
+          onchange={() => saveSetting(() => (stravaMethod = saved.stravaMethod), t('upload_method_saved'))}
+        >
           <option value="paid">{t('strava_api_application')}</option>
           <option value="free">{t('browser_session_cookie')}</option>
         </select>
@@ -755,7 +726,12 @@
       {:else if open === 'garmin'}
         <p class="muted">{t('garmin_photos_upload')}</p>
         <label class="check"
-          ><input type="checkbox" bind:checked={garminPhotos} disabled={busy} onchange={savePhotos} />
+          ><input
+            type="checkbox"
+            bind:checked={garminPhotos}
+            disabled={busy}
+            onchange={() => saveSetting(() => (garminPhotos = saved.garminPhotos), t('garmin_photos_setting_saved'))}
+          />
           {t('garmin_photos_enable')}</label
         >
         <p class="muted">{t('garmin_photos_default')}</p>
@@ -770,20 +746,29 @@
         {@render storedList('garmin')}
         <h3>{t('garmin_device_title')}</h3>
         <label class="check"
-          ><input type="checkbox" bind:checked={garminDevice} disabled={busy} onchange={saveDeviceSetting} />
+          ><input
+            type="checkbox"
+            bind:checked={garminDevice}
+            disabled={busy}
+            onchange={() => saveSetting(() => (garminDevice = saved.garminDevice), t('garmin_photos_setting_saved'))}
+          />
           {t('garmin_device_enable')}</label
         >
         <p class="muted">{t('garmin_device_default')}</p>
         {#if garminDevice}
-          <p class="muted">
-            {t('garmin_device_description', { device: deviceName(garminDevices?.device) })}
-          </p>
+          {#if garminDevices}
+            <p class="muted">
+              {t('garmin_device_description', { device: deviceName(garminDevices.device) })}
+            </p>
+          {:else if deviceFailure}
+            <p class="notice failed" role="alert">{deviceFailure}</p>
+          {/if}
           <label class="field" for="garmin-device"
             >{t('garmin_device_model')}
             <select
               id="garmin-device"
               value={productChosen}
-              disabled={busy}
+              disabled={busy || !garminDevices}
               onchange={(event) => (deviceProduct = event.currentTarget.value)}
             >
               <option value="">{t('garmin_device_original')}</option>
@@ -800,14 +785,19 @@
             hint={t('garmin_device_serial_hint')}
           />
           <div class="actions">
-            <button disabled={busy} onclick={saveDevice}>{t('garmin_device_save')}</button>
+            <button disabled={busy || !garminDevices} onclick={saveDevice}>{t('garmin_device_save')}</button>
           </div>
         {/if}
       {:else if open === 'kondis'}
         <p class="muted">{t('connections_kondis_hint')}</p>
         {@render credentials('kondis')}
         <label class="check"
-          ><input type="checkbox" bind:checked={kondisUpload} disabled={busy} onchange={saveKondisUpload} />
+          ><input
+            type="checkbox"
+            bind:checked={kondisUpload}
+            disabled={busy}
+            onchange={() => saveSetting(() => (kondisUpload = saved.kondisUpload), t('intervals_upload_saved'))}
+          />
           {t('intervals_upload_activities')}</label
         >
         <div class="actions">
@@ -818,7 +808,12 @@
         <p class="muted">{t('connections_intervals_credentials_hint')}</p>
         {@render credentials('intervals')}
         <label class="check"
-          ><input type="checkbox" bind:checked={intervalsUpload} disabled={busy} onchange={saveIntervalsUpload} />
+          ><input
+            type="checkbox"
+            bind:checked={intervalsUpload}
+            disabled={busy}
+            onchange={() => saveSetting(() => (intervalsUpload = saved.intervalsUpload), t('intervals_upload_saved'))}
+          />
           {t('intervals_upload_activities')}</label
         >
         <div class="actions">

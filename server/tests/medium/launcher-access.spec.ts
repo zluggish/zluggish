@@ -1,10 +1,9 @@
 import { AccessGroupsService } from '#src/services/access-groups.service';
 import { ACCESS_PUBLIC_URL, ACCESS_WEB } from '#tests/support/access';
 import { mediumFixture } from '#tests/medium/support';
-import { inputValue } from '#tests/support/html';
+import { inputValue, launcherProps, responseText, riderIds } from '#tests/support/html';
 import { t as translate } from '#src/i18n/index';
 import assert from 'node:assert/strict';
-import { Schema } from 'effect';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 
@@ -63,45 +62,12 @@ async function fixture(t: TestContext, access = true) {
   return { ...f, service, group, launcher, lines };
 }
 
-async function text(response: Promise<Response>) {
-  const resolved = await response;
-
-  return resolved.text();
-}
-
-const pageModel = Schema.Struct({
-  kind: Schema.String,
-  title: Schema.String,
-  message: Schema.optional(Schema.String),
-  accessEmail: Schema.optional(Schema.NullOr(Schema.String)),
-  retry: Schema.optional(Schema.Struct({ href: Schema.String, label: Schema.String })),
-  forms: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      fields: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.optional(Schema.Unknown) })),
-    }),
-  ),
-});
-
-function props(html: string) {
-  const json = /<script type="application\/json" id="launcher-props">(.*?)<\/script>/s.exec(html)?.[1];
-  assert.ok(json, 'the page embeds its model');
-
-  return Schema.decodeUnknownSync(pageModel)(JSON.parse(json));
-}
-
-function riderIds(html: string) {
-  return props(html).forms.flatMap((form) =>
-    form.fields.filter((field) => field.name === 'player_id').map((field) => Number(field.value)),
-  );
-}
-
 await test('without Access sign-in configured the picker lists every rider', async (t) => {
   const f = await fixture(t, false);
-  const page = await text(f.launcher(null).request('/login/'));
+  const page = await responseText(f.launcher(null).request('/login/'));
 
   assert.deepEqual(
-    riderIds(page).toSorted((a, b) => a - b),
+    riderIds(launcherProps(page)).toSorted((a, b) => a - b),
     [f.rider.player_id, f.other.player_id].toSorted((a, b) => a - b),
   );
   assert.doesNotMatch(page, /Cloudflare/);
@@ -110,7 +76,6 @@ await test('without Access sign-in configured the picker lists every rider', asy
 for (const [name, token] of [
   ['no sign-in', null],
   ['a forged sign-in', `access-device-v1:${Buffer.from(ANNA).toString('base64url')}:9999999999999|00`],
-  ['a sign-in for another purpose', 'access-ticket-v1:x:y:9999999999999|00'],
   ['an empty sign-in', ''],
 ] as const) {
   await test(`${name} shows the sign-in page and lists no riders`, async (t) => {
@@ -120,35 +85,43 @@ for (const [name, token] of [
 
     assert.equal(response.status, 200);
     assert.match(page, /Sign in to choose a rider/);
-    assert.deepEqual(riderIds(page), []);
+    assert.deepEqual(riderIds(launcherProps(page)), []);
     assert.doesNotMatch(page, /Medium Rider|Other Rider/);
     assert.equal(f.accounts.repositories.accessGroupsRepository.seen().length, 0);
   });
 }
+
+await test('a signed ticket sent as the sign-in cookie lists no riders', async (t) => {
+  const f = await fixture(t);
+  const ticket = new URL(f.service.ticketUrl(ANNA, 'a'.repeat(43))).searchParams.get('ticket');
+  assert.ok(ticket);
+
+  assert.deepEqual(riderIds(launcherProps(await responseText(f.launcher(ANNA, ticket).request('/login/')))), []);
+});
 
 await test('an expired sign-in shows the sign-in page', async (t) => {
   const f = await fixture(t);
   const token = f.service.deviceToken(ANNA);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 86_400_000 });
 
-  assert.deepEqual(riderIds(await text(f.launcher(ANNA, token).request('/login/'))), []);
+  assert.deepEqual(riderIds(launcherProps(await responseText(f.launcher(ANNA, token).request('/login/')))), []);
 });
 
 await test('a signed-in email sees only its riders and who Cloudflare says is signed in', async (t) => {
   const f = await fixture(t);
-  const page = await text(f.launcher('Anna@Example.com').request('/login/'));
+  const page = await responseText(f.launcher('Anna@Example.com').request('/login/'));
 
-  assert.deepEqual(riderIds(page), [f.rider.player_id]);
+  assert.deepEqual(riderIds(launcherProps(page)), [f.rider.player_id]);
   assert.doesNotMatch(page, /Other Rider/);
   assert.match(page, /Signed in to Cloudflare as anna@example\.com/);
 });
 
 await test('an email without riders is told so and recorded for the administrator', async (t) => {
   const f = await fixture(t);
-  const page = await text(f.launcher('lisa@example.com').request('/login/'));
+  const page = await responseText(f.launcher('lisa@example.com').request('/login/'));
 
   assert.match(page, /No riders for lisa@example\.com yet/);
-  assert.deepEqual(riderIds(page), []);
+  assert.deepEqual(riderIds(launcherProps(page)), []);
   assert.deepEqual(
     f.accounts.repositories.accessGroupsRepository.seen().map((row) => row.email),
     ['lisa@example.com'],
@@ -160,19 +133,19 @@ await test('choosing a rider outside the groups answers like an unknown rider on
   const launcher = f.launcher();
   await launcher.request('/login/');
 
-  const unknown = await text(launcher.choose(99_999, { step: 'password', password: 'test-password' }));
-  assert.equal(props(unknown).message, translate('accounts_user_not_found'));
+  const unknown = await responseText(launcher.choose(99_999, { step: 'password', password: 'test-password' }));
+  assert.equal(launcherProps(unknown).message, translate('accounts_user_not_found'));
 
   const password = await launcher.choose(f.other.player_id, { step: 'password', password: 'test-password' });
   assert.equal(password.status, 200);
-  const outsidePage = props(await password.text());
-  assert.deepEqual(outsidePage, props(unknown));
+  const outsidePage = launcherProps(await password.text());
+  assert.deepEqual(outsidePage, launcherProps(unknown));
   assert.equal(outsidePage.message, translate('accounts_user_not_found'));
 
   launcher.setCookie(`${launcher.cookie()}; zluggish_remember_${f.other.player_id}=${f.sessions.remember(f.other)}`);
   const remembered = await launcher.choose(f.other.player_id);
   assert.equal(remembered.status, 200);
-  assert.equal(props(await remembered.text()).message, translate('accounts_user_not_found'));
+  assert.equal(launcherProps(await remembered.text()).message, translate('accounts_user_not_found'));
   assert.ok(f.lines.some((line) => line.includes('Login refused: rider outside the launcher groups')));
 
   const allowed = await launcher.choose(f.rider.player_id, { step: 'password', password: 'test-password' });

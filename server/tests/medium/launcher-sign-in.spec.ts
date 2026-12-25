@@ -4,12 +4,12 @@ import { AccessGroupsService } from '#src/services/access-groups.service';
 import { mediumFixture } from '#tests/medium/support';
 import { ACCESS_AUDIENCE, ACCESS_PUBLIC_URL, ACCESS_TEAM, ACCESS_WEB } from '#tests/support/access';
 import { t as translate } from '#src/i18n/index';
+import { launcherProps, responseStatus, riderIds } from '#tests/support/html';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { Schema } from 'effect';
 
 const ANNA = 'anna@example.com';
 
@@ -109,37 +109,7 @@ function ticketPath(response: Response) {
   return `${location.pathname}${location.search}`;
 }
 
-const pageModel = Schema.Struct({
-  kind: Schema.String,
-  title: Schema.String,
-  message: Schema.optional(Schema.String),
-  accessEmail: Schema.optional(Schema.NullOr(Schema.String)),
-  retry: Schema.optional(Schema.Struct({ href: Schema.String, label: Schema.String })),
-  signIn: Schema.optional(Schema.Struct({ href: Schema.String, label: Schema.String })),
-  forms: Schema.Array(
-    Schema.Struct({
-      fields: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.optional(Schema.Unknown) })),
-    }),
-  ),
-});
-
-async function props(response: Response) {
-  const json = /<script type="application\/json" id="launcher-props">(.*?)<\/script>/s.exec(await response.text())?.[1];
-  assert.ok(json, 'the page embeds its model');
-
-  return Schema.decodeUnknownSync(pageModel)(JSON.parse(json));
-}
-
-async function status(response: Response | Promise<Response>) {
-  const resolved = await response;
-
-  return resolved.status;
-}
-
-const riderIds = (model: typeof pageModel.Type) =>
-  model.forms.flatMap((form) =>
-    form.fields.filter((field) => field.name === 'player_id').map((field) => Number(field.value)),
-  );
+const props = async (response: Response) => launcherProps(await response.text());
 
 await test('a launcher signs in through Access once and then lists only its riders', async (t) => {
   const f = await fixture(t);
@@ -253,7 +223,7 @@ for (const [name, assertion] of [
 await test('the web app refuses a state the launcher could not have made', async (t) => {
   const f = await fixture(t);
 
-  assert.equal(await status(f.link('short')), 403);
+  assert.equal(await responseStatus(f.link('short')), 403);
   assert.equal(f.keys.mock.callCount(), 0);
 });
 
@@ -265,7 +235,7 @@ await test('sign-ins that arrive during the key download wait for the same downl
   const links = [f.link(state), f.link(state)];
   setImmediate(() => resolve([jwk(signer.publicKey, 'one')]));
 
-  assert.deepEqual(await Promise.all(links.map((response) => status(response))), [302, 302]);
+  assert.deepEqual(await Promise.all(links.map((response) => responseStatus(response))), [302, 302]);
   assert.equal(f.keys.mock.callCount(), 1);
 });
 
@@ -273,15 +243,15 @@ await test('unknown key ids fetch the keys again, at most once a minute', async 
   const f = await fixture(t);
   const state = await f.launcher().start();
 
-  assert.equal(await status(f.link(state)), 302);
-  assert.equal(await status(f.link(state)), 302);
+  assert.equal(await responseStatus(f.link(state)), 302);
+  assert.equal(await responseStatus(f.link(state)), 302);
   assert.equal(f.keys.mock.callCount(), 1);
 
   f.keys.mock.mockImplementation(() => Promise.resolve([jwk(stranger.publicKey, 'two')]));
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
-  assert.equal(await status(f.link(state, token({}, { key: stranger.privateKey, kid: 'two' }))), 302);
+  assert.equal(await responseStatus(f.link(state, token({}, { key: stranger.privateKey, kid: 'two' }))), 302);
   assert.equal(f.keys.mock.callCount(), 2);
-  assert.equal(await status(f.link(state, token({}, { kid: 'three' }))), 403);
+  assert.equal(await responseStatus(f.link(state, token({}, { kid: 'three' }))), 403);
   assert.equal(f.keys.mock.callCount(), 2);
 });
 

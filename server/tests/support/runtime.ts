@@ -6,6 +6,8 @@ import { createGameApp } from '#src/http/app';
 import { AccountsService } from '#src/services/auth.service';
 import { SessionsService } from '#src/services/browser-session.service';
 import { World } from '#src/world/state';
+import { serve } from '@hono/node-server';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -56,4 +58,16 @@ export function runtimeFixture(t: TestContext, publicUrl: string | null = null, 
   });
 
   return { ...runtime, app };
+}
+
+export async function listen(t: TestContext, fetch: (request: Request) => Response | Promise<Response>) {
+  const server = serve({ fetch, hostname: '127.0.0.1', port: 0 });
+  t.after(() => server.close());
+
+  if (!server.listening) {
+    await once(server, 'listening');
+  }
+  const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(server.address());
+
+  return `http://127.0.0.1:${port}`;
 }
