@@ -331,7 +331,7 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
   await page.getByLabel('Login name', { exact: true }).fill(maja.username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Activities', exact: true }).waitFor();
   for (const [route, name] of [
     ['/activities', 'activities'],
     ['/integrations', 'integrations'],

@@ -88,16 +88,16 @@
   }
 
   .band-flat {
-    fill: var(--band-flat);
+    fill: #4caf50;
   }
   .band-easy {
-    fill: var(--band-easy);
+    fill: #ffd54f;
   }
   .band-steady {
-    fill: var(--band-steady);
+    fill: #ff9800;
   }
   .band-steep {
-    fill: var(--band-steep);
+    fill: #f44336;
   }
 
   .label {

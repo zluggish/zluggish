@@ -1,25 +1,50 @@
 import { t } from '#src/i18n/index';
 import { RideCompletionService } from '#src/services/ride-completion.service';
 import { DocumentsService } from '#src/services/documents.service';
+import { ApplicationError } from '#src/errors';
 import type { Runtime } from '#src/http/runtime';
 import type { InitializationVector } from '#src/node/network/packet';
 import { decodePacket, encodePacket, FrameDecoder } from '#src/node/network/packet';
+import type { WorldAttribute } from '#src/protocol/generated/udp-node-msgs_pb';
 import {
   ClientToServerSchema,
   PlayerStateSchema,
   ServerToClientSchema,
 } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { Relay } from '#src/world/state';
-import { expired, RelayLimitError, worldTime } from '#src/world/state';
+import { expired, RelayLimitError, RelayRejectedError, worldTime } from '#src/world/state';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { createSocket } from 'node:dgram';
 import type { Socket } from 'node:net';
 import { createServer } from 'node:net';
 
+function untrusted<T>(read: () => T) {
+  try {
+    return read();
+  } catch (error) {
+    throw new RelayRejectedError(t('closed_invalid_relay_stream'), { cause: error });
+  }
+}
+
 export function startRideListeners(runtime: Runtime) {
   const { world, config } = runtime;
   const clients = new Map<string, bigint>();
   const host = config.network.host;
+
+  const reject = (error: unknown, event: string, message: string) => {
+    if (error instanceof RelayLimitError) {
+      world.lifecycle.diagnostic('network.relay_connection_limit', error.message, true);
+    } else if (error instanceof RelayRejectedError || error instanceof ApplicationError) {
+      world.lifecycle.diagnostic(event, message);
+    } else {
+      world.lifecycle.diagnostic(
+        'network.relay_failed',
+        t('relay_handling_failed'),
+        true,
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  };
 
   const udp = createSocket((config.network.udp.host ?? host).includes(':') ? 'udp6' : 'udp4');
 
@@ -56,15 +81,15 @@ export function startRideListeners(runtime: Runtime) {
         sequence: relay.udpRead,
       };
 
-      const decoded = decodePacket(data, relay.key, iv);
+      const decoded = untrusted(() => decodePacket(data, relay.key, iv));
 
-      const incoming = fromBinary(ClientToServerSchema, decoded.payload.subarray(1));
+      const incoming = untrusted(() => fromBinary(ClientToServerSchema, decoded.payload.subarray(1)));
 
       if (incoming.playerId !== id) {
         return;
       }
 
-      relay.acceptUdp(decoded.iv.connection, decoded.fields.connection, decoded.iv.sequence);
+      relay.acceptUdp(decoded.iv.connection, decoded.iv.sequence);
       clients.set(endpoint, id);
       world.lifecycle.connected(id);
 
@@ -89,11 +114,7 @@ export function startRideListeners(runtime: Runtime) {
         udp.send(packet, address.port, address.address);
       }
     } catch (error) {
-      if (error instanceof RelayLimitError) {
-        world.lifecycle.diagnostic('network.relay_connection_limit', error.message, true);
-      } else {
-        world.lifecycle.diagnostic('network.udp_rejected', t('dropped_invalid_datagram'));
-      }
+      reject(error, 'network.udp_rejected', t('dropped_invalid_datagram'));
     }
   });
   udp.bind(config.network.udp.port, config.network.udp.host ?? host);
@@ -152,16 +173,16 @@ export function startRideListeners(runtime: Runtime) {
 
     socket.on('data', (chunk) => {
       try {
-        for (const packet of framing.push(Buffer.from(chunk))) {
+        for (const packet of untrusted(() => framing.push(Buffer.from(chunk)))) {
           const first = playerId === null;
 
           if (playerId !== null && active.get(playerId) !== socket) {
-            throw new Error(t('superseded_relay_connection'));
+            throw new RelayRejectedError(t('superseded_relay_connection'));
           }
 
           if (playerId === null) {
             if (!((packet[0] ?? 0) & 4) || packet.length < 5) {
-              throw new Error(t('missing_relay_identity'));
+              throw new RelayRejectedError(t('missing_relay_identity'));
             }
 
             playerId = BigInt(packet.readUInt32BE(1));
@@ -173,7 +194,7 @@ export function startRideListeners(runtime: Runtime) {
               !rider ||
               (!rider.enabled && !runtime.effects.runSync(RideCompletionService.use((service) => service.relay(id))))
             ) {
-              throw new Error(t('unknown_rider'));
+              throw new RelayRejectedError(t('unknown_rider'));
             }
 
             const current = world.relays.get(playerId);
@@ -204,23 +225,25 @@ export function startRideListeners(runtime: Runtime) {
           const relay = playerId === null ? null : world.relays.get(playerId);
 
           if (!relay || (!first && relay !== ownerRelay)) {
-            throw new Error(t('missing_relay_key'));
+            throw new RelayRejectedError(t('missing_relay_key'));
           }
 
           runtime.effects.runSync(
             RideCompletionService.use((service) => service.protectRelay(Number(playerId), relay, true)),
           );
-          const decoded = decodePacket(packet, relay.key, {
-            device: 1,
-            channel: 3,
-            connection: relay.tcpConnection,
-            sequence: first ? 0 : relay.tcpRead,
-          });
+          const decoded = untrusted(() =>
+            decodePacket(packet, relay.key, {
+              device: 1,
+              channel: 3,
+              connection: relay.tcpConnection,
+              sequence: first ? 0 : relay.tcpRead,
+            }),
+          );
 
-          const incoming = fromBinary(ClientToServerSchema, decoded.payload.subarray(2));
+          const incoming = untrusted(() => fromBinary(ClientToServerSchema, decoded.payload.subarray(2)));
 
           if (incoming.playerId !== playerId) {
-            throw new Error(t('mismatched_relay_identity'));
+            throw new RelayRejectedError(t('mismatched_relay_identity'));
           }
           const account = runtime.accounts.get(Number(playerId));
 
@@ -228,7 +251,7 @@ export function startRideListeners(runtime: Runtime) {
             !account?.enabled &&
             !runtime.effects.runSync(RideCompletionService.use((service) => service.relay(Number(playerId))))
           ) {
-            throw new Error(t('relay_revoked'));
+            throw new RelayRejectedError(t('relay_revoked'));
           }
 
           const hello = first || decoded.iv.connection !== relay.tcpConnection;
@@ -295,11 +318,17 @@ export function startRideListeners(runtime: Runtime) {
 
                   world.updates.delete(playerId);
 
-                  let response = create(ServerToClientSchema, {
-                    serverRealm: 1n,
-                    playerId,
-                    worldTime: worldTime(),
-                  });
+                  const recipient = playerId;
+
+                  const message = (updates: Array<WorldAttribute> = []) =>
+                    create(ServerToClientSchema, {
+                      serverRealm: 1n,
+                      playerId: recipient,
+                      worldTime: worldTime(),
+                      updates,
+                    });
+
+                  let response = message();
 
                   for (const update of updates) {
                     response.updates.push(update);
@@ -307,11 +336,7 @@ export function startRideListeners(runtime: Runtime) {
                     if (toBinary(ServerToClientSchema, response).length > 0xff_ff - 5) {
                       response.updates.pop();
                       send(toBinary(ServerToClientSchema, response));
-                      response = create(ServerToClientSchema, {
-                        playerId,
-                        worldTime: worldTime(),
-                        updates: [update],
-                      });
+                      response = message([update]);
                     }
 
                     if (!(toBinary(ServerToClientSchema, response).length >= 1300)) {
@@ -319,10 +344,7 @@ export function startRideListeners(runtime: Runtime) {
                     }
 
                     send(toBinary(ServerToClientSchema, response));
-                    response = create(ServerToClientSchema, {
-                      playerId,
-                      worldTime: worldTime(),
-                    });
+                    response = message();
                   }
 
                   send(toBinary(ServerToClientSchema, response));
@@ -353,11 +375,7 @@ export function startRideListeners(runtime: Runtime) {
           world.lifecycle.connected(playerId);
         }
       } catch (error) {
-        if (error instanceof RelayLimitError) {
-          world.lifecycle.diagnostic('network.relay_connection_limit', error.message, true);
-        } else {
-          world.lifecycle.diagnostic('network.tcp_rejected', t('closed_invalid_relay_stream'));
-        }
+        reject(error, 'network.tcp_rejected', t('closed_invalid_relay_stream'));
         socket.destroy();
       }
     });

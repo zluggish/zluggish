@@ -629,7 +629,7 @@ const make = Effect.gen(function* () {
     }
 
     if (image.length < 4 || image[0] !== 0xff || image[1] !== 0xd8 || image.at(-2) !== 0xff || image.at(-1) !== 0xd9) {
-      throw new ApplicationError({ status: 400, message: t('management_avatar_format_invalid') });
+      throw new ApplicationError({ status: 400, message: t('avatar_format_error') });
     }
     repositories.filesRepository.write(avatarPath(user.player_id), image);
 

@@ -1,9 +1,12 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { readArchivedFile, withBackupDirectory } from '#src/migrations/backup-archive';
 import { run } from '#src/cli/cli';
-import { validateConfig } from '#src/config/index';
+import { ConfigError, validateConfig } from '#src/config/index';
 import { loadConfig, packageRoot } from '#src/config/load';
 import { migrateConfig, migrationCandidate } from '#src/config/migrate';
 import { openDatabase, SCHEMA_VERSION } from '#src/db/open';
+import { migrateAccounts } from '#src/migrations/accounts';
 import { LockRepository } from '#src/repositories/lock.repository';
 import { SettingsStore } from '#src/repositories/settings.repository';
 import { AccountsService } from '#src/services/auth.service';
@@ -302,6 +305,135 @@ await test('preference conflicts fail even in dry run and leave existing setting
   await assert.rejects(migrateConfig({ ...f, dryRun: true }), /Conflicting/);
   assert.deepEqual(snapshot(f.root), before);
   assert.equal(existsSync(f.output), false);
+});
+
+for (const convert of ['accounts migrate', 'server start']) {
+  await test(`config migrate works after ${convert} moved the ghost setting out of the account table`, async (t) => {
+    const f = fixture(t);
+    const db = new DatabaseSync(resolve(f.storage, 'zwift-offline.db'));
+    db.exec(`CREATE TABLE user (player_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, last_name TEXT, pass_hash TEXT,
+      enable_ghosts INTEGER NOT NULL);
+      INSERT INTO user VALUES (42, 'anna', 'Anna', 'Berg', NULL, 1), (43, 'bo', 'Bo', 'Ek', NULL, 0);`);
+    db.close();
+    mkdirSync(resolve(f.storage, '42'));
+    writeFileSync(resolve(f.storage, '42/strava_upload_method.txt'), 'free');
+    migrateAccounts(f.storage);
+
+    if (convert === 'server start') {
+      openDatabase(f.storage).close();
+    }
+    const stored = SettingsStore.open(f.storage);
+    stored.save(43, { ...stored.read(43), 'uploads.kondis.enabled': false });
+    stored.close();
+
+    await migrateConfig(f);
+    const store = SettingsStore.openReadOnly(f.storage);
+    assert.ok(store);
+    f.onCleanup(() => store.close());
+    assert.equal(store.read(42)['ghosts.enabled'], true);
+    assert.equal(store.read(42)['uploads.strava.method'], 'free');
+    assert.equal(store.read(43)['ghosts.enabled'], false);
+    assert.equal(store.read(43)['uploads.kondis.enabled'], false);
+  });
+}
+
+await test('Discord messages keep their # and ; characters in a migration', (t) => {
+  const f = fixture(t);
+  writeFileSync(
+    resolve(f.storage, 'discord.cfg'),
+    '[discord]\r\nchannel=42 ; main\r\nwelcome_message = Join #general; have fun\r\nhelp_message="See <#123456>; ask"\r\n# note\r\n',
+  );
+  const { discord } = migrationCandidate(f).config.integrations;
+  assert.equal(discord.channel, '42');
+  assert.equal(discord.welcomeMessage, 'Join #general; have fun');
+  assert.equal(discord.helpMessage, 'See <#123456>; ask');
+});
+
+await test('a refused account migration leaves no database behind', (t) => {
+  const f = fixture(t);
+
+  for (const rider of ['1', '2']) {
+    mkdirSync(resolve(f.storage, rider));
+    writeFileSync(resolve(f.storage, rider, 'profile.bin'), 'profile');
+  }
+  assert.throws(() => migrateAccounts(f.storage), /Ambiguous/);
+  assert.equal(existsSync(resolve(f.storage, 'zluggish.db')), false);
+  assert.throws(() => openDatabase(f.storage), /accounts migrate/);
+});
+
+await test('an account migration creates the only rider of a storage without user rows', (t) => {
+  const f = fixture(t);
+  mkdirSync(resolve(f.storage, '7'));
+  writeFileSync(
+    resolve(f.storage, '7', 'profile.bin'),
+    toBinary(PlayerProfileSchema, create(PlayerProfileSchema, { firstName: 'Ada', lastName: 'Rider' })),
+  );
+  migrateAccounts(f.storage);
+  const db = openDatabase(f.storage);
+  t.after(() => db.close());
+  assert.deepEqual(
+    { ...db.prepare('SELECT player_id, first_name, last_name, pass_hash FROM user').get() },
+    { player_id: 7, first_name: 'Ada', last_name: 'Rider', pass_hash: null },
+  );
+});
+
+await test('a blank TrainingPeaks folder, new or stored by an older version, reads as unset', (t) => {
+  const f = fixture(t);
+  const store = f.openSettings();
+  const folder = 'workouts.trainingpeaks.bridgeFolder';
+  store.save(42, { [folder]: ' ' });
+  assert.equal(store.read(42)[folder], '');
+  store.db.prepare('UPDATE rider_settings SET value=?').run(JSON.stringify({ [folder]: ' ' }));
+  store.forget(42);
+  const settings = SettingsService.resolveRiderSettings(validateConfig({}).riderDefaults, store.read(42));
+  assert.equal(settings.workouts.trainingpeaks.bridgeFolder, '');
+});
+
+await test('the command line names the input mistake', async (t) => {
+  const f = fixture(t);
+  addRiders(f.storage);
+  renameSync(resolve(f.storage, 'zwift-offline.db'), resolve(f.storage, 'zluggish.db'));
+  mkdirSync(resolve(f.root, 'external'));
+  writeFileSync(f.output, `export default { storageDir: ${JSON.stringify(f.storage)} };`);
+  const set = ['--config', f.output, 'settings', 'set', '--user', '42'];
+
+  for (const [args, message] of [
+    [[...set, 'uploads.strava.method', 'free'], /must be JSON/],
+    [[...set, 'ghosts.enable', 'true'], /Use one of: ghosts\.enabled, /],
+    [[...set, 'ghosts.enabled', '5'], /ghosts\.enabled: /],
+    [['--config', f.output, 'settings', 'show', '--user', 'abc'], /--user must be/],
+    [['--config', f.output, 'settings', 'show', '--usr', '42'], /'--usr'/],
+    [['robopacer', 'list', '--wrld', 'watopia'], /'--wrld'/],
+  ] as const) {
+    await assert.rejects(
+      run([...args], () => {}),
+      (error) => error instanceof ConfigError && message.test(error.message),
+    );
+  }
+});
+
+await test('commands refuse a selected config that does not exist and leave the default storage alone', async (t) => {
+  const f = fixture(t);
+  const previous = process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
+  process.env.ZLUGGISH_CONTAINER_STORAGE_DIR = f.storage;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
+    } else {
+      process.env.ZLUGGISH_CONTAINER_STORAGE_DIR = previous;
+    }
+  });
+
+  for (const command of [
+    ['storage', 'backup', '--output', resolve(f.root, 'backup')],
+    ['uploads', 'pause'],
+  ]) {
+    await assert.rejects(
+      run(['--config', f.output, ...command], () => {}),
+      /Missing/,
+    );
+  }
+  assert.deepEqual(snapshot(f.root), []);
 });
 
 await test('settings persist rider overrides across reopen and reject newer schemas', (t) => {

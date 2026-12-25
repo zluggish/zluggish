@@ -11,10 +11,9 @@
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
     "typecheck": "tsc --noEmit",
-    "package": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ../scripts/build-cf-output.mjs",
-    "deploy:dry-run": "pnpm build && pnpm package && cf deploy --prebuilt --dry-run",
-    "deploy": "pnpm build && pnpm package && cf deploy --prebuilt",
-    "deploy:preview": "pnpm build && pnpm package --preview && cf previews deploy --prebuilt"
+    "deploy:dry-run": "pnpm build && cf deploy build --dry-run",
+    "deploy": "pnpm build && cf deploy build",
+    "deploy:preview": "pnpm build && cf previews deploy build"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

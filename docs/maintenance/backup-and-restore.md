@@ -64,6 +64,8 @@ Nightly and manual backups are gzip-compressed tar archives. Each one has a cons
 
 6. Start the server.
 
+A restore also replaces a damaged database. It keeps the damaged file in the storage as `zluggish.db.damaged-<time>`, and backups skip that file. Delete it when you do not need it.
+
 A backup cannot know which deliveries the providers received after the backup. For this reason, a restore pauses the uploads.
 
 A backup also cannot know which sessions were revoked or which riders were added after it. For this reason, a restore ends every session. It removes `storage/secret-key.txt`, and the server creates a new key at the next start. Every rider signs in again in the game, the launcher and the web app, as after a password change.

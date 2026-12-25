@@ -5,7 +5,6 @@ on:
     paths:
       - 'docs/**'
       - 'sites/docs.zluggish.com/**'
-      - 'sites/scripts/**'
       - 'media/**'
       - 'package.json'
       - 'pnpm-workspace.yaml'
@@ -16,7 +15,6 @@ on:
     paths:
       - 'docs/**'
       - 'sites/docs.zluggish.com/**'
-      - 'sites/scripts/**'
       - 'media/**'
       - 'package.json'
       - 'pnpm-workspace.yaml'
@@ -47,6 +45,5 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @zluggish/docs...
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm package
       # Validates the Build Output without credentials, so it also runs for fork pull requests.
-      - run: pnpm exec cf deploy --prebuilt --dry-run
+      - run: pnpm exec cf deploy build --dry-run

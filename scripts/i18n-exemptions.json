@@ -85,6 +85,11 @@
     "reason": "Certificate identity parsed by client setup scripts."
   },
   {
+    "file": "server/src/repositories/certificate.repository.ts",
+    "value": "-----BEGIN CERTIFICATE-----\n{value1}\n-----END CERTIFICATE-----\n",
+    "reason": "PEM framing of generated certificates."
+  },
+  {
     "file": "server/src/services/profile-json.service.ts",
     "value": "Android",
     "reason": "Fixed Zwift client metadata."
@@ -151,253 +156,59 @@
   },
   {
     "file": "server/src/http/client-setup.ts",
-    "value": "<# : Zluggish client setup for Windows",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "@ECHO OFF",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "NET SESSION >nul 2>&1 || (",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  PowerShell -NoProfile -Command \"Start-Process -FilePath $env:ZLUGGISH_SETUP -Verb RunAs\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "PowerShell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-Expression ([IO.File]::ReadAllText($env:ZLUGGISH_SETUP))\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    $candidates += Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Zwift*' -and $_.InstallLocation } | ForEach-Object { $_.InstallLocation }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  foreach ($folder in $candidates) {",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  $shell = New-Object -ComObject Shell.Application",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  $certificate.FriendlyName = 'Zluggish server certificate'",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    foreach ($old in @($store.Certificates)) {",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  $text = $text.TrimEnd() + \"`n`n# BEGIN Zluggish server certificate $Thumbprint`n$($CertificatePem.Trim())`n# END Zluggish server certificate`n\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  [IO.File]::WriteAllText($bundle, $text)",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    Set-Content -LiteralPath $hostsFile -Value $lines -Encoding ASCII",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  Get-Process ZwiftLauncher -ErrorAction SilentlyContinue | Stop-Process -Force",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": " -ForegroundColor Green",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  exec sudo -- sh \"$0\" \"$@\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "if command -v openssl >/dev/null 2>&1; then",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  actual=$(certificate | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "# Drop earlier Zluggish blocks, private keys and the shared certificate; then add this certificate.",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    /^# BEGIN Zluggish/ { skip = 1; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    skip { if (/^# END Zluggish/) skip = 0; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    /^-----BEGIN [A-Z ]*PRIVATE KEY-----$/ { key = 1; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    key { if (/^-----END [A-Z ]*PRIVATE KEY-----$/) key = 0; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    old { if ($0 == \"-----END CERTIFICATE-----\") old = 0; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    $0 == \"-----BEGIN CERTIFICATE-----\" { held = $0; next }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    echo '# END Zluggish server certificate'",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "while IFS= read -r bundle; do",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "awk -v names=\"$ZWIFT_HOSTS\" 'BEGIN { n = split(names, list, \" \"); for (i = 1; i <= n; i++) drop[list[i]] = 1 }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  { for (i = 1; i <= NF; i++) if ($i in drop) next; print }' /etc/hosts > \"$hosts\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "Zluggish server ",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "TARGET_HOME=$(getent passwd \"${SUDO_USER:-root}\" | cut -d: -f6)",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  # A server certificate replaces the shared one that an earlier setup installed.",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  install_anchor /etc/pki/ca-trust/source/anchors update-ca-trust extract",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  install_anchor /etc/ca-certificates/trust-source/anchors update-ca-trust",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  install_anchor /etc/pki/trust/anchors update-ca-certificates",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  install_anchor /usr/local/share/ca-certificates update-ca-certificates",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  for root in \"$TARGET_HOME/.wine\" \"$TARGET_HOME/Games\" \"$TARGET_HOME/.local/share/lutris\" \\",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    if [ -d \"$root\" ]; then find \"$root\" -maxdepth 10 -path '*/drive_c/*/Zwift/data/cacert.pem' -type f 2>/dev/null || true; fi",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  echo \"  sh $0 \\\"$TARGET_HOME/.wine/drive_c/Program Files (x86)/Zwift\\\"\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "# Each *.zwift.com certificate in the keychain, in a file named after its SHA-1 hash.",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "{ security find-certificate -a -c '*.zwift.com' -Z -p \"$KEYCHAIN\" 2>/dev/null || true; } | awk -v dir=\"$work\" '",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  /^-----END CERTIFICATE-----$/ { if (file != \"\") close(file); file = \"\" }",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "for old in \"$work\"/*.old; do",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  subject=$(openssl x509 -noout -subject -in \"$old\" 2>/dev/null || true)",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  if [ \"$hash\" = \"$LEGACY_THUMBPRINT\" ]; then remove=1; fi",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    security delete-certificate -Z \"$hash\" \"$KEYCHAIN\" >/dev/null",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "if ! security add-trusted-cert -d -r trustRoot -p ssl -k \"$KEYCHAIN\" \"$work/$NAME.pem\"; then",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "    printf '%s\\n' \"$TARGET_HOME/Library/Application Support/Zwift/data/cacert.pem\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "  echo \"  sh $0 \\\"$TARGET_HOME/Library/Application Support/Zwift\\\"\"",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
-  },
-  {
-    "file": "server/src/http/client-setup.ts",
-    "value": "killall -HUP mDNSResponder 2>/dev/null || true",
-    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t()."
+    "reason": "Generated shell/PowerShell syntax or certificate marker. Output messages use t().",
+    "values": [
+      "<# : Zluggish client setup for Windows",
+      "@ECHO OFF",
+      "NET SESSION >nul 2>&1 || (",
+      "  PowerShell -NoProfile -Command \"Start-Process -FilePath $env:ZLUGGISH_SETUP -Verb RunAs\"",
+      "PowerShell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-Expression ([IO.File]::ReadAllText($env:ZLUGGISH_SETUP))\"",
+      "    $candidates += Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Zwift*' -and $_.InstallLocation } | ForEach-Object { $_.InstallLocation }",
+      "  foreach ($folder in $candidates) {",
+      "  $shell = New-Object -ComObject Shell.Application",
+      "  $certificate.FriendlyName = 'Zluggish server certificate'",
+      "    foreach ($old in @($store.Certificates)) {",
+      "  $text = $text.TrimEnd() + \"`n`n# BEGIN Zluggish server certificate $Thumbprint`n$($CertificatePem.Trim())`n# END Zluggish server certificate`n\"",
+      "  [IO.File]::WriteAllText($bundle, $text)",
+      "    Set-Content -LiteralPath $hostsFile -Value $lines -Encoding ASCII",
+      "  Get-Process ZwiftLauncher -ErrorAction SilentlyContinue | Stop-Process -Force",
+      " -ForegroundColor Green",
+      "  exec sudo -- sh \"$0\" \"$@\"",
+      "if command -v openssl >/dev/null 2>&1; then",
+      "  actual=$(certificate | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')",
+      "# Drop earlier Zluggish blocks, private keys and the shared certificate; then add this certificate.",
+      "    /^# BEGIN Zluggish/ { skip = 1; next }",
+      "    skip { if (/^# END Zluggish/) skip = 0; next }",
+      "    /^-----BEGIN [A-Z ]*PRIVATE KEY-----$/ { key = 1; next }",
+      "    key { if (/^-----END [A-Z ]*PRIVATE KEY-----$/) key = 0; next }",
+      "    old { if ($0 == \"-----END CERTIFICATE-----\") old = 0; next }",
+      "    $0 == \"-----BEGIN CERTIFICATE-----\" { held = $0; next }",
+      "    echo '# END Zluggish server certificate'",
+      "while IFS= read -r bundle; do",
+      "awk -v names=\"$ZWIFT_HOSTS\" 'BEGIN { n = split(names, list, \" \"); for (i = 1; i <= n; i++) drop[list[i]] = 1 }",
+      "  { for (i = 1; i <= NF; i++) if ($i in drop) next; print }' /etc/hosts > \"$hosts\"",
+      "Zluggish server ",
+      "TARGET_HOME=$(getent passwd \"${SUDO_USER:-root}\" | cut -d: -f6)",
+      "  # A server certificate replaces the shared one that an earlier setup installed.",
+      "  install_anchor /etc/pki/ca-trust/source/anchors update-ca-trust extract",
+      "  install_anchor /etc/ca-certificates/trust-source/anchors update-ca-trust",
+      "  install_anchor /etc/pki/trust/anchors update-ca-certificates",
+      "  install_anchor /usr/local/share/ca-certificates update-ca-certificates",
+      "  for root in \"$TARGET_HOME/.wine\" \"$TARGET_HOME/Games\" \"$TARGET_HOME/.local/share/lutris\" \\",
+      "    if [ -d \"$root\" ]; then find \"$root\" -maxdepth 10 -path '*/drive_c/*/Zwift/data/cacert.pem' -type f 2>/dev/null || true; fi",
+      "  echo \"  sh $0 \\\"$TARGET_HOME/.wine/drive_c/Program Files (x86)/Zwift\\\"\"",
+      "# Each *.zwift.com certificate in the keychain, in a file named after its SHA-1 hash.",
+      "{ security find-certificate -a -c '*.zwift.com' -Z -p \"$KEYCHAIN\" 2>/dev/null || true; } | awk -v dir=\"$work\" '",
+      "  /^-----END CERTIFICATE-----$/ { if (file != \"\") close(file); file = \"\" }",
+      "for old in \"$work\"/*.old; do",
+      "  subject=$(openssl x509 -noout -subject -in \"$old\" 2>/dev/null || true)",
+      "  if [ \"$hash\" = \"$LEGACY_THUMBPRINT\" ]; then remove=1; fi",
+      "    security delete-certificate -Z \"$hash\" \"$KEYCHAIN\" >/dev/null",
+      "if ! security add-trusted-cert -d -r trustRoot -p ssl -k \"$KEYCHAIN\" \"$work/$NAME.pem\"; then",
+      "    printf '%s\\n' \"$TARGET_HOME/Library/Application Support/Zwift/data/cacert.pem\"",
+      "  echo \"  sh $0 \\\"$TARGET_HOME/Library/Application Support/Zwift\\\"\"",
+      "killall -HUP mDNSResponder 2>/dev/null || true"
+    ]
   },
   {
     "file": "server/src/http/client-setup.ts",
@@ -426,7 +237,12 @@
   },
   {
     "file": "server/src/repositories/apk.repository.ts",
-    "value": " android:label=\"Zwift for Zluggish\" android:icon=\"{value1}\" android:roundIcon=\"{value2}\">",
+    "value": "Zwift for Zluggish",
+    "reason": "Android manifest or Dalvik bytecode syntax with fixed application branding."
+  },
+  {
+    "file": "server/src/repositories/apk.repository.ts",
+    "value": "Companion for Zluggish",
     "reason": "Android manifest or Dalvik bytecode syntax with fixed application branding."
   },
   {
@@ -460,11 +276,6 @@
     "reason": "SQL syntax; must remain literal."
   },
   {
-    "file": "server/src/repositories/apk.repository.ts",
-    "value": " android:label=\"Companion for Zluggish\" android:icon=\"{value1}\" android:roundIcon=\"{value2}\"{value3}",
-    "reason": "Android manifest or Dalvik bytecode syntax with fixed application branding."
-  },
-  {
     "file": "server/src/services/companion.service.ts",
     "value": "Zwift Companion",
     "reason": "App name in server log messages, which are not translated."
@@ -486,48 +297,18 @@
   },
   {
     "file": "server/src/world/fit-device.ts",
-    "value": "Edge 1040",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 1050",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 1030 Plus",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 830",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 530",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 130 Plus",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 1030",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 130",
-    "reason": "Garmin product model name."
-  },
-  {
-    "file": "server/src/world/fit-device.ts",
-    "value": "Edge 820",
-    "reason": "Garmin product model name."
+    "reason": "Garmin product model name.",
+    "values": [
+      "Edge 1040",
+      "Edge 1050",
+      "Edge 1030 Plus",
+      "Edge 830",
+      "Edge 530",
+      "Edge 130 Plus",
+      "Edge 1030",
+      "Edge 130",
+      "Edge 820"
+    ]
   },
   {
     "file": "server/src/services/access-groups.service.ts",
@@ -553,5 +334,10 @@
     "file": "server/src/services/uploads.service.ts",
     "value": "Bearer {value1}",
     "reason": "HTTP Authorization scheme sent to Kondis."
+  },
+  {
+    "file": "web/src/app/App.svelte",
+    "value": "{value1}/avatar?v={value2}",
+    "reason": "URL of the avatar image, not shown to people."
   }
 ]

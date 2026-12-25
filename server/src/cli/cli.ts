@@ -1,7 +1,7 @@
 import { t } from '#src/i18n/index';
-import { ConfigError, validateConfig } from '#src/config/index';
+import { parseArguments } from '#src/cli/arguments';
+import { ConfigError, validateConfig, validationError } from '#src/config/index';
 import type { ResolvedConfig } from '#src/config/index';
-import type { LoadOptions } from '#src/config/load';
 import { loadConfig, packageRoot, selectConfigPath } from '#src/config/load';
 import { migrateConfig } from '#src/config/migrate';
 import { openDatabase } from '#src/db/open';
@@ -14,20 +14,31 @@ import { AssetFiles } from '#src/repositories/files.repository';
 import { LockRepository } from '#src/repositories/lock.repository';
 import type { Overrides } from '#src/dtos/settings.dto';
 import { RiderRepository, SettingsStore } from '#src/repositories/settings.repository';
-import { decodeOverrides, decodeSettingKey } from '#src/dtos/settings.dto';
+import { decodeOverrides, decodeSettingKey, settingKeySchema } from '#src/dtos/settings.dto';
 import { AccountsService } from '#src/services/auth.service';
 import { RetentionService } from '#src/services/retention.service';
 import { robopacerCommand } from '#src/cli/robopacer';
 import { SettingsService } from '#src/services/settings.service';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parseArgs } from 'node:util';
 import { PositiveIntFromString } from '#src/schema';
 import { Schema, Effect } from 'effect';
 
-const decodeId = Schema.decodeUnknownSync(PositiveIntFromString);
+function reading<T>(read: () => T, describe: (error: unknown) => string): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new ConfigError(describe(error));
+  }
+}
 
-export const HELP = t('cli_usage');
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
+const decodeId = (value: string | undefined, option: string) =>
+  reading(
+    () => Schema.decodeUnknownSync(PositiveIntFromString)(value),
+    () => t('cli_positive_number_required', { value1: option }),
+  );
 
 function locate(config: string | undefined, storageDir: string | undefined) {
   const containerStorage = process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
@@ -50,14 +61,21 @@ function locate(config: string | undefined, storageDir: string | undefined) {
   return { selected, storage };
 }
 
+function configExists(selected: string, config: string | undefined) {
+  if (existsSync(selected)) {
+    return true;
+  }
+
+  if (config !== undefined || process.env.ZLUGGISH_CONFIG !== undefined) {
+    throw new ConfigError(t('missing', { value1: selected }));
+  }
+
+  return false;
+}
+
 async function robopacersDirectory(config: string | undefined, storageDir: string | undefined) {
   const { selected, storage } = locate(config, storageDir);
-  const options: LoadOptions = { path: selected };
-
-  if (storageDir !== undefined) {
-    options.storageDir = storage;
-  }
-  const loaded = existsSync(selected) ? await loadConfig(options) : null;
+  const loaded = configExists(selected, config) ? await loadConfig({ path: selected, storageDir }) : null;
 
   return resolve(loaded?.config.storageDir ?? storage, 'robopacers');
 }
@@ -65,7 +83,7 @@ async function robopacersDirectory(config: string | undefined, storageDir: strin
 export async function run(argv: Array<string>, output: (message: string) => void = console.log): Promise<number> {
   const {
     positionals: [first],
-  } = parseArgs({
+  } = parseArguments({
     args: argv,
     allowPositionals: true,
     strict: false,
@@ -80,7 +98,7 @@ export async function run(argv: Array<string>, output: (message: string) => void
     });
   }
 
-  const { values, positionals } = parseArgs({
+  const { values, positionals } = parseArguments({
     args: argv,
     allowPositionals: true,
     strict: true,
@@ -104,7 +122,7 @@ export async function run(argv: Array<string>, output: (message: string) => void
   const [group, action, key, raw, ...extra] = positionals;
 
   if (values.help || !group) {
-    output(HELP);
+    output(t('cli_usage'));
 
     return 0;
   }
@@ -117,11 +135,11 @@ export async function run(argv: Array<string>, output: (message: string) => void
   let storage = located.storage;
 
   if (group === 'accounts') {
-    if (values['storage-dir'] === undefined && !process.env.ZLUGGISH_STORAGE_DIR && existsSync(selected)) {
+    const exists = configExists(selected, values.config);
+
+    if (exists && values['storage-dir'] === undefined && !process.env.ZLUGGISH_STORAGE_DIR) {
       const loaded = await loadConfig({ path: selected });
       storage = loaded.config.storageDir;
-    } else if ((values.config !== undefined || process.env.ZLUGGISH_CONFIG !== undefined) && !existsSync(selected)) {
-      throw new ConfigError(t('missing', { value1: selected }));
     }
 
     const release = await new LockRepository().acquireStorageLock(storage);
@@ -129,10 +147,10 @@ export async function run(argv: Array<string>, output: (message: string) => void
     try {
       if (action === 'migrate') {
         const selected = values['solo-player'];
-        migrateAccounts(storage, selected === undefined ? undefined : decodeId(selected));
+        migrateAccounts(storage, selected === undefined ? undefined : decodeId(selected, '--solo-player'));
         output(t('accounts_migrated'));
       } else if (action === 'recover') {
-        const playerId = decodeId(values.user);
+        const playerId = decodeId(values.user, '--user');
 
         const passwordFile = values['password-file'];
 
@@ -166,12 +184,9 @@ export async function run(argv: Array<string>, output: (message: string) => void
     if (key !== undefined || raw !== undefined) {
       throw new ConfigError(t('cli_unexpected_arguments_list', { value1: group }));
     }
-    const options: LoadOptions = { path: selected };
-
-    if (values['storage-dir'] !== undefined) {
-      options.storageDir = storage;
-    }
-    const loaded = existsSync(selected) ? await loadConfig(options) : null;
+    const loaded = configExists(selected, values.config)
+      ? await loadConfig({ path: selected, storageDir: values['storage-dir'] })
+      : null;
     const directory = loaded?.config.storageDir ?? storage;
     const release = await new LockRepository().acquireStorageLock(directory);
 
@@ -210,21 +225,14 @@ export async function run(argv: Array<string>, output: (message: string) => void
       }
 
       case 'migrate': {
-        const options = {
+        const solo = values['solo-player'];
+
+        const result = await migrateConfig({
           storage,
           output: resolve(values.output ?? selected),
           dryRun: values['dry-run'] ?? false,
-        };
-
-        const solo = values['solo-player'];
-
-        const result =
-          solo === undefined
-            ? await migrateConfig(options)
-            : await migrateConfig({
-                ...options,
-                soloPlayer: decodeId(solo),
-              });
+          soloPlayer: solo === undefined ? undefined : decodeId(solo, '--solo-player'),
+        });
 
         output(JSON.stringify(result, null, 2));
 
@@ -264,12 +272,7 @@ export async function run(argv: Array<string>, output: (message: string) => void
 
       case 'validate':
       case 'show': {
-        const options: LoadOptions = { path: selected };
-
-        if (values['storage-dir'] !== undefined) {
-          options.storageDir = storage;
-        }
-        const loaded = await loadConfig(options);
+        const loaded = await loadConfig({ path: selected, storageDir: values['storage-dir'] });
 
         if (action === 'validate') {
           output(`Valid: ${loaded.path}`);
@@ -304,13 +307,8 @@ export async function run(argv: Array<string>, output: (message: string) => void
   if (group !== 'settings' || !['show', 'set', 'reset'].includes(action ?? '')) {
     throw new ConfigError(t('unknown_command'));
   }
-  const playerId = decodeId(values.user);
-  const options: LoadOptions = { path: selected };
-
-  if (values['storage-dir'] !== undefined) {
-    options.storageDir = storage;
-  }
-  const { config } = await loadConfig(options);
+  const playerId = decodeId(values.user, '--user');
+  const { config } = await loadConfig({ path: selected, storageDir: values['storage-dir'] });
   new RiderRepository().checkRider(config.storageDir, playerId);
 
   if (action === 'show') {
@@ -334,7 +332,10 @@ export async function run(argv: Array<string>, output: (message: string) => void
     return 0;
   }
 
-  const setting = decodeSettingKey(key);
+  const setting = reading(
+    () => decodeSettingKey(key),
+    () => t('cli_setting_key_unknown', { value1: settingKeySchema.literals.join(', ') }),
+  );
 
   if (action === 'set' && raw === undefined) {
     throw new ConfigError(t('cli_setting_value_required'));
@@ -343,11 +344,21 @@ export async function run(argv: Array<string>, output: (message: string) => void
   if (action === 'reset' && raw !== undefined) {
     throw new ConfigError(t('unexpected_reset_value'));
   }
-  const value: unknown = action === 'set' ? JSON.parse(raw ?? '') : null;
+
+  const value =
+    action === 'set'
+      ? reading(
+          () => decodeJson(raw),
+          () => t('cli_setting_value_invalid'),
+        )
+      : null;
 
   const change = (overrides: Overrides) => {
     const candidate: Overrides = {
-      ...decodeOverrides(action === 'set' ? { ...overrides, [setting]: value } : overrides),
+      ...reading(
+        () => decodeOverrides(action === 'set' ? { ...overrides, [setting]: value } : overrides),
+        (error) => (Schema.isSchemaError(error) ? validationError(error).message : String(error)),
+      ),
     };
 
     if (action === 'reset') {
@@ -487,7 +498,11 @@ async function storageCommand(
     if (!values.input) {
       throw new ConfigError(t('cli_backup_input_required'));
     }
-    restoreStorage(storage, resolve(values.input), config);
+    const damaged = restoreStorage(storage, resolve(values.input), config);
+
+    if (damaged) {
+      output(t('cli_restore_damaged_database_kept', { value1: damaged }));
+    }
     output(t('cli_restore_success_hint'));
 
     return 0;
@@ -548,7 +563,7 @@ function uploadsCommand(
       }
 
       case 'cancel': {
-        const activity = decodeId(values.activity);
+        const activity = decodeId(values.activity, '--activity');
         const provider = Schema.decodeUnknownSync(Schema.NonEmptyString)(values.provider);
 
         if (!repositories.uploadsRepository.cancel(activity, provider)) {

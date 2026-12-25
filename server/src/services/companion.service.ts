@@ -1,23 +1,18 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
-import type { ApkSigner, ApkUpload } from '#src/repositories/apk.repository';
+import type { ApkUpload } from '#src/repositories/apk.repository';
 import { ApkRepository, originalCompanionPackage, standaloneCompanionPackage } from '#src/repositories/apk.repository';
-import {
-  AppReleaseRepository,
-  releaseSources,
-  skipSignatureCheckVariable,
-} from '#src/repositories/app-release.repository';
-import type { CertificateMaterial } from '#src/repositories/certificate.repository';
+import { AppReleaseRepository, releaseSources } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import type { JavaMemory, MemoryFailure, ToolchainState } from '#src/repositories/toolchain.repository';
-import { ToolchainProcessError, ToolchainRepository } from '#src/repositories/toolchain.repository';
+import { ToolchainProcessError } from '#src/repositories/toolchain.repository';
 import { BuildLog } from '#src/repositories/build-log.repository';
 import { TlsService } from '#src/services/tls.service';
 import { Context, Effect, Layer, Schema } from 'effect';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 const certificateResource = 'zluggish_server_cert';
 
@@ -93,7 +88,9 @@ interface Job {
 
 const mebibytes = (bytes: number | null) => (bytes === null ? null : Math.round(bytes / 1024 ** 2));
 
-function stepsFor(plan: Plan): Array<CompanionStep> {
+type Steps = readonly [CompanionStep, ...Array<CompanionStep>];
+
+function stepsFor(plan: Plan): Steps {
   if (plan.rekey.length > 0) {
     return ['inspect', 'sign', 'publish'];
   }
@@ -126,10 +123,11 @@ const make = Effect.gen(function* () {
   const originalFolder = resolve(folder, 'original');
   const originalPath = resolve(originalFolder, 'upload');
   const originalNamePath = resolve(originalFolder, 'name');
-  const toolchain = new ToolchainRepository(resolve(dirname(context.config.storageDir), 'tools'));
+  const toolchain = context.accounts.repositories.toolchainRepository;
 
   let activity: CompanionActivity | null = null;
   let abort: AbortController | null = null;
+  let reserved = false;
   let rekeyAfter = false;
 
   let pending: Job | null = null;
@@ -147,7 +145,7 @@ const make = Effect.gen(function* () {
   async function keepOriginal(path: string, name: string) {
     for (const entry of await files.entriesAsync(folder)) {
       if (entry.isDirectory() && entry.name.startsWith('upload-')) {
-        await apk.removeTree(resolve(folder, entry.name));
+        await files.removeTreeAsync(resolve(folder, entry.name));
       }
     }
 
@@ -156,28 +154,16 @@ const make = Effect.gen(function* () {
     try {
       await apk.copy(path, resolve(staged, 'upload'));
       await files.writeDurableAsync(resolve(staged, 'name'), name);
-      await apk.removeTree(originalFolder);
+      await files.removeTreeAsync(originalFolder);
       await apk.retainUpload(staged, originalFolder);
       await files.syncDirectoryAsync(folder);
     } catch (error) {
-      await apk.removeTree(staged);
+      await files.removeTreeAsync(staged);
       throw error;
     }
   }
 
-  async function published(): Promise<Published | null> {
-    const text = await files.readAsync(metaPath);
-
-    if (!text || (await apk.size(appPath)) === null) {
-      return null;
-    }
-
-    try {
-      return Schema.decodeUnknownSync(publishedSchema)(JSON.parse(text.toString('utf8')));
-    } catch {
-      return null;
-    }
-  }
+  const published = () => apk.published(publishedSchema, metaPath, appPath);
 
   function serverCertificate() {
     const mode = tls.mode();
@@ -208,24 +194,14 @@ const make = Effect.gen(function* () {
     return { pem: pem + '\n', fingerprint: crypto.certificateFacts(pem).fingerprint256 };
   }
 
-  async function signer(): Promise<ApkSigner> {
-    let material: CertificateMaterial | null = certificates.read(signerPath);
+  async function signer() {
+    const { signer, created } = await certificates.apkSigner(signerPath);
 
-    if (!material) {
-      material = await certificates.createApkSigner({
-        serverId: crypto.randomBytes(6).toString('hex'),
-        years: 50,
-        now: new Date(),
-      });
-      await certificates.write(signerPath, material);
+    if (created) {
       log.info('companion.signer_created', 'Created the key that signs the Zwift Companion app', { path: signerPath });
     }
 
-    return {
-      key: material.key,
-      certificate: Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
-      publicKey: crypto.certificatePublicKey(material.cert),
-    };
+    return signer;
   }
 
   async function status(): Promise<CompanionStatus> {
@@ -262,24 +238,37 @@ const make = Effect.gen(function* () {
     };
   }
 
-  function begin(kind: CompanionActivity['kind'], steps: ReadonlyArray<CompanionStep>) {
-    if (activity?.state === 'running') {
+  const busy = () => reserved || activity?.state === 'running';
+
+  function assertIdle() {
+    if (busy()) {
       throw new ApplicationError({
         status: 409,
         message: t('companion_job_busy'),
       });
     }
-    const step = steps[0];
-    if (!step) {
-      throw new Error(t('companion_job_steps_required'));
+  }
+
+  async function whileIdle(action: () => Promise<void>) {
+    assertIdle();
+    reserved = true;
+
+    try {
+      await action();
+    } finally {
+      reserved = false;
+      rekeyIfPostponed();
     }
+  }
+
+  function begin(kind: CompanionActivity['kind'], steps: Steps) {
     abort = new AbortController();
     job.started(kind, steps);
     activity = {
       kind,
       state: 'running',
       steps,
-      step,
+      step: steps[0],
       progress: null,
       message: null,
       outOfMemory: null,
@@ -313,8 +302,11 @@ const make = Effect.gen(function* () {
     };
     abort = null;
     job.finished(failure);
+    rekeyIfPostponed();
+  }
 
-    if (!rekeyAfter) {
+  function rekeyIfPostponed() {
+    if (!rekeyAfter || busy()) {
       return;
     }
 
@@ -333,7 +325,14 @@ const make = Effect.gen(function* () {
     });
   }
 
-  async function sign(input: string, certificatesIn: ReadonlyArray<string>, pem: string, workspace: string) {
+  async function sign(
+    input: string,
+    certificatesIn: ReadonlyArray<string>,
+    pem: string,
+    workspace: string,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted();
     const output = resolve(workspace, 'signed.apk');
     const replace = new Map(certificatesIn.map((name) => [name, Buffer.from(pem, 'utf8')]));
 
@@ -353,12 +352,13 @@ const make = Effect.gen(function* () {
     return output;
   }
 
-  async function publish(output: string, fingerprint: string, method: Published['method']) {
+  async function publish(output: string, fingerprint: string, method: Published['method'], signal: AbortSignal) {
     const manifest = await apk.manifest(output);
     if (manifest.packageName !== standaloneCompanionPackage) {
       throw new Error(t('companion_patched_app_package_expected', { value1: standaloneCompanionPackage }));
     }
 
+    signal.throwIfAborted();
     advance('publish');
     await apk.publish(output, appPath);
 
@@ -442,10 +442,12 @@ const make = Effect.gen(function* () {
 
     if (next.plan.rekey.length > 0 || (tools.java && tools.editor)) {
       start(next);
-
-      return;
+    } else {
+      hold(next, tools);
     }
+  }
 
+  function hold(next: Job, tools: ToolchainState) {
     job.info('waiting_for_tools', 'The Companion job waits for the Java tools', {
       java: tools.java?.version ?? null,
       editor: tools.editor,
@@ -512,7 +514,7 @@ const make = Effect.gen(function* () {
     }
 
     if (held) {
-      await apk.removeTree(held.workspace);
+      await files.removeTreeAsync(held.workspace);
     }
   }
 
@@ -522,8 +524,8 @@ const make = Effect.gen(function* () {
 
       if (plan.rekey.length > 0) {
         advance('sign');
-        const output = await sign(path, plan.rekey, pem, workspace);
-        await publish(output, fingerprint, 'rekey');
+        const output = await sign(path, plan.rekey, pem, workspace, signal);
+        await publish(output, fingerprint, 'rekey', signal);
         finish();
 
         return;
@@ -549,7 +551,7 @@ const make = Effect.gen(function* () {
       if (plan.upload.kind === 'bundle') {
         advance('merge');
         const splits = resolve(workspace, 'splits');
-        await apk.extractApks(path, splits);
+        await apk.extractApks(path, splits, signal);
         source = resolve(workspace, 'merged.apk');
         await editor(['m', '-i', splits, '-o', source, '-f']);
         const merged = await apk.manifest(source);
@@ -588,8 +590,8 @@ const make = Effect.gen(function* () {
       await editor(['b', '-dex-lib', 'jf', '-i', decoded, '-o', built, '-f']);
       job.info('rebuilt', 'Rebuilt the app', { bytes: (await apk.size(built)) ?? 0 });
       advance('sign');
-      const output = await sign(built, [], pem, workspace);
-      await publish(output, fingerprint, 'rebuild');
+      const output = await sign(built, [], pem, workspace, signal);
+      await publish(output, fingerprint, 'rebuild', signal);
       finish();
     } catch (error) {
       const outOfMemory = error instanceof ToolchainProcessError ? error.memory : null;
@@ -604,16 +606,18 @@ const make = Effect.gen(function* () {
       }
       finish(error instanceof Error ? error.message : String(error), outOfMemory);
     } finally {
-      await apk.removeTree(workspace);
+      await files.removeTreeAsync(workspace);
     }
   }
 
   async function downloadLatest(signal: AbortSignal) {
-    const workspace = await apk.workspace();
-    const path = resolve(workspace, 'upload');
-    let plan: Plan;
+    let workspace: string | undefined;
+    let next: Job;
 
     try {
+      const folder = await apk.workspace();
+      workspace = folder;
+      const path = resolve(folder, 'upload');
       const release = await releases.apkpure(releaseSources.companion.packageName, signal);
 
       if (!release) {
@@ -629,23 +633,10 @@ const make = Effect.gen(function* () {
       );
       job.info('downloaded', 'Downloaded Zwift Companion from APKPure', { bytes });
       advance('inspect');
-
-      if (AppReleaseRepository.signatureCheckSkipped()) {
-        log.warn(
-          'companion.download_unverified',
-          `${skipSignatureCheckVariable} is set, so the download is used without checking that Zwift signed it`,
-          {
-            variable: skipSignatureCheckVariable,
-            file: release.filename,
-          },
-        );
-      } else {
-        const signers = await AppReleaseRepository.verifyPublisher('companion', () =>
-          apk.downloadSigners(path, resolve(workspace, 'verify'), signal),
-        );
-        job.info('publisher_verified', 'Zwift signed the download', { certificates: signers.join(', ') });
-      }
-      plan = await inspect(path);
+      await AppReleaseRepository.checkDownload('companion', release.filename, job, () =>
+        apk.downloadSigners(path, resolve(folder, 'verify'), signal),
+      );
+      const plan = await inspect(path);
 
       if (plan.rekey.length > 0) {
         throw new Error(
@@ -660,11 +651,12 @@ const make = Effect.gen(function* () {
           error: error instanceof Error ? error : String(error),
         });
       }
+      next = { path, workspace: folder, plan, kind: 'download' };
       const tools = await toolchain.state();
 
-      if (plan.rekey.length === 0 && (!tools.java || !tools.editor)) {
+      if (!tools.java || !tools.editor) {
         finish();
-        await queue({ path, workspace, plan, kind: 'download' });
+        hold(next, tools);
 
         return;
       }
@@ -680,22 +672,30 @@ const make = Effect.gen(function* () {
           : String(error);
       log.warn('companion.download_failed', 'Downloading Zwift Companion failed', { error: reason });
       finish(reason);
-      await apk.removeTree(workspace);
+
+      if (workspace) {
+        await files.removeTreeAsync(workspace);
+      }
 
       return;
     }
 
-    await patch(path, workspace, plan, signal);
+    await patch(next.path, next.workspace, next.plan, signal);
   }
 
   async function rekeyPublished() {
+    if (busy()) {
+      rekeyAfter = true;
+
+      return;
+    }
     const app = await published();
 
     if (!app) {
       return;
     }
 
-    if (activity?.state === 'running') {
+    if (busy()) {
       rekeyAfter = true;
 
       return;
@@ -712,13 +712,13 @@ const make = Effect.gen(function* () {
     if (app.certificate === current.fingerprint) {
       return;
     }
-    begin('rekey', ['sign', 'publish']);
+    const signal = begin('rekey', ['sign', 'publish']);
     let workspace: string | undefined;
     try {
       workspace = await apk.workspace();
       const inside = await apk.trustedCertificates(appPath);
-      const output = await sign(appPath, inside, current.pem, workspace);
-      await publish(output, current.fingerprint, app.method);
+      const output = await sign(appPath, inside, current.pem, workspace, signal);
+      await publish(output, current.fingerprint, app.method, signal);
       finish();
     } catch (error) {
       log.warn('companion.rekey_failed', 'Updating the certificate in the Zwift Companion app failed', {
@@ -727,9 +727,50 @@ const make = Effect.gen(function* () {
       finish(error instanceof Error ? error.message : String(error));
     } finally {
       if (workspace) {
-        await apk.removeTree(workspace);
+        await files.removeTreeAsync(workspace);
       }
     }
+  }
+
+  async function receiveUpload(body: ReadableStream<Uint8Array>, name: string, allowed: () => boolean) {
+    serverCertificate();
+    await discardPending();
+
+    const workspace = await apk.workspace();
+    const path = resolve(workspace, 'upload');
+    let plan: Plan;
+
+    try {
+      await apk.receive(body, path, companionUploadLimit);
+
+      if (!allowed()) {
+        throw new ApplicationError({ status: 401, message: t('sign_in_again') });
+      }
+      job.info('upload_received', 'Received a Zwift Companion upload', {
+        upload: name,
+        bytes: (await apk.size(path)) ?? 0,
+      });
+      plan = await inspect(path);
+    } catch (error) {
+      await files.removeTreeAsync(workspace);
+
+      throw error instanceof ApplicationError
+        ? error
+        : new ApplicationError({
+            status: 400,
+            message: error instanceof Error ? error.message : t('companion_upload_failed'),
+          });
+    }
+
+    try {
+      await keepOriginal(path, name);
+      job.info('original_saved', 'Saved the upload to build from again', { upload: name, folder: originalFolder });
+    } catch (error) {
+      log.warn('companion.original_not_saved', 'Could not save the Zwift Companion upload', {
+        error: error instanceof Error ? error : String(error),
+      });
+    }
+    await queue({ path, workspace, plan, kind: 'patch' });
   }
 
   tls.subscribe(() => {
@@ -755,114 +796,58 @@ const make = Effect.gen(function* () {
       name: string,
       allowed: () => boolean,
     ) {
-      if (activity?.state === 'running') {
-        throw new ApplicationError({
-          status: 409,
-          message: t('companion_job_busy'),
-        });
-      }
-      serverCertificate();
-      yield* Effect.promise(discardPending);
-
-      const workspace = yield* Effect.promise(() => apk.workspace());
-      const path = resolve(workspace, 'upload');
-
-      const plan = yield* Effect.promise(async () => {
-        try {
-          await apk.receive(body, path, companionUploadLimit);
-
-          if (!allowed()) {
-            throw new ApplicationError({ status: 401, message: t('sign_in_again') });
-          }
-          job.info('upload_received', 'Received a Zwift Companion upload', {
-            upload: name,
-            bytes: (await apk.size(path)) ?? 0,
-          });
-
-          return await inspect(path);
-        } catch (error) {
-          await apk.removeTree(workspace);
-
-          throw error instanceof ApplicationError
-            ? error
-            : new ApplicationError({
-                status: 400,
-                message: error instanceof Error ? error.message : t('companion_upload_failed'),
-              });
-        }
-      });
-
-      yield* Effect.promise(async () => {
-        try {
-          await keepOriginal(path, name);
-          job.info('original_saved', 'Saved the upload to build from again', { upload: name, folder: originalFolder });
-        } catch (error) {
-          log.warn('companion.original_not_saved', 'Could not save the Zwift Companion upload', {
-            error: error instanceof Error ? error : String(error),
-          });
-        }
-      });
-      yield* Effect.promise(() => queue({ path, workspace, plan, kind: 'patch' }));
+      yield* Effect.promise(() => whileIdle(() => receiveUpload(body, name, allowed)));
 
       return yield* Effect.promise(adminStatus);
     }),
     fetchLatest: Effect.fn('CompanionService.fetchLatest')(function* () {
-      if (activity?.state === 'running') {
-        throw new ApplicationError({
-          status: 409,
-          message: t('companion_job_busy'),
-        });
-      }
-      serverCertificate();
-      yield* Effect.promise(discardPending);
-      const signal = begin('download', ['download', 'inspect', 'decode', 'patch', 'build', 'sign', 'publish']);
-      void downloadLatest(signal);
+      yield* Effect.promise(() =>
+        whileIdle(async () => {
+          serverCertificate();
+          await discardPending();
+          const signal = begin('download', ['download', 'inspect', 'decode', 'patch', 'build', 'sign', 'publish']);
+          void downloadLatest(signal);
+        }),
+      );
 
       return yield* Effect.promise(adminStatus);
     }),
     rebuild: Effect.fn('CompanionService.rebuild')(function* () {
-      if (activity?.state === 'running') {
-        throw new ApplicationError({
-          status: 409,
-          message: t('companion_job_busy'),
-        });
-      }
-      serverCertificate();
+      yield* Effect.promise(() =>
+        whileIdle(async () => {
+          serverCertificate();
 
-      yield* Effect.promise(async () => {
-        if (!(await original())) {
-          throw new ApplicationError({ status: 404, message: t('companion_upload_missing') });
-        }
-        await discardPending();
-        const plan = await inspect(originalPath);
-        log.info('companion.rebuild_started', 'Building Zwift Companion from the saved upload');
-        await queue({ path: originalPath, workspace: await apk.workspace(), plan, kind: 'rebuild' });
-      });
+          if (!(await original())) {
+            throw new ApplicationError({ status: 404, message: t('companion_upload_missing') });
+          }
+          await discardPending();
+          const plan = await inspect(originalPath);
+          log.info('companion.rebuild_started', 'Building Zwift Companion from the saved upload');
+          await queue({ path: originalPath, workspace: await apk.workspace(), plan, kind: 'rebuild' });
+        }),
+      );
 
       return yield* Effect.promise(adminStatus);
     }),
     remove: Effect.fn('CompanionService.remove')(function* () {
-      if (activity?.state === 'running') {
-        throw new ApplicationError({
-          status: 409,
-          message: t('companion_job_busy'),
-        });
-      }
-      yield* Effect.promise(async () => {
-        await files.removeAsync(appPath);
-        await files.removeAsync(metaPath);
-      });
+      yield* Effect.promise(() =>
+        whileIdle(async () => {
+          await files.removeAsync(appPath);
+          await files.removeAsync(metaPath);
+        }),
+      );
       log.info('companion.removed', 'Removed the Zwift Companion app from this server');
 
       return yield* Effect.promise(adminStatus);
     }),
     installToolchain: Effect.fn('CompanionService.installToolchain')(function* () {
+      assertIdle();
       installTools();
 
       return yield* Effect.promise(adminStatus);
     }),
     discard: Effect.fn('CompanionService.discard')(function* () {
-      if (activity?.state === 'running' && activity.kind !== 'toolchain') {
+      if (reserved || (activity?.state === 'running' && activity.kind !== 'toolchain')) {
         throw new ApplicationError({
           status: 409,
           message: t('companion_job_busy'),
@@ -873,14 +858,12 @@ const make = Effect.gen(function* () {
       return yield* Effect.promise(adminStatus);
     }),
     removeToolchain: Effect.fn('CompanionService.removeToolchain')(function* () {
-      if (activity?.state === 'running') {
-        throw new ApplicationError({
-          status: 409,
-          message: t('companion_job_busy'),
-        });
-      }
-      yield* Effect.promise(() => toolchain.remove());
-      activity = null;
+      yield* Effect.promise(() =>
+        whileIdle(async () => {
+          await toolchain.remove();
+          activity = null;
+        }),
+      );
       log.info('companion.toolchain_removed', 'Removed the Java tools', { folder: toolchain.folder });
 
       return yield* Effect.promise(adminStatus);

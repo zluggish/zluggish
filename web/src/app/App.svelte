@@ -1369,7 +1369,7 @@
             {/if}
             <TextField
               id="sign-in-password"
-              label={!complete && mode === 'existing' ? 'User’s password' : 'Password'}
+              label={!complete && mode === 'existing' ? t('setup_user_password') : t('password')}
               password
               bind:value={password}
               autocomplete={complete || mode === 'existing' ? 'current-password' : 'new-password'}
@@ -1523,13 +1523,8 @@
                 <button
                   disabled={busy}
                   onclick={() =>
-                    serverOperation(
-                      'reload-bots',
-                      'Reload bots',
-                      'Bots restart with the current world settings.',
-                      'Bots reloaded.',
-                      false,
-                    )}>{t('reload_bots')}</button
+                    serverOperation('reload-bots', t('reload_bots'), t('bots_reload_hint'), t('bots_reloaded'), false)}
+                  >{t('reload_bots')}</button
                 >
               </div>
             </section>
@@ -1602,7 +1597,7 @@
                       values: worldValues,
                     });
                     worldSetting = { ...worldSetting!, ...result };
-                    done('World settings saved. Reload bots to apply them.');
+                    done(t('worlds_saved'));
                   }, 'world');
                 }}
               >
@@ -1672,7 +1667,7 @@
                     });
                     event = null;
                     events = (await api(eventsResponse, '/api/manage/events')).events;
-                    done('Event saved.');
+                    done(t('event_saved'));
                   }, 'event');
                 }}
               >
@@ -1694,9 +1689,9 @@
                     onclick={() => {
                       const target = event!;
                       pending = {
-                        title: `Delete ${target.name}?`,
-                        detail: 'Invited users lose the event. This cannot be undone.',
-                        label: 'Delete event',
+                        title: t('user_delete_confirm', { value1: target.name }),
+                        detail: t('event_delete_warning'),
+                        label: t('delete_event'),
                         destructive: true,
                         confirm: async () => {
                           await api(ignored, `/api/manage/events/${target.id}`, 'DELETE', {
@@ -1705,7 +1700,7 @@
                           });
                           event = null;
                           events = (await api(eventsResponse, '/api/manage/events')).events;
-                          done('Event deleted.');
+                          done(t('event_deleted'));
                         },
                       };
                     }}>{t('delete_event')}</button
@@ -2003,7 +1998,7 @@
             {#if selected.player_id !== user.player_id}
               <section class="panel delete-user" aria-labelledby="delete-user-heading">
                 <div>
-                  <h2 id="delete-user-heading">{t('user_delete_heading')}</h2>
+                  <h2 id="delete-user-heading">{t('user_delete_action')}</h2>
                   <p class="muted">{t('user_delete_hint')}</p>
                 </div>
                 <button class="danger" disabled={busy} onclick={() => run(openDelete, 'delete')}
@@ -2085,7 +2080,7 @@
             }}
           />{/key}
       {:else if path === '/' || path === '/activities' || path.startsWith('/activities/')}
-        <Activities {path} {api} {go} />
+        <Activities {path} {api} {go} {navigate} />
       {:else if path === '/climbs'}
         <Climbs {api} />
       {:else if apps}
@@ -2159,7 +2154,7 @@
                   birthday,
                 }),
               );
-              done('Profile saved. Restart Zwift for the changes to take effect.');
+              done(t('profile_saved_restart_hint'));
             }, 'profile');
           }}
         >
@@ -2168,7 +2163,7 @@
               type="button"
               class="portrait"
               class:dropping
-              aria-label={profileAvatar ? 'Change avatar' : 'Choose an avatar'}
+              aria-label={profileAvatar ? t('avatar_change_action') : t('avatar_select_action')}
               disabled={busy}
               onclick={() => avatarInput?.click()}
               ondragover={(e) => {
@@ -2197,7 +2192,7 @@
                     void run(async () => {
                       profileAvatar = (await api(avatarResponse, `${profileBase}/avatar`, 'DELETE')).avatar;
                       if (!profileId) avatar = profileAvatar;
-                      done('Restart Zwift for the changes to take effect.');
+                      done(t('profile_restart_hint'));
                     })}>{t('remove')}</button
                 >{/if}
             </div>

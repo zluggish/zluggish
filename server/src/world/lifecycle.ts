@@ -107,7 +107,7 @@ export class Lifecycle {
     }
   }
 
-  diagnostic(event: string, message: string, warning = false) {
+  diagnostic(event: string, message: string, warning = false, error?: Error) {
     const now = this.now();
     const previous = this.diagnostics.get(event);
 
@@ -117,8 +117,8 @@ export class Lifecycle {
       return;
     }
 
-    const write = warning ? this.log.warn : this.log.verbose;
-    write(event, message, { suppressed: previous?.suppressed ?? 0 });
+    const write = error ? this.log.error : warning ? this.log.warn : this.log.verbose;
+    write(event, message, { suppressed: previous?.suppressed ?? 0, error });
 
     this.diagnostics.set(event, { time: now, suppressed: 0 });
   }

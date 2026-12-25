@@ -76,7 +76,7 @@
     try {
       status = await api(tlsStatus, '/api/tls');
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('phone_setup_certificate_load_error');
+      failure = error instanceof Error ? error.message : t('desktop_setup_certificate_load_error');
     }
   });
 </script>
@@ -98,14 +98,14 @@
 
 {#if platform === 'ios'}
   <section class="panel" aria-labelledby="install-ios">
-    <h2 id="install-ios">{t('phone_setup_ios_unsupported')}</h2>
+    <h2 id="install-ios">{t('companion_ios_unsupported')}</h2>
     <p class="lead">{t('phone_setup_ios_description')}</p>
   </section>
 {:else if status === null}
   {#if !failure}<SlowLoading />{/if}
 {:else if status.mode === 'legacy'}
   <section class="panel">
-    <p>{t('phone_setup_certificate_shared_hint')}</p>
+    <p>{t('apps_certificate_shared_hint')}</p>
   </section>
 {:else if platform === 'android'}
   <section class="panel" aria-label={t('android_setup_steps')}>
@@ -142,7 +142,7 @@
           <p class="empty">
             {t('phone_setup_app_unavailable')}
             {#if administrator}{t('set_it_up_under')} {@render manageLink()}.{:else}{t(
-                'phone_setup_app_unavailable_hint',
+                'companion_app_unavailable_hint',
               )}{/if}
           </p>
         {/if}

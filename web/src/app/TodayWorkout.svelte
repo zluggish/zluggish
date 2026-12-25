@@ -44,8 +44,8 @@
     day: z.string(),
     connected: z.boolean(),
     ftp: z.number(),
-    ftpSource: z.enum(['intervals', 'profile', 'none']).optional(),
-    zoneLimits: z.array(z.number()).optional(),
+    ftpSource: z.enum(['intervals', 'profile', 'none']),
+    zoneLimits: z.array(z.number()),
     syncedAt: z.string().nullable(),
     workouts: z.array(workoutSchema),
     otherDays: z.array(z.string()),
@@ -68,9 +68,7 @@
 
   const zoneColours = ['#0d9e80', '#199e00', '#dbac00', '#ff7e0f', '#dd0347', '#6633cc', '#504861'];
 
-  const defaultZoneLimits = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
-
-  const zoneOf = (fraction: number, limits: Array<number>) => limits.filter((limit) => fraction >= limit).length;
+  const zoneOf = (fraction: number, limits: Array<number>) => limits.filter((limit) => fraction > limit).length;
 
   const meanFraction = (segment: Segment) => (segment.from + segment.to) / 2;
 
@@ -131,33 +129,34 @@
     if (ftp <= 0) {
       return share;
     }
-    const power = low === high ? `${Math.floor(low * ftp)}w` : `${Math.floor(low * ftp)}-${Math.floor(high * ftp)}w`;
+    const power = low === high ? `${Math.round(low * ftp)}w` : `${Math.round(low * ftp)}-${Math.round(high * ftp)}w`;
 
     return `${power} (${share})`;
   };
 
-  const describe = (segment: Segment, ftp: number) => {
-    const mean = segment.range ? (segment.range.low + segment.range.high) / 2 : (segment.from + segment.to) / 2;
-
-    return [
-      {
-        text:
-          segment.label ??
-          (segment.interval
-            ? t('today_workout_interval', { value1: segment.interval.index, value2: segment.interval.count })
-            : ''),
-        tone: '',
-      },
-      { text: compact(segment.duration), tone: '' },
-      { text: segmentPower(segment, ftp), tone: 'power' },
-      ...(ftp > 0
-        ? [{ text: t('kj', { value1: ((mean * ftp * segment.duration) / 1000).toFixed(1) }), tone: 'power' }]
-        : []),
-      ...(segment.cadence === undefined
-        ? []
-        : [{ text: t('today_workout_cadence', { value1: segment.cadence }), tone: 'cadence' }]),
-    ];
-  };
+  const describe = (segment: Segment, ftp: number) => [
+    {
+      text:
+        segment.label ??
+        (segment.interval
+          ? t('today_workout_interval', { value1: segment.interval.index, value2: segment.interval.count })
+          : ''),
+      tone: '',
+    },
+    { text: compact(segment.duration), tone: '' },
+    { text: segmentPower(segment, ftp), tone: 'power' },
+    ...(ftp > 0
+      ? [
+          {
+            text: t('kj', { value1: ((meanFraction(segment) * ftp * segment.duration) / 1000).toFixed(1) }),
+            tone: 'power',
+          },
+        ]
+      : []),
+    ...(segment.cadence === undefined
+      ? []
+      : [{ text: t('today_workout_cadence', { value1: segment.cadence }), tone: 'cadence' }]),
+  ];
 
   const chartLabel = (workout: Workout) => {
     const zones = workout.summary.zoneSeconds
@@ -170,13 +169,17 @@
   const frame = 600;
   const margin = 44;
   const edge = 8;
+  const plot = frame - margin - edge;
+
+  const xAt = (seconds: number, longest: number) => margin + (seconds * plot) / longest;
+  const secondsAt = (x: number, longest: number) => ((x - margin) * longest) / plot;
 
   const clampX = (x: number) => Math.min(Math.max(x, margin), frame - edge);
 
   function brush(workoutId: string, row: Array<Segment>, longest: number, event: PointerEvent) {
     const box = (event.currentTarget as Element).getBoundingClientRect();
     const x = clampX(((Math.min(Math.max(event.clientX - box.left, 0), box.width) / box.width) * frame + 0.5) | 0);
-    const at = (x * longest) / frame;
+    const at = secondsAt(x, longest);
     const ends = row.map((segment) => segment.start + segment.duration);
     let index = 0;
 
@@ -187,24 +190,24 @@
     cursorX = { ...cursorX, [workoutId]: x };
   }
 
-  function walk(workoutId: string, row: Array<Segment>, longest: number, movement: number) {
-    const chosen = hovered[workoutId];
-    const index =
-      movement < 0
-        ? 0
-        : movement > row.length - 1
-          ? row.length - 1
-          : Math.min(Math.max((chosen ?? 0) + movement, 0), row.length - 1);
-    const middle = ((row[index]?.start ?? 0) + (row[index]?.duration ?? 0)) / 2;
+  function walk(workoutId: string, row: Array<Segment>, longest: number, target: number) {
+    const index = Math.min(Math.max(target, 0), row.length - 1);
+    const middle = (row[index]?.start ?? 0) + (row[index]?.duration ?? 0) / 2;
 
     hovered = { ...hovered, [workoutId]: index };
-    cursorX = { ...cursorX, [workoutId]: clampX(margin + (frame * middle) / longest) };
+    cursorX = { ...cursorX, [workoutId]: xAt(middle, longest) };
   }
 
   function keyboard(workoutId: string, row: Array<Segment>, longest: number, event: KeyboardEvent) {
-    const movement = { ArrowRight: 1, ArrowLeft: -1, Home: 0, End: row.length - 1 }[event.key];
+    const chosen = hovered[workoutId];
+    const target = {
+      ArrowRight: (chosen ?? -1) + 1,
+      ArrowLeft: (chosen ?? 0) - 1,
+      Home: 0,
+      End: row.length - 1,
+    }[event.key];
 
-    if (movement === undefined) {
+    if (target === undefined) {
       if (event.key === 'Escape') {
         release(workoutId);
       }
@@ -212,7 +215,7 @@
       return;
     }
     event.preventDefault();
-    walk(workoutId, row, longest, movement);
+    walk(workoutId, row, longest, target);
   }
 
   function release(workoutId: string) {
@@ -286,12 +289,8 @@
         0.2,
         ...segments.map((segment) => Math.max(segment.from, segment.to, segment.range?.high ?? 0)),
       )}
-      {@const limits = data.zoneLimits?.length === 6 ? data.zoneLimits : defaultZoneLimits}
-      {@const chartWidth = 600}
       {@const chartHeight = 160}
       {@const baseline = chartHeight - 22}
-      {@const left = 44}
-      {@const chart = (scale: number) => left + (scale * (chartWidth - left - 8)) / longest}
       {@const level = (fraction: number) => baseline - (Math.min(fraction, top) * (baseline - 12)) / top}
       {@const gridlines = top > 1 ? [1, top] : [0.5, 1].filter((fraction) => fraction < top)}
       {@const stepMinutes = summary.durationSeconds < 1800 ? 5 : 10}
@@ -332,7 +331,7 @@
           <div class="left">
             {#if stepsList.length > 0}
               <ul class="steps">
-                {#each stepsList as step (step)}
+                {#each stepsList as step, index (index)}
                   <li>{step}</li>
                 {/each}
               </ul>
@@ -412,7 +411,7 @@
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions (pointer and keys show the segment under the cursor) -->
           <svg
             class="profile"
-            viewBox="0 0 {chartWidth} {chartHeight}"
+            viewBox="0 0 {frame} {chartHeight}"
             role="group"
             tabindex="0"
             aria-label={chartLabel(workout)}
@@ -427,43 +426,39 @@
             onblur={() => release(workout.id)}
           >
             {#each gridlines as fraction (fraction)}
-              <line class="grid" x1={left} x2={chartWidth - 8} y1={level(fraction)} y2={level(fraction)} />
-              <text class="tick" x={left - 6} y={level(fraction) + 4} text-anchor="end">
+              <line class="grid" x1={margin} x2={frame - edge} y1={level(fraction)} y2={level(fraction)} />
+              <text class="tick" x={margin - 6} y={level(fraction) + 4} text-anchor="end">
                 {axisLabel(fraction, data.ftp)}
               </text>
             {/each}
             {#each segments.entries() as [position, segment] (segment.start)}
-              {@const fromX = chart(segment.start)}
-              {@const toX = chart(segment.start + segment.duration)}
+              {@const fromX = xAt(segment.start, longest)}
+              {@const toX = xAt(segment.start + segment.duration, longest)}
+              {@const lowFrom = level(segment.range?.low ?? segment.from)}
+              {@const lowTo = level(segment.range?.low ?? segment.to)}
+              {@const fill = zoneColours[zoneOf(meanFraction(segment), data.zoneLimits)]}
+              <polygon
+                class="step"
+                points={`${fromX},${lowFrom} ${toX},${lowTo} ${toX},${baseline} ${fromX},${baseline}`}
+                {fill}
+                fill-opacity={position === picked ? 0.95 : 0.8}
+              />
               {#if segment.range}
-                {@const band = segment.range}
+                {@const high = level(segment.range.high)}
                 <polygon
                   class="step"
-                  points={`${fromX},${level(band.low)} ${toX},${level(band.low)} ${toX},${baseline} ${fromX},${baseline}`}
-                  fill={zoneColours[zoneOf((band.low + band.high) / 2, limits)]}
-                  fill-opacity={position === picked ? 0.95 : 0.8}
-                />
-                <polygon
-                  class="step"
-                  points={`${fromX},${level(band.high)} ${toX},${level(band.high)} ${toX},${level(band.low)} ${fromX},${level(band.low)}`}
-                  fill={zoneColours[zoneOf((band.low + band.high) / 2, limits)]}
+                  points={`${fromX},${high} ${toX},${high} ${toX},${lowTo} ${fromX},${lowFrom}`}
+                  {fill}
                   fill-opacity={position === picked ? 0.5 : 0.35}
-                />
-              {:else}
-                <polygon
-                  class="step"
-                  points={`${fromX},${level(segment.from)} ${toX},${level(segment.to)} ${toX},${baseline} ${fromX},${baseline}`}
-                  fill={zoneColours[zoneOf(meanFraction(segment), limits)]}
-                  fill-opacity={position === picked ? 0.95 : 0.8}
                 />
               {/if}
             {/each}
             {#if cursorX[workout.id] !== undefined}
               <line class="cursor" x1={cursorX[workout.id]} x2={cursorX[workout.id]} y1="10" y2={baseline} />
             {/if}
-            <line class="axis" x1={left} x2={chartWidth - 8} y1={baseline} y2={baseline} />
+            <line class="axis" x1={margin} x2={frame - edge} y1={baseline} y2={baseline} />
             {#each ticks as tick (tick)}
-              <text class="tick" x={chart(tick)} y={baseline + 16} text-anchor="middle">{tick / 60}</text>
+              <text class="tick" x={xAt(tick, longest)} y={baseline + 16} text-anchor="middle">{tick / 60}</text>
             {/each}
           </svg>
         {/if}

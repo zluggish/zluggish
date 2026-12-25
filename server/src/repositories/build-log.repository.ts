@@ -65,6 +65,10 @@ export class BuildLog {
     this.log.info(`${this.prefix}.${event}`, message, fields);
   }
 
+  warn(event: string, message: string, fields: Parameters<LoggingRepository['warn']>[2]) {
+    this.log.warn(`${this.prefix}.${event}`, message, fields);
+  }
+
   async tool(name: string, args: ReadonlyArray<string>, run: () => Promise<string>) {
     const begun = performance.now();
     this.log.info(`${this.prefix}.tool_started`, `Running ${name}`, { tool: name, args: args.join(' ') });

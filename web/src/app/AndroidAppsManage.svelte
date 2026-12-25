@@ -104,7 +104,7 @@
       name: t('zwift_for_android'),
       device: 'tablet',
       app: android.status === 'fulfilled' ? android.value.app : null,
-      failure: android.status === 'rejected' ? reason(android.reason, t('zwift_android_build_load_error')) : '',
+      failure: android.status === 'rejected' ? reason(android.reason, t('phone_setup_load_error')) : '',
     };
     companion = {
       to: '/manage/companion',
@@ -112,7 +112,7 @@
       name: t('companion_for_android'),
       device: 'phone',
       app: phone.status === 'fulfilled' ? phone.value.app : null,
-      failure: phone.status === 'rejected' ? reason(phone.reason, t('companion_build_load_error')) : '',
+      failure: phone.status === 'rejected' ? reason(phone.reason, t('apps_companion_load_error')) : '',
     };
   });
 </script>

@@ -28,6 +28,16 @@ export class SettingsStore {
 
   private readonly worlds = new Map<string, Record<string, Json>>();
 
+  static mergeImported(stored: Overrides, imported: Overrides, player: number): Overrides {
+    const saved = new Map<string, unknown>(Object.entries(stored));
+
+    if (Object.entries(imported).some(([key, value]) => saved.has(key) && saved.get(key) !== value)) {
+      throw new ConfigError(t('migrate_preferences_conflict', { value1: player }));
+    }
+
+    return { ...stored, ...imported };
+  }
+
   constructor(
     readonly db: DatabaseSync,
     private readonly owned = false,
@@ -112,12 +122,6 @@ export class SettingsStore {
     return null;
   }
 
-  has(playerId: number) {
-    return !!this.executor.get(
-      query.selectFrom('rider_settings').select('player_id').where('player_id', '=', playerId),
-    );
-  }
-
   read(playerId: number): Overrides {
     const cached = this.riders.get(playerId);
 
@@ -183,15 +187,8 @@ export class SettingsStore {
     try {
       if (!this.executor.get(query.selectFrom('config_migration').select('id').where('id', '=', id))) {
         for (const preference of preferences) {
-          const row = this.executor.get(
-            query.selectFrom('rider_settings').select('value').where('player_id', '=', preference.playerId),
-          );
-
-          if (row && JSON.stringify(this.read(preference.playerId)) !== JSON.stringify(preference.overrides)) {
-            throw new ConfigError(t('settings_preferences_conflict', { value1: preference.playerId }));
-          }
-
-          this.save(preference.playerId, preference.overrides);
+          const { playerId, overrides } = preference;
+          this.save(playerId, SettingsStore.mergeImported(this.read(playerId), overrides, playerId));
         }
 
         this.executor.run(query.insertInto('config_migration').values({ id }));

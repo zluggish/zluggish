@@ -9,7 +9,7 @@ import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
-import { binaryManifest, contents, listEntries, u32, zip } from '#tests/support/apk';
+import { binaryManifest, contents, listEntries, u16, u32, zip } from '#tests/support/apk';
 
 const repository = new ApkRepository();
 const launcherIcon = readFileSync(resolve(packageRoot(), '../assets/android/zluggish-launcher.xml'));
@@ -135,7 +135,7 @@ await test('tells a bundle of split APKs from an APK and from other files', asyn
   });
   assert.deepEqual(await repository.inspect(other), { kind: 'unknown' });
 
-  await repository.extractApks(bundle, resolve(space.folder, 'splits'));
+  await repository.extractApks(bundle, resolve(space.folder, 'splits'), new AbortController().signal);
   assert.deepEqual(readFileSync(resolve(space.folder, 'splits', 'split_config.arm64_v8a.apk')), patched);
 });
 
@@ -508,8 +508,7 @@ const lengthPrefix = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-function signV3(key: { key: string; certificate: Buffer; publicKey: Uint8Array }) {
-  const archive = original;
+function signV3(key: { key: string; certificate: Buffer; publicKey: Uint8Array }, archive = original) {
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   const directory = archive.readUInt32LE(eocd + 16);
   const entries = archive.subarray(0, directory);
@@ -588,9 +587,12 @@ await test('reads who signed an APK with v2 and refuses one changed after signin
 await test('checks a v3 signer with SHA-512 digests', async () => {
   using space = workspace();
   const path = resolve(space.folder, 'v3.apk');
-  writeFileSync(path, signV3(signer));
+  const commented = Buffer.concat([original.subarray(0, -2), u16(5), Buffer.from('hello')]);
 
-  assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
+  for (const archive of [original, commented]) {
+    writeFileSync(path, signV3(signer, archive));
+    assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
+  }
 
   const other = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
   const forged = signV3({ ...signer, key: other.key, publicKey: crypto.certificatePublicKey(other.cert) });

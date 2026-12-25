@@ -16,24 +16,6 @@ export class Resources {
 
   private state: Closing | { status: 'open' | 'closed' } = { status: 'open' };
 
-  get status() {
-    return this.state.status;
-  }
-
-  defer(dispose: () => void | Promise<void>) {
-    if (this.state.status !== 'open') {
-      throw new Error(t('resource_owner_closing'));
-    }
-    Effect.runSync(
-      Scope.addFinalizer(
-        this.scope,
-        Effect.promise(async () => {
-          await dispose();
-        }),
-      ),
-    );
-  }
-
   close() {
     if (this.state.status === 'closing') {
       return this.state.promise;

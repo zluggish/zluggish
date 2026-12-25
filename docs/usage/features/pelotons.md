@@ -9,14 +9,19 @@ A peloton is one [RoboPacer](robopacers.md) with a group of follower bots. The f
 
 The followers move up and back in the group and drift to the sides. On climbs, the group stretches out and weaker riders lose some meters, then come back on the flat. On descents, the riders coast. Power, cadence and heart rate look realistic, including the effect of the draft.
 
-## Start a peloton from the chat
+## Start a peloton from the web app
 
-1. Ride next to a RoboPacer.
-2. Type `.peloton 20` in the chat to add 20 followers.
+An administrator can change the size of a peloton while someone rides. The game chat does not accept this command.
 
-Type `.peloton` to show the current size. Type `.peloton off` to remove the peloton.
+1. Ride next to a RoboPacer, or watch it.
+2. In the web app, open **Manage → Server** and find **Bots**.
+3. Select the **User** who is riding.
+4. Select the command **Set the RoboPacer peloton size**.
+5. Enter the number of followers in **Peloton size**, then select **Send to bots**.
 
-Chat changes are saved as overrides in SQLite. They do not change `zluggish.config.ts`.
+Leave **Peloton size** empty to see the current size. Enter `off` to remove the peloton.
+
+These changes are saved as overrides in SQLite. They do not change `zluggish.config.ts`.
 
 ## Configure a peloton
 
@@ -97,4 +102,4 @@ Each rider in `riders` uses camelCase profile fields, for example `firstName`, `
 | `cadence`      | Revolutions per minute             |
 | `maxHeartRate` | Beats per minute                   |
 
-Chat overrides stay in SQLite when you change the config.
+Overrides from the web app stay in SQLite when you change the config.

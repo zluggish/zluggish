@@ -11,6 +11,21 @@ const settings = Schema.Struct({
   defaults: Schema.Struct({ uploads: Schema.Struct({ strava: Schema.Struct({ method: Schema.Enum(StravaMethod) }) }) }),
 });
 
+await test('an unknown setting key is refused and keeps the saved settings', async (t) => {
+  const f = await mediumFixture(t);
+  const web = mediumWeb(f, f.rider);
+  f.settings.save(f.rider.player_id, { 'uploads.kondis.enabled': false });
+
+  const response = await web.request('/api/me/settings', 'PATCH', {
+    revision: f.settings.revision(f.rider.player_id),
+    operation: randomUUID(),
+    overrides: { 'ghosts.enabled': true, 'uploads.kondis.enable': false },
+  });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(f.settings.read(f.rider.player_id), { 'uploads.kondis.enabled': false });
+});
+
 await test('web settings resolve the Strava method and preserve it on save', async (t) => {
   const f = await mediumFixture(t);
   const web = mediumWeb(f, f.rider);

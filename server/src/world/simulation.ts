@@ -360,17 +360,16 @@ export class Simulation {
     }
   }
 
-  private hasFreeBlobSlot(id: bigint): boolean {
+  private freeBlobSlot(id: bigint) {
     return (
-      this.blobs.has(id) || [0, 1, 2, 3].some((index) => this.blobs.values().every((blob) => blob.index !== index))
+      this.blobs.get(id)?.index ??
+      [0, 1, 2, 3].find((index) => this.blobs.values().every((blob) => blob.index !== index))
     );
   }
 
   loadBlob(id: bigint) {
     const previous = this.blobs.get(id);
-
-    const index =
-      previous?.index ?? [0, 1, 2, 3].find((index) => this.blobs.values().every((blob) => blob.index !== index));
+    const index = this.freeBlobSlot(id);
 
     if (previous) {
       for (const rider of previous.riders) {
@@ -429,7 +428,7 @@ export class Simulation {
     const blob = this.blobs.get(id);
     blob?.receive(state, clamp(Number(worldTime() - state.worldTime) / 1000, -5, 5));
 
-    if (blob && blob.trail.resets !== blob.resets) {
+    if (blob && blob.trail.resets > 0) {
       this.loadBlob(id);
     }
 
@@ -589,10 +588,6 @@ export class Simulation {
   }
 
   loadBookmarks(id: bigint) {
-    return Promise.try(() => this.readBookmarks(id));
-  }
-
-  private readBookmarks(id: bigint) {
     const bookmarks = new Map<bigint, { state: PlayerState; name: string }>();
 
     for (const row of this.runtime.accounts.repositories.bookmarksRepository.list(Number(id))) {
@@ -612,13 +607,13 @@ export class Simulation {
 
   bookmark(state: PlayerState, name: string) {
     const safe = name
-      .normalize('NFKD')
-      .replaceAll(/[^\w .-]/g, '_')
-      .replace(/^\.+/, '')
+      .normalize('NFC')
+      .replaceAll(/\p{Cc}/gu, '')
+      .trim()
       .slice(0, 120);
 
     if (!safe) {
-      return;
+      return false;
     }
     const id = state.id;
 
@@ -633,10 +628,12 @@ export class Simulation {
     } catch {
       this.runtime.world.lifecycle.log.warn('simulation.bookmark_failed', 'Bookmark could not be saved');
 
-      return;
+      return false;
     }
 
-    this.readBookmarks(id);
+    this.loadBookmarks(id);
+
+    return true;
   }
 
   logout(id: bigint) {
@@ -653,16 +650,10 @@ export class Simulation {
         this.runtime.profiles.synthetic.delete(key);
       }
     }
-    const blob = this.blobs.get(id);
 
-    if (!blob) {
-      return;
+    if (this.blobs.has(id)) {
+      this.loadBlob(id);
     }
-
-    for (const rider of blob.riders) {
-      this.runtime.world.synthetic.delete(rider.profile.id);
-    }
-    this.loadBlob(id);
   }
 
   gesture(id: bigint, payload: Uint8Array) {
@@ -691,8 +682,10 @@ export class Simulation {
   }
 
   command(id: bigint, command: string, administrator = false) {
-    const [name, ...parts] = command.trim().toLowerCase().split(/\s+/);
-    const argument = parts.join(' ');
+    const [word = '', ...parts] = command.trim().split(/\s+/);
+    const name = word.toLowerCase();
+    const text = parts.join(' ');
+    const argument = text.toLowerCase();
 
     if (name === 'regroup') {
       this.regroup(id);
@@ -703,11 +696,15 @@ export class Simulation {
     if (name === 'bookmark') {
       const state = this.runtime.world.online.get(id);
 
-      if (state) {
-        this.bookmark(state, argument);
+      if (!text) {
+        return t('bookmark_usage');
       }
 
-      return t('bookmark_saved');
+      if (!state) {
+        return t('simulation_active_ride_required');
+      }
+
+      return this.bookmark(state, text) ? t('bookmark_saved') : t('bookmark_not_saved');
     }
 
     if (!administrator && Schema.is(botCommand)(name)) {
@@ -775,7 +772,7 @@ export class Simulation {
       } else if (argument === 'off' || argument === '0') {
         saved.enabled = false;
       } else if (/^\d+$/.test(argument) && Number(argument) <= 30 && Number(argument) > 0) {
-        if (!this.hasFreeBlobSlot(id)) {
+        if (this.freeBlobSlot(id) === undefined) {
           return t('simulation_blob_slots_full');
         }
 
@@ -901,10 +898,6 @@ export class Simulation {
       }
 
       replay.position = (replay.position + 1) % replay.recording.length;
-
-      if (replay.position >= replay.recording.length) {
-        continue;
-      }
       const state = replay.recording.state(replay.position);
       state.id = id;
       state.worldTime = time - 300n;

@@ -16,7 +16,7 @@ If you have an existing install of the legacy zwift-offline app, read the [migra
    docker compose logs zluggish
    ```
 
-The server is ready when the logs show `Zluggish is ready`. Compose mounts `../storage` for the configuration, database and other server data. With the directory layout above, `storage/` and `docker/` are siblings.
+The server is ready when the logs show `Server ready on`. Compose mounts `../storage` for the configuration, database and other server data. With the directory layout above, `storage/` and `docker/` are siblings.
 
 ## First-time setup
 

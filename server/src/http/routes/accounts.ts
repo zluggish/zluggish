@@ -521,7 +521,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       return yield* Effect.suspend(() =>
         gamePage(
           c,
-          model(c, 'dashboard', t('value_pair', { value1: user.first_name, value2: user.last_name }), [
+          model(c, 'dashboard', riderName(user), [
             makeForm(
               'launch',
               '/start-zwift',

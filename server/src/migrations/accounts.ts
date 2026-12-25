@@ -10,7 +10,7 @@ import { fromBinary } from '@bufbuild/protobuf';
 import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { backupLegacyStorage } from '#src/migrations/storage';
+import { backupLegacyStorage, removeDatabase } from '#src/migrations/storage';
 
 export function migrateAccounts(storage: string, soloPlayer?: number) {
   const destination = resolve(storage, 'zluggish.db');
@@ -20,7 +20,9 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
   if (readdirSync(storage).some((name) => name !== '.server.lock')) {
     backupLegacyStorage(storage, 'accounts-migration');
   }
+  const created = !existsSync(path);
   const db = new DatabaseSync(path);
+  let failed = false;
 
   try {
     const versionTable = db.prepare("SELECT 1 FROM sqlite_master WHERE name='version'").get();
@@ -125,7 +127,7 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
 
       if (!ids.has(selected)) {
         db.prepare(
-          `INSERT INTO user (player_id,username,first_name,last_name,pass_hash,auth_version,is_admin) VALUES (?,?,?,?,NULL,1,?)`,
+          'INSERT INTO user (player_id,username,first_name,last_name,pass_hash,auth_version) VALUES (?,?,?,?,NULL,1)',
         ).run(
           selected,
           `rider-${new CryptoRepository().randomBytes(12).toString('hex')}@local.invalid`,
@@ -153,6 +155,8 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
       renameSync(path, destination);
     }
   } catch (error) {
+    failed = true;
+
     if (db.isTransaction) {
       db.exec('ROLLBACK');
     }
@@ -160,6 +164,10 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
   } finally {
     if (db.isOpen) {
       db.close();
+    }
+
+    if (failed && created) {
+      removeDatabase(path);
     }
   }
 }

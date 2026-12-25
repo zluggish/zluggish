@@ -54,7 +54,7 @@
     try {
       status = await api(companionStatus, '/api/companion');
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('companion_load_error');
+      failure = error instanceof Error ? error.message : t('apps_companion_load_error');
     }
   });
 </script>
@@ -106,22 +106,22 @@
       <li>
         <h2>{t('install_it')}</h2>
         <p>
-          {t('companion_install_open_file_hint')}
+          {t('phone_setup_install_open_file_hint')}
           <strong>{t('install')}</strong>.
         </p>
         <p class="hint">
-          {t('companion_install_play_protect_hint_prefix')} <strong>{t('install_anyway')}</strong>.
+          {t('phone_setup_install_play_protect_hint_prefix')} <strong>{t('install_anyway')}</strong>.
         </p>
       </li>
       <li>
-        <h2>{t('companion_description')}</h2>
+        <h2>{t('phone_setup_description')}</h2>
         <p>{t('companion_dns_override_hint')}</p>
         <p>
           {t('install_virtual_hosts_if_needed')}
           <a href="https://github.com/x-falcon/Virtual-Hosts/releases/latest" target="_blank" rel="noopener noreferrer"
             >{t('virtual_hosts')}</a
           >{t('save_these_lines_as')} <strong>{t('hosts_txt')}</strong>
-          {t('companion_hosts_select_file_suffix')}
+          {t('phone_setup_hosts_select_file_suffix')}
         </p>
         <div class="command">
           <code>{hosts}</code>

@@ -94,6 +94,22 @@ await test('robopacer create needs a course when the route path does not name a 
   assert.equal(result.code, 0);
 });
 
+await test('robopacer create uses --world for a loose route file and to choose between two worlds', async (t) => {
+  const { root, route } = fixture(t);
+  const loose = join(root, 'loose.xml');
+  writeFileSync(loose, routeXml());
+  const second = join(root, 'xml', 'world2', 'routes');
+  mkdirSync(second, { recursive: true });
+  writeFileSync(join(second, 'routes1.xml'), readFileSync(route));
+  const search = ['create', '--route', 'test loop', '--routes-dir', join(root, 'xml'), '--dry-run'];
+
+  const single = await cli('create', '--route', loose, '--world', 'watopia', '--dry-run');
+  assert.equal(single.code, 0);
+  await assert.rejects(cli(...search), ConfigError);
+  const chosen = await cli(...search, '--world', 'watopia');
+  assert.equal(chosen.code, 0);
+});
+
 await test('robopacer rejects bad options and unknown commands', async (t) => {
   const { root, route } = fixture(t);
 

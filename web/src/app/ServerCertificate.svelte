@@ -60,7 +60,7 @@
       status = await api(tlsStatus, '/api/tls');
       onstatus?.(status);
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('server_certificate_load_error');
+      failure = error instanceof Error ? error.message : t('desktop_setup_certificate_load_error');
     }
   });
 

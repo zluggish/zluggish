@@ -1,5 +1,5 @@
 import { t } from '#src/i18n/index';
-import { create, mergeFromJson } from '@bufbuild/protobuf';
+import { create, isFieldSet, mergeFromJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -194,8 +194,11 @@ export class RiderPool {
     const body = bodies.includes(profile.bodyType) && this.ranks.has(source) ? profile.bodyType : rng.pick(bodies);
     profile.bodyType = sizedBodyType(body, profile.weightInGrams / 1000, profile.heightInMillimeters, profile.isMale);
 
-    if (profile.isMale) {
+    if (profile.isMale && !isFieldSet(profile, PlayerProfileSchema.field.facialHairType)) {
       profile.facialHairType = choose('facial_hair_types');
+    }
+
+    if (profile.isMale && !isFieldSet(profile, PlayerProfileSchema.field.facialHairColour)) {
       profile.facialHairColour = Math.floor(rng.between(0, 5));
     }
 

@@ -1,21 +1,15 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
-import type { ApkSigner } from '#src/repositories/apk.repository';
 import { ApkRepository, standaloneZwiftPackage } from '#src/repositories/apk.repository';
-import {
-  AppReleaseRepository,
-  releaseSources,
-  skipSignatureCheckVariable,
-} from '#src/repositories/app-release.repository';
+import { AppReleaseRepository, releaseSources } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
-import { ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { BuildLog } from '#src/repositories/build-log.repository';
 import { TlsService } from '#src/services/tls.service';
 import { Context, Effect, Layer, Schema } from 'effect';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 export const zwiftAndroidUploadLimit = 10_000_000_000;
 export const zwiftAndroidChunkSize = 16 * 1024 ** 2;
@@ -87,10 +81,12 @@ interface Upload {
   readonly workspace: string;
 }
 
+type Steps = readonly [ZwiftAndroidStep, ...Array<ZwiftAndroidStep>];
+
 const message = (error: unknown) => (error instanceof Error ? error.message : t('zwift_android_build_failed'));
 
 const make = Effect.gen(function* () {
-  const { config, world } = yield* RuntimeContext;
+  const { accounts, config, world } = yield* RuntimeContext;
   const tls = yield* TlsService;
   const log = world.lifecycle.log;
   const job = new BuildLog(log, 'android', 'Zwift for Android');
@@ -105,7 +101,7 @@ const make = Effect.gen(function* () {
   const appPath = resolve(folder, 'zwift-zluggish.apk');
   const metaPath = resolve(folder, 'zwift.json');
   const signerPath = resolve(folder, 'signer.pem');
-  const toolchain = new ToolchainRepository(resolve(dirname(config.storageDir), 'tools'));
+  const toolchain = accounts.repositories.toolchainRepository;
 
   const receipts = new Map<string, { owner: string; finalOffset: number; size: number }>();
 
@@ -115,29 +111,18 @@ const make = Effect.gen(function* () {
   let reserved = false;
   let stagingReady = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+  let rebuildAfter = false;
 
   async function workspace() {
     if (!stagingReady) {
-      await apk.removeTree(staging);
+      await files.removeTreeAsync(staging);
       stagingReady = true;
     }
 
     return apk.workspace(staging);
   }
 
-  async function published(): Promise<Published | null> {
-    const text = await files.readAsync(metaPath);
-
-    if (!text || (await apk.size(appPath)) === null) {
-      return null;
-    }
-
-    try {
-      return Schema.decodeUnknownSync(publishedSchema)(JSON.parse(text.toString('utf8')));
-    } catch {
-      return null;
-    }
-  }
+  const published = () => apk.published(publishedSchema, metaPath, appPath);
 
   function serverCertificate() {
     const material = tls.material();
@@ -153,7 +138,7 @@ const make = Effect.gen(function* () {
     if (!pem) {
       throw new ApplicationError({
         status: 409,
-        message: t('zwift_android_certificate_unavailable'),
+        message: t('companion_certificate_unavailable'),
       });
     }
 
@@ -200,13 +185,13 @@ const make = Effect.gen(function* () {
       await files.writeDurableAsync(resolve(session.workspace, 'name'), session.name);
       await apk.retainUpload(session.workspace, retained);
     } catch (error) {
-      await apk.removeTree(session.workspace).catch(reportCleanupFailure);
+      await files.removeTreeAsync(session.workspace).catch(reportCleanupFailure);
       throw error;
     }
 
     for (const entry of await files.entriesAsync(originalsFolder)) {
       if (entry.name !== session.id) {
-        await apk.removeTree(resolve(originalsFolder, entry.name));
+        await files.removeTreeAsync(resolve(originalsFolder, entry.name));
       }
     }
     await files.syncDirectoryAsync(originalsFolder);
@@ -216,22 +201,14 @@ const make = Effect.gen(function* () {
     return resolve(retained, 'upload');
   }
 
-  async function signer(): Promise<ApkSigner> {
-    let material = certificates.read(signerPath);
-    if (!material) {
-      material = await certificates.createApkSigner({
-        serverId: crypto.randomBytes(6).toString('hex'),
-        years: 50,
-        now: new Date(),
-      });
-      await certificates.write(signerPath, material);
+  async function signer() {
+    const { signer, created } = await certificates.apkSigner(signerPath);
+
+    if (created) {
+      log.info('android.signer_created', 'Created the key that signs Zwift for Zluggish', { path: signerPath });
     }
 
-    return {
-      key: material.key,
-      certificate: Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
-      publicKey: crypto.certificatePublicKey(material.cert),
-    };
+    return signer;
   }
 
   async function status(): Promise<ZwiftAndroidStatus> {
@@ -283,7 +260,45 @@ const make = Effect.gen(function* () {
       await action();
     } finally {
       reserved = false;
+      rebuildIfPostponed();
     }
+  }
+
+  async function rebuildForCertificate() {
+    if (!idle()) {
+      rebuildAfter = true;
+
+      return;
+    }
+    const app = await published();
+
+    if (!app || app.certificate === fingerprint()) {
+      return;
+    }
+
+    if (!idle()) {
+      rebuildAfter = true;
+
+      return;
+    }
+    await whileIdle(startRebuild);
+  }
+
+  function startRebuildForCertificate() {
+    void rebuildForCertificate().catch((error: unknown) => {
+      log.warn('android.rebuild_skipped', 'Could not rebuild Zwift for Zluggish for the new certificate', {
+        error: message(error),
+      });
+    });
+  }
+
+  function rebuildIfPostponed() {
+    if (!rebuildAfter || !idle()) {
+      return;
+    }
+
+    rebuildAfter = false;
+    startRebuildForCertificate();
   }
 
   function current(owner: string, id: string) {
@@ -318,14 +333,15 @@ const make = Effect.gen(function* () {
           return;
         }
         upload = undefined;
-        void apk.removeTree(session.workspace).catch(reportCleanupFailure);
+        rebuildIfPostponed();
+        void files.removeTreeAsync(session.workspace).catch(reportCleanupFailure);
       },
       30 * 60 * 1000,
     );
     expiry.unref();
   }
 
-  async function stepsFor(): Promise<Array<ZwiftAndroidStep>> {
+  async function stepsFor(): Promise<Steps> {
     const tools = await toolchain.state();
 
     return [
@@ -343,18 +359,14 @@ const make = Effect.gen(function* () {
     ];
   }
 
-  function begin(kind: ZwiftAndroidActivity['kind'], steps: ReadonlyArray<ZwiftAndroidStep>) {
-    const [step] = steps;
-    if (!step) {
-      throw new Error(t('zwift_android_build_steps_required'));
-    }
+  function begin(kind: ZwiftAndroidActivity['kind'], steps: Steps) {
     abort = new AbortController();
     job.started(kind, steps);
     activity = {
       kind,
       state: 'running',
       steps,
-      step,
+      step: steps[0],
       progress: null,
       message: null,
       startedAt: new Date().toISOString(),
@@ -399,6 +411,7 @@ const make = Effect.gen(function* () {
     };
     abort = null;
     job.finished(failure);
+    rebuildIfPostponed();
   }
 
   async function build(source: string, directory: string, signal: AbortSignal) {
@@ -519,16 +532,17 @@ const make = Effect.gen(function* () {
 
     try {
       const input = await source();
-      directory = await workspace();
-      await build(input, directory, signal);
+      const target = await workspace();
+      directory = target;
+      await toolchain.use(() => build(input, target, signal));
       finish();
     } catch (error) {
-      const reason = signal.aborted ? t('zwift_android_cancelled_by_admin') : message(error);
+      const reason = signal.aborted ? t('companion_cancelled_by_admin') : message(error);
       log.warn('android.build_failed', 'Could not build Zwift for Zluggish', { error: reason });
       finish(reason);
     } finally {
       if (directory) {
-        await apk.removeTree(directory).catch(reportCleanupFailure);
+        await files.removeTreeAsync(directory).catch(reportCleanupFailure);
       }
     }
   }
@@ -538,7 +552,7 @@ const make = Effect.gen(function* () {
     if (!saved) {
       throw new ApplicationError({
         status: 404,
-        message: t('zwift_android_upload_missing'),
+        message: t('companion_upload_missing'),
       });
     }
     const signal = begin('rebuild', await stepsFor());
@@ -584,25 +598,11 @@ const make = Effect.gen(function* () {
         );
         job.info('downloaded', 'Downloaded Zwift from APKPure', { bytes });
 
-        if (AppReleaseRepository.signatureCheckSkipped()) {
-          log.warn(
-            'android.download_unverified',
-            `${skipSignatureCheckVariable} is set, so the download is used without checking that Zwift signed it`,
-            {
-              variable: skipSignatureCheckVariable,
-              file: release.filename,
-            },
-          );
-        } else {
-          const signers = await AppReleaseRepository.verifyPublisher('zwift', () =>
-            apk.downloadSigners(resolve(session.workspace, 'upload'), resolve(session.workspace, 'verify'), signal),
-          );
-          job.info('publisher_verified', 'Zwift signed every APK in the download', {
-            certificates: signers.join(', '),
-          });
-        }
+        await AppReleaseRepository.checkDownload('zwift', release.filename, job, () =>
+          apk.downloadSigners(resolve(session.workspace, 'upload'), resolve(session.workspace, 'verify'), signal),
+        );
       } catch (error) {
-        await apk.removeTree(session.workspace).catch(reportCleanupFailure);
+        await files.removeTreeAsync(session.workspace).catch(reportCleanupFailure);
         throw error;
       }
 
@@ -610,19 +610,7 @@ const make = Effect.gen(function* () {
     }, signal);
   }
 
-  tls.subscribe(() => {
-    void (async () => {
-      const app = await published();
-      if (!app || !idle() || app.certificate === fingerprint()) {
-        return;
-      }
-      await whileIdle(startRebuild);
-    })().catch((error: unknown) => {
-      log.warn('android.rebuild_skipped', 'Could not rebuild Zwift for Zluggish for the new certificate', {
-        error: message(error),
-      });
-    });
-  });
+  tls.subscribe(startRebuildForCertificate);
 
   return {
     status,
@@ -668,7 +656,7 @@ const make = Effect.gen(function* () {
       try {
         if (upload) {
           clearTimeout(expiry);
-          await apk.removeTree(upload.workspace).catch(reportCleanupFailure);
+          await files.removeTreeAsync(upload.workspace).catch(reportCleanupFailure);
           upload = undefined;
         }
         upload = { id: crypto.randomUUID(), owner, name, size, offset: 0, workspace: await workspace() };
@@ -678,6 +666,7 @@ const make = Effect.gen(function* () {
         return sessionStatus(upload);
       } finally {
         reserved = false;
+        rebuildIfPostponed();
       }
     },
     async cancel(owner: string, id: string) {
@@ -690,7 +679,8 @@ const make = Effect.gen(function* () {
       }
       clearTimeout(expiry);
       upload = undefined;
-      await apk.removeTree(session.workspace);
+      rebuildIfPostponed();
+      await files.removeTreeAsync(session.workspace);
     },
     async chunk(owner: string, id: string, offset: number, body: ReadableStream<Uint8Array>, allowed: () => boolean) {
       const receipt = receipts.get(id);
@@ -770,7 +760,7 @@ const make = Effect.gen(function* () {
       return adminStatus();
     },
     stop() {
-      abort?.abort(new Error(t('zwift_android_cancelled_by_admin')));
+      abort?.abort(new Error(t('companion_cancelled_by_admin')));
 
       return adminStatus();
     },

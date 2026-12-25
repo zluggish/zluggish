@@ -54,6 +54,13 @@ const make = Effect.gen(function* () {
         ),
     });
 
+    if (String(settings().channel) === '0') {
+      context.world.lifecycle.log.warn(
+        'discord.channel_missing',
+        'integrations.discord.channel is not set; messages from Discord are ignored',
+      );
+    }
+
     const receiver = yield* bridge(transport);
 
     return receiver;

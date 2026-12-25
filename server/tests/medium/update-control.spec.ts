@@ -108,6 +108,12 @@ await test('the admin update control gates version checks and downloads on both 
   assert.equal(upstream.mock.callCount(), 0);
   const asset = await cdn.request('/gameassets/asset-proxy-test.xml');
   assert.equal(await asset.text(), 'from Zwift');
+  const proxied = upstream.mock.callCount();
+
+  for (const path of ['/gameassets/%zz', '/gameassets/%00.xml', '/gameassets/..%2F..%2Fdata/names.txt']) {
+    assert.equal(await responseStatus(cdn.request(path)), 404);
+  }
+  assert.equal(upstream.mock.callCount(), proxied);
 
   assert.equal(await responseStatus(patch(true, regular)), 403);
   assert.equal(await responseStatus(patch(true, admin, 'incorrect')), 403);

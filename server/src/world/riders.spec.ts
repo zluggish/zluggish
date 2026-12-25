@@ -1,5 +1,7 @@
 import { packageRoot } from '#src/config/load';
+import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { RiderPool } from '#src/world/riders';
+import { isFieldSet } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,4 +55,26 @@ await test('riders file entries carry their rank, specialty and a build that fit
   const sprinter = pool.profile(8_000_002n);
   assert.deepEqual(pool.traitsOf(sprinter.id), { rank: 1, specialty: 'sprinter' });
   assert.ok(sprinter.weightInGrams >= 70_000 && sprinter.weightInGrams <= 80_000);
+});
+
+await test('facial hair from the riders file is kept, and random without it', (t) => {
+  const folder = mkdtempSync(resolve(tmpdir(), 'riders-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = resolve(folder, 'riders.json');
+  writeFileSync(
+    file,
+    JSON.stringify({
+      riders: [
+        { first_name: 'Bearded', is_male: true, facial_hair_type: 2222, facial_hair_colour: 77 },
+        { first_name: 'Shaven', is_male: true, facial_hair_type: 0 },
+        { first_name: 'Random', is_male: true },
+      ],
+    }),
+  );
+  const pool = new RiderPool(resolve(packageRoot(), '../assets'), file);
+
+  const bearded = pool.profile(8_000_001n);
+  assert.deepEqual([bearded.facialHairType, bearded.facialHairColour], [2222, 77]);
+  assert.equal(pool.profile(8_000_002n).facialHairType, 0);
+  assert.ok(isFieldSet(pool.profile(8_000_003n), PlayerProfileSchema.field.facialHairType));
 });

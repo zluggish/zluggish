@@ -13,6 +13,12 @@ const labels =
   /^(label|title|description|placeholder|confirmation|help|hint|message|detail|text|empty|heading|summary|name|caption|submitLabel|successMessage)$/;
 const ignoredCalls =
   /(?:^|\.)(?:log|debug|info|warn|error|span|fn|Service|execute|query|sql|prepare|resolve|join|startsWith|endsWith|includes|replace|match|test|setHeader|header|querySelector|querySelectorAll|matchMedia|selectFrom|innerJoin|leftJoin|where|on|select|orderBy|groupBy|get|set|indexOf)$/;
+export function interpolationNames(source) {
+  let call = ts.createSourceFile('call.ts', source, ts.ScriptTarget.Latest, true).statements[0];
+  while (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) call = ts.forEachChild(call, (n) => n);
+  const values = call.arguments[1];
+  return values && ts.isObjectLiteralExpression(values) ? values.properties.map((property) => property.name?.text) : [];
+}
 export function candidates(source, file) {
   const found = [];
   function scanTs(code, offset = 0) {
@@ -50,16 +56,9 @@ export function candidates(source, file) {
           ancestor = ancestor.parent;
         }
         if (ts.isTaggedTemplateExpression(p)) return;
-        const args = [];
-        let value;
-        if (ts.isTemplateExpression(n)) {
-          value = n.head.text;
-          for (const span of n.templateSpans) {
-            const name = `value${args.length + 1}`;
-            args.push([name, span.expression.getText(ast)]);
-            value += `{${name}}` + span.literal.text;
-          }
-        } else value = n.text;
+        const value = ts.isTemplateExpression(n)
+          ? n.head.text + n.templateSpans.map((span, i) => `{value${i + 1}}${span.literal.text}`).join('')
+          : n.text;
         if (/^(?:\/|https?:\/\/)[^\s]*$/.test(value)) return;
         const property = ts.isPropertyAssignment(p) ? p.name.getText(ast).replace(/['"]/g, '') : '';
         const prose = value.replace(/\{value\d+\}/g, '');
@@ -87,7 +86,7 @@ export function candidates(source, file) {
           (/^[\w./@-]+$/.test(value) && !/^[A-Z][a-z]/.test(value) && !uiLabel && !callLabel)
         )
           return;
-        found.push({ start: offset + n.getStart(ast), end: offset + n.end, value, args, kind: 'ts' });
+        found.push({ start: offset + n.getStart(ast), value });
         return;
       }
       ts.forEachChild(n, walk);
@@ -101,6 +100,19 @@ export function candidates(source, file) {
   const ast = svelte.parse(source, { modern: true });
   for (const script of [ast.instance, ast.module])
     if (script) scanTs(source.slice(script.content.start, script.content.end), script.content.start);
+  const hasLetters = (parts) => parts.some((x) => x.type === 'Text' && /[a-zA-Z]/.test(x.data));
+  function message(parts) {
+    let count = 0;
+    return parts
+      .map((x) => (x.type === 'Text' ? x.data : `{value${++count}}`))
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function scanParts(parts) {
+    for (const x of parts)
+      if (x.type === 'ExpressionTag') scanTs(source.slice(x.expression.start, x.expression.end), x.expression.start);
+  }
   function markup(n) {
     if (!n || typeof n !== 'object') return;
     if (n.type === 'Fragment') {
@@ -109,32 +121,8 @@ export function candidates(source, file) {
         let j = i;
         while (j < n.nodes.length && ['Text', 'ExpressionTag'].includes(n.nodes[j].type)) j++;
         const run = n.nodes.slice(i, j);
-        if (run.some((x) => x.type === 'Text' && /[a-zA-Z]/.test(x.data))) {
-          const args = [];
-          const raw = run
-            .map((x) => {
-              if (x.type === 'Text') return x.data;
-              const name = `value${args.length + 1}`;
-              args.push([name, source.slice(x.expression.start, x.expression.end)]);
-              return `{${name}}`;
-            })
-            .join('')
-            .replace(/\s+/g, ' ');
-          const leading = raw.startsWith(' ') ? ' ' : '';
-          const trailing = raw.endsWith(' ') ? ' ' : '';
-          found.push({
-            start: run[0].start,
-            end: run.at(-1).end,
-            value: raw.trim(),
-            args,
-            kind: 'markup',
-            leading,
-            trailing,
-          });
-        } else
-          for (const x of run)
-            if (x.type === 'ExpressionTag')
-              scanTs(source.slice(x.expression.start, x.expression.end), x.expression.start);
+        if (hasLetters(run)) found.push({ start: run[0].start, value: message(run) });
+        else scanParts(run);
         if (j === i) {
           markup(n.nodes[i]);
           i++;
@@ -143,18 +131,10 @@ export function candidates(source, file) {
       return;
     }
     if (n.type === 'Attribute') {
-      if (
-        /^(title|alt|placeholder|aria-label|label)$/.test(n.name) &&
-        Array.isArray(n.value) &&
-        n.value.every((x) => x.type === 'Text')
-      ) {
-        const value = n.value.map((x) => x.data).join('');
-        if (/[A-Za-z]/.test(value))
-          found.push({ start: n.start, end: n.end, value, args: [], kind: 'attribute', name: n.name });
-      } else if (Array.isArray(n.value))
-        for (const x of n.value)
-          if (x.type === 'ExpressionTag')
-            scanTs(source.slice(x.expression.start, x.expression.end), x.expression.start);
+      const parts = [n.value].flat();
+      if (/^(title|alt|placeholder|aria-label|label)$/.test(n.name) && hasLetters(parts))
+        found.push({ start: n.start, value: message(parts) });
+      else scanParts(parts);
       return;
     }
     for (const [key, v] of Object.entries(n))

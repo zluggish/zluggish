@@ -17,6 +17,7 @@ import {
   WA_TYPE,
   WorldAttributeSchema,
 } from '#src/protocol/generated/udp-node-msgs_pb';
+import { LoggingRepository } from '#src/repositories/logging.repository';
 import { AccountsService } from '#src/services/auth.service';
 import { Relay, World, worldTime } from '#src/world/state';
 import { runtimeFixture } from '#tests/support/runtime';
@@ -174,6 +175,7 @@ await test(
     assert.equal(Buffer.from(beforeOversized.updates[0]!.payload).toString(), 'before oversized');
     const update = await replacement.next();
     assert.equal(update.updates.length, 1);
+    assert.equal(update.serverRealm, 1n);
     assert.equal(Buffer.from(update.updates[0]!.payload).toString(), 'replacement only');
     assert.equal(f.world.updates.has(player), false);
     const heartbeat = await replacement.next();
@@ -294,6 +296,88 @@ await test('world attribute ingress refuses server control types and stamps the 
   assert.equal(fromBinary(PlayerLeftWorldSchema, queued().at(-1)!.payload).playerId, player);
 });
 
+await test(
+  'a failed nonce save is logged as an internal error and the relay resumes',
+  { timeout: 20_000 },
+  async (t) => {
+    const f = runtimeFixture(t);
+    const lines: Array<string> = [];
+    f.world.lifecycle.log = new LoggingRepository({
+      level: 'VERBOSE',
+      sink: (line) => {
+        lines.push(line);
+      },
+    });
+    const user = await f.accounts.create('Failing Disk', 'test-password');
+    const player = BigInt(user.player_id);
+    const key = Buffer.alloc(16, 9);
+    f.world.login(player, key);
+    const listeners = startRideListeners({
+      ...f,
+      config: {
+        ...f.config,
+        network: {
+          ...f.config.network,
+          host: '127.0.0.1',
+          tcp: { ...f.config.network.tcp, port: 0 },
+          udp: { ...f.config.network.udp, port: 0 },
+        },
+      },
+    });
+    t.after(() => listeners.close());
+    await once(listeners.udp, 'listening');
+    const client = createSocket('udp4');
+    t.after(() => client.close());
+
+    const body = toBinary(
+      ClientToServerSchema,
+      create(ClientToServerSchema, {
+        serverRealm: 1n,
+        playerId: player,
+        state: create(PlayerStateSchema),
+        lastUpdate: 0n,
+        lastPlayerUpdate: 0n,
+      }),
+    );
+
+    const send = (sequence: number) => {
+      const packet = encodePacket(
+        Buffer.concat([Buffer.from([1]), body]),
+        key,
+        { device: 1, channel: 1, connection: 5, sequence },
+        { relay: user.player_id, connection: 5, sequence },
+      );
+      client.send(packet, listeners.udp.address().port, '127.0.0.1');
+    };
+
+    const answered = async (sequence: number) => {
+      const reply = once(client, 'message');
+      send(sequence);
+      await reply;
+    };
+
+    await answered(0);
+    f.accounts.db.exec(
+      "CREATE TEMP TRIGGER full BEFORE UPDATE ON main.relay_nonce BEGIN SELECT RAISE(ABORT, 'disk is full'); END",
+    );
+    const received = once(listeners.udp, 'message');
+    send(1);
+    await received;
+    const failures = lines.filter((line) => line.includes('Could not process a relay packet'));
+    assert.equal(failures.length, 1);
+    assert.match(failures[0]!, /ERROR/);
+    assert.match(failures[0]!, /disk is full/);
+    assert.ok(lines.every((line) => !line.includes('Dropped invalid datagram')));
+
+    f.accounts.db.exec('DROP TRIGGER full');
+    await answered(2);
+    const rejected = once(listeners.udp, 'message');
+    send(1);
+    await rejected;
+    assert.ok(lines.some((line) => line.includes('Dropped invalid datagram')));
+  },
+);
+
 await test('nonce history survives database reopen, key changes and service restart; legacy recovery fails closed', async (t) => {
   const f = runtimeFixture(t);
   const user = await f.accounts.create('Durable Relay', 'test-password');
@@ -304,7 +388,7 @@ await test('nonce history survives database reopen, key changes and service rest
   f.effects.runSync(RideCompletionService.use((service) => service.protectRelay(id, relay, true)));
   relay.acceptTcp(7, true);
   relay.nextTcp();
-  relay.acceptUdp(9, 9, 19);
+  relay.acceptUdp(9, 19);
   relay.nextUdp();
   assert.equal(f.accounts.db.prepare('PRAGMA synchronous').get()?.synchronous, 1);
   const reopened = AccountsService.open(f.accounts.storage);
@@ -315,8 +399,8 @@ await test('nonce history survives database reopen, key changes and service rest
     assert.throws(() => restored.acceptTcp(7, true), /Reused/);
     restored.acceptTcp(8, true);
     assert.equal(restored.nextTcp(), 0);
-    assert.throws(() => restored.acceptUdp(9, 9, 19), /Replayed/);
-    restored.acceptUdp(9, 9, 20);
+    assert.throws(() => restored.acceptUdp(9, 19), /Replayed/);
+    restored.acceptUdp(9, 20);
     assert.equal(restored.nextUdp(), 1);
     const newKey = new Relay(Buffer.alloc(16, 16));
     effects.runSync(RideCompletionService.use((service) => service.protectRelay(id, newKey, true)));
@@ -354,7 +438,7 @@ await test('a nonce reservation writes only the current key row, however many ke
   db.exec('COMMIT');
   const relay = new Relay(Buffer.alloc(16, 21));
   f.effects.runSync(RideCompletionService.use((service) => service.protectRelay(id, relay, true)));
-  relay.acceptUdp(4, 4, 0);
+  relay.acceptUdp(4, 0);
   const before = Number(db.prepare('SELECT total_changes() AS n').get()?.n);
   assert.equal(relay.nextUdp(), 0);
   assert.equal(Number(db.prepare('SELECT total_changes() AS n').get()?.n) - before, 1);

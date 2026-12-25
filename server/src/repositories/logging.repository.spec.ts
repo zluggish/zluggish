@@ -21,12 +21,20 @@ await test('levels, aliases and independent loggers', () => {
     },
   });
 
+  const debug = new LoggingRepository({
+    level: 'DEBUG',
+    sink: (line) => {
+      lines.push(line);
+    },
+  });
+
   info.verbose('http.completed', 'hidden');
   verbose.verbose('http.completed', 'visible');
+  debug.verbose('http.completed', 'visible');
   info.info('ride.started', 'visible');
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   assert.match(lines[0]!, /VERBOSE/);
-  assert.equal(validateConfig({ logging: { level: 'DEBUG' } }).logging.level, 'VERBOSE');
+  assert.match(lines[1]!, /VERBOSE/);
 
   for (const level of ['WARN', 'WARNING', 'ERROR', 'CRITICAL', 'NOTSET'] as const) {
     const output: Array<string> = [];

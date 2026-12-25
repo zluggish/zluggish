@@ -33,6 +33,8 @@ lint:
   - 'server/**'
   - 'web/**'
   - 'i18n/**'
+  - 'scripts/**'
+  - 'sites/**'
   - 'package.json'
   - 'pnpm-lock.yaml'
   - 'pnpm-workspace.yaml'

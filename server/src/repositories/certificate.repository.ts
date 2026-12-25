@@ -1,4 +1,5 @@
 import { t } from '#src/i18n/index';
+import type { ApkSigner } from '#src/repositories/apk.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { existsSync, readFileSync } from 'node:fs';
@@ -105,13 +106,11 @@ function subjectPublicKey(spki: Uint8Array) {
 }
 
 const certificatePem = (der: Uint8Array) =>
-  t('begin_certificate_end_certificate', {
-    value1: (
-      Buffer.from(der)
-        .toString('base64')
-        .match(/.{1,64}/g) ?? []
-    ).join('\n'),
-  });
+  `-----BEGIN CERTIFICATE-----\n${(
+    Buffer.from(der)
+      .toString('base64')
+      .match(/.{1,64}/g) ?? []
+  ).join('\n')}\n-----END CERTIFICATE-----\n`;
 
 export class CertificateRepository {
   constructor(
@@ -119,12 +118,35 @@ export class CertificateRepository {
     private readonly files = new AssetFiles(),
   ) {}
 
-  async create(request: CertificateRequest): Promise<CertificateMaterial> {
+  create(request: CertificateRequest) {
+    return this.issue(request, {
+      commonName: zwiftHosts[0],
+      notBefore: new Date(Math.floor(request.now.getTime() / 1000) * 1000 - 5 * 60_000),
+      extensions: (keyId) => [
+        extension('2.5.29.37', sequence(oid('1.3.6.1.5.5.7.3.1'))),
+        extension('2.5.29.17', sequence(...zwiftHosts.map((host) => element(0x82, Buffer.from(host, 'ascii'))))),
+        extension('2.5.29.14', octets(keyId)),
+        extension('2.5.29.35', sequence(element(0x80, keyId))),
+      ],
+    });
+  }
+
+  createApkSigner(request: CertificateRequest) {
+    return this.issue(request, {
+      commonName: 'Zwift Companion signer',
+      notBefore: request.now,
+      extensions: (keyId) => [extension('2.5.29.14', octets(keyId))],
+    });
+  }
+
+  private async issue(
+    request: CertificateRequest,
+    profile: { commonName: string; notBefore: Date; extensions: (keyId: Buffer) => Array<Buffer> },
+  ): Promise<CertificateMaterial> {
     const { publicKey, privateKey } = await this.crypto.generateEcKeyPair();
     const keyId = this.crypto.sha1(subjectPublicKey(publicKey));
     const serial = this.crypto.randomBytes(16);
     serial[0] = (serial[0] ?? 0) & 0x7f;
-    const notBefore = new Date(Math.floor(request.now.getTime() / 1000) * 1000 - 5 * 60_000);
     const notAfter = new Date(request.now);
     notAfter.setUTCFullYear(notAfter.getUTCFullYear() + request.years);
     const signature = sequence(oid('1.2.840.10045.4.3.2'));
@@ -132,7 +154,7 @@ export class CertificateRepository {
     const name = sequence(
       attribute('2.5.4.10', 'Zluggish'),
       attribute('2.5.4.11', `Zluggish server ${request.serverId}`),
-      attribute('2.5.4.3', zwiftHosts[0]),
+      attribute('2.5.4.3', profile.commonName),
     );
 
     const tbs = sequence(
@@ -140,19 +162,10 @@ export class CertificateRepository {
       integer(serial),
       signature,
       name,
-      sequence(time(notBefore), time(notAfter)),
+      sequence(time(profile.notBefore), time(notAfter)),
       name,
       publicKey,
-      explicit(
-        3,
-        sequence(
-          extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true),
-          extension('2.5.29.37', sequence(oid('1.3.6.1.5.5.7.3.1'))),
-          extension('2.5.29.17', sequence(...zwiftHosts.map((host) => element(0x82, Buffer.from(host, 'ascii'))))),
-          extension('2.5.29.14', octets(keyId)),
-          extension('2.5.29.35', sequence(element(0x80, keyId))),
-        ),
-      ),
+      explicit(3, sequence(extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true), ...profile.extensions(keyId))),
     );
 
     const certificate = sequence(tbs, signature, bits(this.crypto.signEcdsaSha256(tbs, privateKey)));
@@ -160,38 +173,28 @@ export class CertificateRepository {
     return { cert: certificatePem(certificate), key: privateKey };
   }
 
-  async createApkSigner(request: CertificateRequest): Promise<CertificateMaterial> {
-    const { publicKey, privateKey } = await this.crypto.generateEcKeyPair();
-    const keyId = this.crypto.sha1(subjectPublicKey(publicKey));
-    const serial = this.crypto.randomBytes(16);
-    serial[0] = (serial[0] ?? 0) & 0x7f;
-    const notAfter = new Date(request.now);
-    notAfter.setUTCFullYear(notAfter.getUTCFullYear() + request.years);
-    const signature = sequence(oid('1.2.840.10045.4.3.2'));
+  async apkSigner(path: string): Promise<{ signer: ApkSigner; created: boolean }> {
+    const stored = this.read(path);
+    const material =
+      stored ??
+      (await this.createApkSigner({
+        serverId: this.crypto.randomBytes(6).toString('hex'),
+        years: 50,
+        now: new Date(),
+      }));
 
-    const name = sequence(
-      attribute('2.5.4.10', 'Zluggish'),
-      attribute('2.5.4.11', `Zluggish server ${request.serverId}`),
-      attribute('2.5.4.3', 'Zwift Companion signer'),
-    );
+    if (!stored) {
+      await this.write(path, material);
+    }
 
-    const tbs = sequence(
-      explicit(0, integer(Buffer.from([2]))),
-      integer(serial),
-      signature,
-      name,
-      sequence(time(request.now), time(notAfter)),
-      name,
-      publicKey,
-      explicit(
-        3,
-        sequence(extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true), extension('2.5.29.14', octets(keyId))),
-      ),
-    );
-
-    const certificate = sequence(tbs, signature, bits(this.crypto.signEcdsaSha256(tbs, privateKey)));
-
-    return { cert: certificatePem(certificate), key: privateKey };
+    return {
+      signer: {
+        key: material.key,
+        certificate: Buffer.from(material.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
+        publicKey: this.crypto.certificatePublicKey(material.cert),
+      },
+      created: !stored,
+    };
   }
 
   read(path: string): CertificateMaterial | null {

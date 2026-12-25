@@ -366,7 +366,7 @@
               >
               {@render addToGroup(
                 `email-${row.email}`,
-                t('access_add_email_to_group', { value1: row.email }),
+                t('access_add_rider_to_group', { value1: row.email }),
                 (group) => addEmail(group, row.email),
               )}
             </li>

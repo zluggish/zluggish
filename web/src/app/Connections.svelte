@@ -149,7 +149,7 @@
         throw error;
       }
 
-      message = t('garmin_setting_saved');
+      message = t('garmin_photos_setting_saved');
     });
   }
 
@@ -168,7 +168,7 @@
   let pressedBackdrop = false;
 
   const integrations: Array<{ name: Integration; title: string }> = [
-    { name: 'strava', title: t('connections_strava_title') },
+    { name: 'strava', title: t('strava') },
     { name: 'garmin', title: t('connections_garmin_title') },
     { name: 'intervals', title: t('intervals_icu') },
     { name: 'kondis', title: t('kondis') },
@@ -376,7 +376,7 @@
         throw error;
       }
 
-      message = t('kondis_upload_saved');
+      message = t('intervals_upload_saved');
     });
   }
 
@@ -541,9 +541,9 @@
       required={!connections![name].saved || connections![name].unreadable}
       maxlength={10000}
       hint={connections![name].unreadable
-        ? 'The saved credentials cannot be read. Enter them again.'
+        ? t('connections_credentials_unreadable_hint')
         : connections![name].saved
-          ? 'Leave blank to keep the saved secret.'
+          ? t('connections_secret_keep_hint')
           : undefined}
     />
     <button disabled={busy}>{t('save_credentials')}</button>
@@ -571,7 +571,7 @@
             <div
               class="confirm"
               role="group"
-              aria-label={`Remove ${item.label}`}
+              aria-label={t('connections_remove_label', { value1: item.label })}
               onkeydown={(event) => {
                 if (event.key !== 'Escape') return;
                 event.preventDefault();
@@ -673,7 +673,7 @@
             <ol>
               <li>
                 {t('open')}
-                <a href="https://www.strava.com" target="_blank" rel="noreferrer">{t('connections_strava_title')}</a>
+                <a href="https://www.strava.com" target="_blank" rel="noreferrer">{t('strava')}</a>
                 {t('sign_in_hint_suffix')}
               </li>
               <li>
@@ -697,7 +697,7 @@
               void run(async () => {
                 await api(ignored, '/api/me/connections/strava/cookie', 'PUT', { cookie });
                 cookie = '';
-                message = 'Session cookie saved.';
+                message = t('connections_strava_cookie_saved');
                 await testCookie();
               });
             }}
@@ -709,7 +709,9 @@
               password
               required
               maxlength={10000}
-              hint={connections.strava.cookie ? 'Saved. Paste a new one to replace it.' : 'Treat it like a password.'}
+              hint={connections.strava.cookie
+                ? t('connections_strava_cookie_replace_hint')
+                : t('connections_strava_cookie_secret_hint')}
             />
             <button disabled={busy}
               >{cookieStatus === 'checking' ? t('testing_session') : t('save_session_cookie')}</button
@@ -805,7 +807,7 @@
         {@render credentials('kondis')}
         <label class="check"
           ><input type="checkbox" bind:checked={kondisUpload} disabled={busy} onchange={saveKondisUpload} />
-          {t('kondis_upload_activities')}</label
+          {t('intervals_upload_activities')}</label
         >
         <div class="actions">
           <button disabled={busy || !connections.kondis.saved} onclick={testKondis}>{t('test_connection')}</button>
@@ -831,7 +833,7 @@
             event.preventDefault();
             void run(async () => {
               await save();
-              message = 'Export folder saved.';
+              message = t('connections_export_folder_saved');
             });
           }}
         >

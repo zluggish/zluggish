@@ -1,5 +1,5 @@
 import { StravaMethod } from '#src/enum';
-import { IntBetween, strict } from '#src/schema';
+import { IntBetween, normalized, strict, Text } from '#src/schema';
 import { Schema } from 'effect';
 
 export const overrideSchema = Schema.Struct({
@@ -11,7 +11,7 @@ export const overrideSchema = Schema.Struct({
   'uploads.garmin.photos.enabled': Schema.optional(Schema.Boolean),
   'uploads.garmin.device.enabled': Schema.optional(Schema.Boolean),
   'devices.zwiftClick.enabled': Schema.optional(Schema.Boolean),
-  'workouts.trainingpeaks.bridgeFolder': Schema.optional(Schema.String),
+  'workouts.trainingpeaks.bridgeFolder': Schema.optional(normalized((value) => (value.trim() ? value : ''), Text)),
 });
 
 export type Overrides = typeof overrideSchema.Type;

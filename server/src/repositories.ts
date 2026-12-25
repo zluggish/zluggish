@@ -32,9 +32,10 @@ import { SocialRepository } from '#src/repositories/social.repository';
 import { StorageRepository } from '#src/repositories/storage.repository';
 import { StravaRepository } from '#src/repositories/strava.repository';
 import { StreakRepository } from '#src/repositories/streak.repository';
+import { ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { UploadsRepository } from '#src/repositories/uploads.repository';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 export class Repositories {
   readonly loggingRepository = new LoggingRepository();
@@ -68,6 +69,8 @@ export class Repositories {
   readonly socialRepository: SocialRepository;
 
   readonly storageRepository: StorageRepository;
+
+  readonly toolchainRepository: ToolchainRepository;
 
   readonly uploadsRepository: UploadsRepository;
 
@@ -129,6 +132,7 @@ export class Repositories {
     this.recordsRepository = new RecordsRepository(this.db);
     this.socialRepository = new SocialRepository(this.db);
     this.storageRepository = new StorageRepository(this.db);
+    this.toolchainRepository = new ToolchainRepository(resolve(dirname(storage), 'tools'));
     this.uploadsRepository = new UploadsRepository(this.db);
     this.completionRepository = new Completions(this.db);
     this.cryptoRepository = new CryptoRepository();

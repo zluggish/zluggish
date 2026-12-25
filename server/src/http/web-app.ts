@@ -249,7 +249,7 @@ export function createWebApp(runtime: HttpRuntime) {
       const limit = attempts.get(key) ?? { count: 0, until: now + 60_000 };
 
       if (limit.count >= 10 || attempts.size >= 10_000) {
-        return c.json({ message: t('web_app_retry_later') }, 429);
+        return c.json({ message: t('management_retry_later') }, 429);
       }
       limit.count++;
       attempts.set(key, limit);
@@ -1414,7 +1414,7 @@ export function createWebApp(runtime: HttpRuntime) {
   }
   app.onError((error, c) => {
     if (Schema.isSchemaError(error)) {
-      return c.json({ message: t('web_app_validation_error'), fieldErrors: fieldErrors(error) }, 400);
+      return c.json({ message: t('form_validation_error'), fieldErrors: fieldErrors(error) }, 400);
     }
 
     if (error instanceof HTTPException) {

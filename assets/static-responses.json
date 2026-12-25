@@ -585,15 +585,5 @@
     "mode": "text",
     "status": 404,
     "authenticated": false
-  },
-  {
-    "methods": [
-      "POST"
-    ],
-    "path": "/auth/rb_bf03269xbi",
-    "body": "OK(Java)",
-    "mode": "text",
-    "status": 200,
-    "authenticated": false
   }
 ]

@@ -4,7 +4,9 @@ import { DocumentsService } from '#src/services/documents.service';
 import { immediate } from '#src/db/transaction';
 import { JobError } from '#src/errors';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
+import { AppReleaseRepository } from '#src/repositories/app-release.repository';
 import { JobsRepository } from '#src/repositories/jobs.repository';
+import { AppReleasesService } from '#src/services/app-releases.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { activityFolderOf, binary, mediumFixture } from '#tests/medium/support';
@@ -343,6 +345,35 @@ for (const replaced of [false, true]) {
     assert.equal(renew.mock.callCount(), 1, 'cleanup removes the timer');
   });
 }
+
+await test('release checks keep one queued job, also when a database already holds several', async (t) => {
+  const f = await mediumFixture(t);
+  const repository = f.accounts.repositories.jobsRepository;
+  const feed = t.mock.method(AppReleaseRepository.prototype, 'apkmirror', () => Promise.resolve(null));
+  t.mock.method(AppReleaseRepository.prototype, 'apkpure', () => Promise.resolve(null));
+  const apps = 2;
+  const drain = () => f.effects.runPromise(JobsService.use((service) => service.drain()));
+  await f.effects.runPromise(AppReleasesService.use((service) => service.setEnabled(true)));
+
+  for (let checkAt = 1; checkAt <= 4; checkAt++) {
+    repository.enqueue('app_release_check', { checkAt });
+  }
+  await drain();
+  assert.equal(feed.mock.callCount(), apps, 'the queued duplicates run one check');
+  assert.equal(repository.pending('app_release_check'), 1);
+
+  for (let manual = 0; manual < 3; manual++) {
+    await f.effects.runPromise(AppReleasesService.use((service) => service.check()));
+  }
+  assert.equal(feed.mock.callCount(), 4 * apps);
+  assert.equal(repository.pending('app_release_check'), 1);
+
+  f.accounts.db.exec('UPDATE job SET next_run_at=0');
+  await drain();
+  assert.equal(feed.mock.callCount(), 4 * apps, 'a job that comes due within a day of the last check does not check');
+  const next = repository.list('app_release_check').find((job) => job.state === 'queued');
+  assert.ok(next && next.next_run_at > Date.now() + 23 * 60 * 60 * 1000);
+});
 
 await test('a kicked poll contains database errors and can poll again', async (t) => {
   const f = await mediumFixture(t);

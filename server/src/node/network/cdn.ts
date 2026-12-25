@@ -1,4 +1,4 @@
-import { launcherAssetRoutes } from '#src/http/routes/assets';
+import { inside, launcherAssetRoutes } from '#src/http/routes/assets';
 import type { Runtime } from '#src/http/runtime';
 import { startHttp } from '#src/node/network/http';
 import { fetchCdn } from '#src/node/network/proxy';
@@ -61,14 +61,13 @@ export function createCdn(runtime: Runtime) {
       return c.body(xml, 200, { 'Content-Type': 'text/xml' });
     }
 
-    const file = resolve(root, `.${decodeURIComponent(path)}`);
-    const localPath = relative(root, file);
+    const file = inside(root, path);
 
-    if (localPath.startsWith('..')) {
+    if (!file) {
       return c.notFound();
     }
 
-    const normalized = `/${localPath.replaceAll(sep, '/')}`;
+    const normalized = `/${relative(root, file).replaceAll(sep, '/')}`;
     const updatePath = normalized.toLowerCase();
 
     const isUpdate =

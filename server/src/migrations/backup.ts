@@ -1,38 +1,36 @@
 import { t } from '#src/i18n/index';
 import { archiveSuffix, compressBackup, withBackupDirectory } from '#src/migrations/backup-archive';
 import {
+  abandonedStage,
   backupDirectory,
   backupManifest,
   backupPath,
   excludedStorageEntry,
   legacyDatabases,
-  nightlyBackupTimestamp,
+  nightlyArchive,
 } from '#src/migrations/backup-paths';
 import { BackupSnapshotWorker } from '#src/migrations/backup-snapshot-worker';
 import { ConfigError } from '#src/config/index';
 import { configureConnection, SCHEMA_VERSION } from '#src/db/open';
-import { StorageFile } from '#src/migrations/storage';
+import { removeAbandonedStages, removeDatabase, StorageFile, syncFile } from '#src/migrations/storage';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
-import { SystemFlag } from '#src/repositories/system-flag.repository';
-import {
-  closeSync,
-  copyFileSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { AssetFiles } from '#src/repositories/files.repository';
+import { LockRepository } from '#src/repositories/lock.repository';
+import { SystemFlag, SystemFlagsRepository } from '#src/repositories/system-flag.repository';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { Schema } from 'effect';
 
 const crypto = new CryptoRepository();
+
+const files = new AssetFiles();
+
+const SqliteError = { Corrupt: 11, NotADatabase: 26 } as const;
+
+const hasSqliteCode = Schema.is(Schema.Struct({ errcode: Schema.Int }));
+
 const CONFIG = 'config';
 const RESTORING = 'zluggish.db.restoring';
 
@@ -43,27 +41,6 @@ const manifestSchema = Schema.Struct({
   config: Schema.NullOr(Schema.String),
   checksums: Schema.Record(Schema.String, Schema.String),
 });
-
-function sync(path: string, flags = 'r+') {
-  if (process.platform === 'win32' && flags === 'r') {
-    return;
-  }
-  const fd = openSync(path, flags);
-
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function writeDurable(path: string, data: string) {
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, data, { mode: 0o600 });
-  sync(temporary);
-  renameSync(temporary, path);
-  sync(dirname(path), 'r');
-}
 
 async function flush(path: string, directory = false) {
   if (process.platform === 'win32' && directory) {
@@ -245,19 +222,18 @@ export async function publishBackup(
   assertCurrent: () => void,
 ) {
   const directory = backupDirectory(storage);
-  const target = backupPath(directory, name);
-  const archive = target + archiveSuffix;
+  const archive = backupPath(directory, name) + archiveSuffix;
   await mkdir(directory, { recursive: true, mode: 0o700 });
 
   const stagingPrefix = `.${name}.tmp-`;
 
   for (const entry of await readdir(directory)) {
-    if (entry.startsWith(stagingPrefix) && entry.length === stagingPrefix.length + 6) {
+    if (abandonedStage.test(entry) || (entry.startsWith(stagingPrefix) && entry.length === stagingPrefix.length + 6)) {
       await rm(resolve(directory, entry), { recursive: true, force: true });
     }
   }
 
-  if (!existsSync(archive) && !existsSync(resolve(target, backupManifest))) {
+  if (!existsSync(archive)) {
     const stage = await mkdtemp(resolve(directory, stagingPrefix));
 
     try {
@@ -295,6 +271,10 @@ export async function backupStorageArchive(storage: string, output: string, conf
   if (existsSync(output)) {
     throw new ConfigError(t('backup_exists'));
   }
+
+  if (resolve(directory) === backupDirectory(storage)) {
+    removeAbandonedStages(directory);
+  }
   const stage = await mkdtemp(resolve(directory, '.backup-'));
 
   try {
@@ -311,24 +291,15 @@ export async function backupStorageArchive(storage: string, output: string, conf
 
 export async function pruneNightlyBackups(storage: string) {
   const directory = backupDirectory(storage);
-  const entries = await readdir(directory, { withFileTypes: true });
+  const entries = await readdir(directory);
 
-  const nightly: Array<{ name: string; timestamp: string }> = [];
+  const nightly = entries
+    .filter((name) => nightlyArchive.test(name))
+    .toSorted()
+    .toReversed();
 
-  for (const entry of entries) {
-    const archive = entry.isFile() && entry.name.endsWith(archiveSuffix);
-    const name = archive ? entry.name.slice(0, -archiveSuffix.length) : entry.name;
-    const timestamp = nightlyBackupTimestamp(name);
-
-    if (timestamp && (archive || (entry.isDirectory() && existsSync(resolve(directory, name, backupManifest))))) {
-      nightly.push({ name: entry.name, timestamp });
-    }
-  }
-
-  nightly.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-
-  for (const { name } of nightly.slice(10)) {
-    await rm(resolve(directory, name), { recursive: true, force: true });
+  for (const name of nightly.slice(10)) {
+    await rm(resolve(directory, name), { force: true });
   }
 
   await flush(directory, true);
@@ -382,12 +353,37 @@ function validateBackup(input: string) {
   return manifest;
 }
 
+function isDamaged(error: unknown) {
+  if (!hasSqliteCode(error)) {
+    return false;
+  }
+  const code = error.errcode % 256;
+
+  return code === SqliteError.Corrupt || code === SqliteError.NotADatabase;
+}
+
+function setAside(path: string) {
+  const aside = `${path}.damaged-${new Date().toISOString().replaceAll(/[:.]/g, '-')}`;
+
+  for (const suffix of ['-wal', '-shm', '-journal', '']) {
+    if (existsSync(`${path}${suffix}`)) {
+      renameSync(`${path}${suffix}`, `${aside}${suffix}`);
+    }
+  }
+  files.syncDirectory(dirname(path));
+
+  return aside;
+}
+
 function closeCurrent(storage: string) {
   const path = resolve(storage, StorageFile.Database);
 
   if (!existsSync(path)) {
-    return;
+    setAside(path);
+
+    return null;
   }
+  let damaged = false;
   const db = new DatabaseSync(path);
 
   try {
@@ -399,8 +395,19 @@ function closeCurrent(storage: string) {
       throw new ConfigError(t('backup_database_busy'));
     }
     db.exec('PRAGMA journal_mode=DELETE');
+  } catch (error) {
+    if (!isDamaged(error)) {
+      throw error;
+    }
+    damaged = true;
   } finally {
     db.close();
+  }
+
+  if (damaged) {
+    new LockRepository().assertDatabaseUnused(path);
+
+    return setAside(path);
   }
 
   if (existsSync(`${path}-wal`) && statSync(`${path}-wal`).size > 0) {
@@ -409,6 +416,8 @@ function closeCurrent(storage: string) {
 
   rmSync(`${path}-wal`, { force: true });
   rmSync(`${path}-shm`, { force: true });
+
+  return null;
 }
 
 export function restoreStorage(
@@ -417,7 +426,7 @@ export function restoreStorage(
   config: string | null,
   reached: (step: 'marked' | 'prepared' | 'published' | 'copied') => void = () => {},
 ) {
-  withBackupDirectory(input, (directory) => restoreDirectory(storage, directory, config, reached, input));
+  return withBackupDirectory(input, (directory) => restoreDirectory(storage, directory, config, reached, input));
 }
 
 function restoreDirectory(
@@ -429,35 +438,31 @@ function restoreDirectory(
 ) {
   const manifest = validateBackup(directory);
   mkdirSync(storage, { recursive: true });
-  writeDurable(
+  files.writeDurable(
     resolve(storage, StorageFile.RestoreMarker),
     `${JSON.stringify({ input, started: new Date().toISOString() })}\n`,
+    true,
   );
   reached('marked');
 
   const restoring = resolve(storage, RESTORING);
-
-  for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    rmSync(`${restoring}${suffix}`, { force: true });
-  }
+  removeDatabase(restoring);
   copyFileSync(resolve(directory, StorageFile.Database), restoring);
   const db = new DatabaseSync(restoring);
 
   try {
     db.exec('PRAGMA synchronous=FULL');
-    db.prepare(
-      'INSERT INTO system_flag (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value',
-    ).run(SystemFlag.UploadPause, `restore ${manifest.created}`);
+    new SystemFlagsRepository(db).set(SystemFlag.UploadPause, `restore ${manifest.created}`);
     db.exec('PRAGMA journal_mode=DELETE');
   } finally {
     db.close();
   }
 
-  sync(restoring);
+  syncFile(restoring);
   reached('prepared');
-  closeCurrent(storage);
+  const damaged = closeCurrent(storage);
   renameSync(restoring, resolve(storage, StorageFile.Database));
-  sync(storage, 'r');
+  files.syncDirectory(storage);
   reached('published');
 
   for (const name of Object.keys(manifest.checksums)) {
@@ -467,19 +472,21 @@ function restoreDirectory(
     const target = resolve(storage, name);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(resolve(directory, name), target);
-    sync(target);
+    syncFile(target);
     reached('copied');
   }
 
   if (config && manifest.config) {
     copyFileSync(resolve(directory, CONFIG, manifest.config), config);
-    sync(config);
+    syncFile(config);
   }
 
   rmSync(resolve(storage, StorageFile.SecretKey), { force: true });
-  sync(storage, 'r');
+  files.syncDirectory(storage);
   rmSync(resolve(storage, StorageFile.RestoreMarker));
-  sync(storage, 'r');
+  files.syncDirectory(storage);
+
+  return damaged;
 }
 
 export function pauseUploads(storage: string, reason: string) {
@@ -487,9 +494,7 @@ export function pauseUploads(storage: string, reason: string) {
 
   try {
     configureConnection(db);
-    db.prepare(
-      'INSERT INTO system_flag (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value',
-    ).run(SystemFlag.UploadPause, reason);
+    new SystemFlagsRepository(db).set(SystemFlag.UploadPause, reason);
   } finally {
     db.close();
   }

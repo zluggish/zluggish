@@ -15,7 +15,7 @@ import { binaryManifest, zip } from '#tests/support/apk';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
@@ -182,6 +182,51 @@ await test('Android build preparation owns admission and releases it on failure'
   }
   const upload = await android.begin('rider', 'game.apkm', 1);
   await android.cancel('rider', upload.id);
+});
+
+await test('a certificate rotated during a build or an upload rebuilds the app once afterwards', async (t) => {
+  const fixture = runtimeFixture(t);
+  const tls = fixture.effects.runSync(TlsService);
+  await fixture.effects.runPromise(tls.start());
+  const android = fixture.effects.runSync(ZwiftAndroidService);
+  const folder = resolve(fixture.config.storageDir, 'zwift-android');
+  const original = resolve(folder, 'originals', crypto.randomUUID());
+  await mkdir(original, { recursive: true });
+  await writeFile(resolve(original, 'name'), 'game.apkm');
+  await writeFile(resolve(original, 'upload'), 'game');
+  await writeFile(resolve(folder, 'zwift-zluggish.apk'), 'app');
+  await writeFile(
+    resolve(folder, 'zwift.json'),
+    JSON.stringify({ versionName: '1', versionCode: 1, bytes: 3, createdAt: '', certificate: 'old' }),
+  );
+  t.mock.method(ToolchainRepository.prototype, 'state', () =>
+    Promise.resolve({ java: null, memory: null, editor: false, downloadBytes: 0, supported: true }),
+  );
+  const held = Promise.withResolvers<never>();
+  const builds = t.mock.method(ApkRepository.prototype, 'extractZwiftObb', () => held.promise);
+  const settled = async (count: number) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const { activity } = await android.adminStatus();
+
+      if (builds.mock.callCount() >= count && activity?.state === 'failed') {
+        break;
+      }
+      await sleep(10);
+    }
+    await sleep(100);
+    assert.equal(builds.mock.callCount(), count);
+  };
+
+  await android.rebuild();
+  await fixture.effects.runPromise(tls.rotate(crypto.randomUUID()));
+  held.reject(new Error('The build stopped'));
+  await settled(2);
+
+  const upload = await android.begin('rider', 'game.apkm', 1);
+  await fixture.effects.runPromise(tls.rotate(crypto.randomUUID()));
+  assert.equal(builds.mock.callCount(), 2);
+  await android.cancel('rider', upload.id);
+  await settled(3);
 });
 
 await test('the server builds a Zwift download only when Zwift signed every APK in it', async (t) => {

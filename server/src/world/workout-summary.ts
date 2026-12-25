@@ -35,6 +35,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
+  parseTagValue: false,
 });
 
 type Attributes = Record<string, string>;
@@ -204,19 +205,20 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
 }
 
 function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
-  const total = segments.reduce((sum, segment) => sum + segment.duration, 0);
-  const series = Array.from<number>({ length: total });
-  let start = 0;
+  const series: Array<number> = [];
+  let elapsed = 0;
 
   for (const segment of segments) {
     const span = segment.to - segment.from;
 
-    for (let second = 0; second < segment.duration; second += 1) {
-      const progress = span === 0 ? 0 : (second + 0.5) / segment.duration;
+    elapsed += segment.duration;
+    const seconds = Math.round(elapsed) - series.length;
 
-      series[start + second] = segment.from + span * progress;
+    for (let second = 0; second < seconds; second += 1) {
+      const progress = span === 0 ? 0 : (second + 0.5) / seconds;
+
+      series.push(segment.from + span * progress);
     }
-    start += segment.duration;
   }
 
   return series;
@@ -225,7 +227,7 @@ function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
 function zoneOf(fraction: number, limits: ReadonlyArray<number>): number {
   let zone = 0;
 
-  while (zone < limits.length && fraction >= (limits[zone] ?? Infinity)) {
+  while (zone < limits.length && fraction > (limits[zone] ?? Infinity)) {
     zone += 1;
   }
 
@@ -329,7 +331,7 @@ export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>
   const segments = raw.map((segment) => ({ ...segment, start: (start += segment.duration) - segment.duration }));
   const durationSeconds = start;
 
-  if (durationSeconds <= 0 || durationSeconds > MAX_DURATION_SECONDS) {
+  if (durationSeconds < 0.5 || durationSeconds > MAX_DURATION_SECONDS) {
     return null;
   }
 

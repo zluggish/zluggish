@@ -27,9 +27,6 @@
   const ordered = $derived([...(climbs ?? [])].sort((a, b) => ridden(b) - ridden(a)));
   const rides = $derived((climbs ?? []).reduce((sum, climb) => sum + climb.rides, 0));
 
-  const gradient = (climb: Climb) =>
-    climb.distanceKm && climb.elevationM !== null ? climb.elevationM / (climb.distanceKm * 10) : null;
-
   const plural = (count: number) => t('ride_count', { value1: count, value2: count === 1 ? t('ride') : t('rides') });
 
   const tabLabel = (tab: CategoryTab): string => {
@@ -150,7 +147,6 @@
 
     <ul class="panel" id="climb-list">
       {#each filtered as climb (climb.road)}
-        {@const grade = gradient(climb)}
         {@const isOpen = expanded.has(climb.road)}
         <li>
           <div class="row">
@@ -175,8 +171,8 @@
                 {#if climb.profileSource === 'imported'}
                   <span class="tag">{t('climb_real_profile')}</span>
                 {/if}
-                {#if climb.distanceKm !== null && grade !== null}
-                  <p>{t('km_at', { value1: climb.distanceKm, value2: grade.toFixed(1) })}</p>
+                {#if climb.distanceKm !== null && climb.avgGradePct !== null}
+                  <p>{t('km_at', { value1: climb.distanceKm, value2: climb.avgGradePct.toFixed(1) })}</p>
                 {/if}
               </button>
             </div>

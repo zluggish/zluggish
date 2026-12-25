@@ -54,10 +54,6 @@ export function FiniteAbove(minimum: number) {
   return Schema.Finite.check(Schema.isGreaterThan(minimum));
 }
 
-export function FiniteFrom(minimum: number) {
-  return Schema.Finite.check(Schema.isGreaterThanOrEqualTo(minimum));
-}
-
 export interface SchemaProblem {
   readonly path: string;
   readonly message: string;

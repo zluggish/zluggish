@@ -15,13 +15,13 @@ await test('presence and cleanup use different strict protocol-time boundaries',
 
 await test('relay connection events preserve implicit sequences and reset only on connection changes', () => {
   const relay = new Relay(Buffer.alloc(16));
-  relay.acceptUdp(7, 7, 42);
+  relay.acceptUdp(7, 42);
   assert.equal(relay.udpRead, 43);
   assert.equal(relay.nextUdp(), 0);
-  relay.acceptUdp(7, 7);
+  relay.acceptUdp(7);
   assert.equal(relay.udpRead, 44);
   assert.equal(relay.nextUdp(), 1);
-  relay.acceptUdp(8, 8, 0);
+  relay.acceptUdp(8, 0);
   assert.equal(relay.nextUdp(), 0);
   relay.acceptTcp(8, true);
   assert.equal(relay.tcpRead, 1);
@@ -44,20 +44,20 @@ await test('relay rejects TCP replay and preserves UDP nonce history across swit
   relay.acceptTcp(7, true);
   assert.equal(relay.nextTcp(), 0);
   assert.throws(() => relay.acceptTcp(7, true), /Reused/);
-  relay.acceptUdp(7, 7, 42);
+  relay.acceptUdp(7, 42);
   assert.equal(relay.nextUdp(), 0);
-  assert.throws(() => relay.acceptUdp(7, 7, 42), /Replayed/);
-  relay.acceptUdp(8, 8, 0);
+  assert.throws(() => relay.acceptUdp(7, 42), /Replayed/);
+  relay.acceptUdp(8, 0);
   assert.equal(relay.nextUdp(), 0);
-  relay.acceptUdp(7, 7, 43);
+  relay.acceptUdp(7, 43);
   assert.equal(relay.nextUdp(), 1);
   const restarted = new Relay(key);
   restarted.protect(saved, () => {});
   assert.throws(() => restarted.acceptTcp(7, true), /Reused/);
   restarted.acceptTcp(8, true);
   assert.equal(restarted.nextTcp(), 0);
-  assert.throws(() => restarted.acceptUdp(7, 7, 43), /Replayed/);
-  restarted.acceptUdp(7, 7, 44);
+  assert.throws(() => restarted.acceptUdp(7, 43), /Replayed/);
+  restarted.acceptUdp(7, 44);
   assert.equal(restarted.nextUdp(), 2);
 });
 
@@ -70,13 +70,13 @@ await test('relay refuses new connection identifiers past the per-key limit and 
   const relay = new Relay(Buffer.alloc(16));
   relay.protect(history, () => saves++);
   assert.throws(() => relay.acceptTcp(RELAY_CONNECTION_LIMIT, true), RelayLimitError);
-  assert.throws(() => relay.acceptUdp(RELAY_CONNECTION_LIMIT, RELAY_CONNECTION_LIMIT, 0), RelayLimitError);
+  assert.throws(() => relay.acceptUdp(RELAY_CONNECTION_LIMIT, 0), RelayLimitError);
   assert.equal(saves, 0);
   assert.equal(history.tcp.length, RELAY_CONNECTION_LIMIT);
   assert.equal(history.udp.length, RELAY_CONNECTION_LIMIT);
   assert.throws(() => relay.acceptTcp(3, true), /Reused/);
-  assert.throws(() => relay.acceptUdp(3, 3, 0), /Replayed/);
-  relay.acceptUdp(3, 3, 1);
+  assert.throws(() => relay.acceptUdp(3, 0), /Replayed/);
+  relay.acceptUdp(3, 1);
   assert.equal(relay.nextUdp(), 0);
   assert.equal(saves, 2);
 });
@@ -84,7 +84,7 @@ await test('relay refuses new connection identifiers past the per-key limit and 
 await test('relay fails closed after persistence failure and before counter wrap', () => {
   const relay = new Relay(Buffer.alloc(16));
   relay.protect({ tcp: [], udp: [[7, 0, 2 ** 32]] }, () => {});
-  relay.acceptUdp(7, 7, 1);
+  relay.acceptUdp(7, 1);
   assert.throws(() => relay.nextUdp(), /exhausted/);
   relay.acceptTcp(7, true);
   relay.tcpWrite = 2 ** 32;
@@ -94,7 +94,38 @@ await test('relay fails closed after persistence failure and before counter wrap
   });
   assert.throws(() => relay.acceptTcp(8, true), /disk failed/);
   assert.throws(() => relay.nextTcp(), /exhausted/);
-  assert.throws(() => relay.acceptUdp(8, 8, 0), /persistence failed/);
+  assert.throws(() => relay.acceptUdp(8, 0), /disk failed/);
+});
+
+await test('relay resumes after a failed save without reusing or accepting a nonce twice', () => {
+  let broken = false;
+  let saved = '';
+  const relay = new Relay(Buffer.alloc(16));
+  relay.protect({ tcp: [], udp: [] }, (history) => {
+    if (broken) {
+      throw new Error('disk failed');
+    }
+    saved = JSON.stringify(history);
+  });
+  relay.acceptTcp(7, true);
+  relay.acceptUdp(7, 0);
+  assert.equal(relay.nextUdp(), 0);
+
+  broken = true;
+  assert.throws(() => relay.acceptUdp(7, 1), /disk failed/);
+  assert.throws(() => relay.nextUdp(), /disk failed/);
+  assert.throws(() => relay.acceptTcp(8, true), /disk failed/);
+  assert.throws(() => relay.nextTcp());
+
+  broken = false;
+  assert.throws(() => relay.acceptUdp(7, 1), /Replayed/);
+  assert.throws(() => relay.acceptTcp(8, true), /Reused/);
+  assert.throws(() => relay.nextTcp());
+  relay.acceptUdp(7, 2);
+  assert.equal(relay.nextUdp(), 2);
+  relay.acceptTcp(9, true);
+  assert.equal(relay.nextTcp(), 0);
+  assert.equal(saved, JSON.stringify({ tcp: [7, 8, 9], udp: [[7, 2, 3]] }));
 });
 
 await test('responses split nearby riders at the same boundaries as re-encoding each packet', () => {

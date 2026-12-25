@@ -63,7 +63,7 @@ export interface LoadedConfig {
 
 export interface LoadOptions {
   path?: string;
-  storageDir?: string;
+  storageDir?: string | undefined;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -179,12 +179,7 @@ export async function loadConfig(options: LoadOptions = {}): Promise<LoadedConfi
     if (Predicate.isPromise(evaluated)) {
       throw new ConfigError(t('config_load_async_config_unsupported'));
     }
-    const parsed = decodeConfigInput(evaluated);
-
-    config = validateConfig({
-      ...parsed,
-      storageDir: options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? parsed.storageDir,
-    });
+    config = decodeConfigInput(evaluated);
   } catch (error) {
     if (error instanceof ConfigError) {
       throw error;
@@ -197,9 +192,11 @@ export async function loadConfig(options: LoadOptions = {}): Promise<LoadedConfi
 
   const relative = (p: string) => (p && !isAbsolute(p) ? resolve(dirname(path), p) : p);
 
+  const storageDir = options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? relative(config.storageDir);
+
   const resolved = validateConfig({
     ...config,
-    storageDir: resolve(options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? relative(config.storageDir)),
+    storageDir: storageDir.trim() && resolve(storageDir),
     ghosts: {
       ...config.ghosts,
       profileFile: relative(config.ghosts.profileFile),

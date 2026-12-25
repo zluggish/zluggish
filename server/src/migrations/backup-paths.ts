@@ -24,6 +24,7 @@ export function excludedStorageEntry(name: string) {
     ].includes(name) ||
     name.startsWith('zluggish.db.migrating') ||
     name.startsWith('zluggish.db.restoring') ||
+    name.startsWith('zluggish.db.damaged-') ||
     legacyDatabases.some((database) => ['-shm', '-wal', '-journal'].some((suffix) => name === database + suffix))
   );
 }
@@ -34,17 +35,9 @@ export function nightlyBackupName(date: Date) {
   return `${timestamp}Z-nightly`;
 }
 
-export function nightlyBackupTimestamp(name: string) {
-  const timestamp = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)-nightly$/.exec(name)?.[1];
+export const nightlyArchive = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-nightly\.tar\.gz$/;
 
-  if (timestamp) {
-    return timestamp;
-  }
-
-  const legacyDate = /^nightly-(\d{4}-\d{2}-\d{2})$/.exec(name)?.[1];
-
-  return legacyDate && `${legacyDate}T02-00-00Z`;
-}
+export const abandonedStage = /^\.(?:backup|migration)-[a-zA-Z\d]{6}$/;
 
 export function backupPath(directory: string, name: string) {
   if (name !== basename(name) || name === '' || name === '.' || name === '..') {

@@ -112,7 +112,7 @@
   {#if !failure}<SlowLoading />{/if}
 {:else if status.mode === 'legacy'}
   <section class="panel">
-    <p>{t('desktop_setup_certificate_shared_hint')}</p>
+    <p>{t('apps_certificate_shared_hint')}</p>
   </section>
 {/if}
 
@@ -146,7 +146,7 @@
     {/if}
   </section>
 {:else if status && installable && status.certificate && platform}
-  <section class="panel" aria-label={`${platform.name} setup steps`}>
+  <section class="panel" aria-label={t('desktop_setup_steps_label', { value1: platform.name })}>
     <ol class="walk">
       <li>
         <div class="setup-actions">

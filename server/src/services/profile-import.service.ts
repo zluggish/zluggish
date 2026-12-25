@@ -32,7 +32,7 @@ const make = Effect.gen(function* () {
     }
 
     if (world.active(rider.player_id)) {
-      throw new Error(t('profile_import_active_ride_blocked'));
+      throw new Error(t('web_profile_active_ride_blocked'));
     }
     let profile = null;
     const names: Array<ImportFile> = [];
@@ -156,7 +156,7 @@ const make = Effect.gen(function* () {
 
   const publish = Effect.fn('ImportsService.publish')(function* (rider: User, stage: string, keepName: boolean) {
     if (world.active(rider.player_id)) {
-      throw new Error(t('profile_import_active_ride_blocked'));
+      throw new Error(t('web_profile_active_ride_blocked'));
     }
 
     if (!accounts.identity(`${rider.player_id}:${rider.auth_version}`)) {

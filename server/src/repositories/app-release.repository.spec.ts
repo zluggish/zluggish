@@ -43,6 +43,10 @@ await test('keeps the version code an APKMirror title carries and decodes entiti
     publishedAt: '2026-11-18T19:56:05.000Z',
   });
   assert.equal(parseMirrorFeed('<rss><channel></channel></rss>'), null);
+  assert.equal(
+    parseMirrorFeed(item('Example &#9999999999; 1.2.3 by Example', 'https://example.test/', ''))?.versionName,
+    '1.2.3',
+  );
 });
 
 await test('reads the version and size from an APKPure download link', () => {

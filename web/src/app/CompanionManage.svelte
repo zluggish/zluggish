@@ -166,7 +166,7 @@
       admin = await api(companionAdminStatus, '/api/manage/companion');
       failure = '';
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('companion_build_load_error');
+      failure = error instanceof Error ? error.message : t('apps_companion_load_error');
     }
   }
 
@@ -428,8 +428,10 @@
             type="button"
             disabled={working}
             onclick={() =>
-              act(() => api(companionAdminStatus, '/api/manage/companion/pending', 'DELETE', {}), 'Upload discarded.')}
-            >{t('discard_upload')}</button
+              act(
+                () => api(companionAdminStatus, '/api/manage/companion/pending', 'DELETE', {}),
+                t('upload_discarded'),
+              )}>{t('discard_upload')}</button
           >
         {/if}
       </JobProgress>
@@ -517,7 +519,7 @@
             type="button"
             disabled={working || busy}
             onclick={() =>
-              act(() => api(companionAdminStatus, '/api/manage/companion/app', 'DELETE', {}), 'App removed.')}
+              act(() => api(companionAdminStatus, '/api/manage/companion/app', 'DELETE', {}), t('app_removed'))}
             >{t('app_remove_action')}</button
           >
         {/if}

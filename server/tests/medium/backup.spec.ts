@@ -17,7 +17,7 @@ import { Schema } from 'effect';
 import { openDatabase } from '#src/db/open';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { backupStorage, backupStorageArchive, publishBackup, restoreStorage } from '#src/migrations/backup';
-import { StorageFile } from '#src/migrations/storage';
+import { backupLegacyStorage, StorageFile } from '#src/migrations/storage';
 import { AccountsService } from '#src/services/auth.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
@@ -26,9 +26,12 @@ import type { runtimeFixture } from '#tests/support/runtime';
 import { create } from '@bufbuild/protobuf';
 import { responseStatus } from '#tests/support/html';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 
@@ -234,6 +237,91 @@ await test('a changed backup file stops the restore before it changes storage', 
   assert.throws(() => restoreStorage(f.config.storageDir, backup, null), /missing or changed/);
 });
 
+for (const [damage, change] of [
+  ['an overwritten header', (data: Buffer) => data.fill('x', 0, 100)],
+  ['a truncated file', (data: Buffer) => data.subarray(0, 5000)],
+] as const) {
+  await test(`a restore replaces a database with ${damage} and keeps the damaged file`, async (t) => {
+    const { f, backup } = await backedUp(t);
+    const storage = f.config.storageDir;
+    const database = resolve(storage, StorageFile.Database);
+    f.accounts.close();
+    const damaged = change(readFileSync(database));
+    writeFileSync(database, damaged);
+
+    const kept = restoreStorage(storage, backup, null);
+    assert.ok(kept);
+    assert.ok(kept.startsWith(`${database}.damaged-`));
+    assert.deepEqual(readFileSync(kept), Buffer.from(damaged));
+    openDatabase(storage).close();
+  });
+}
+
+await test('a restore ignores the WAL of a database that was deleted by hand', async (t) => {
+  const { f, backup } = await backedUp(t);
+  const storage = f.config.storageDir;
+  const database = resolve(storage, StorageFile.Database);
+  const writer = new DatabaseSync(database);
+  writer.exec('PRAGMA wal_autocheckpoint=0; CREATE TABLE after_backup (id INTEGER)');
+  const wal = readFileSync(`${database}-wal`);
+  writer.close();
+  f.accounts.close();
+  rmSync(database);
+  writeFileSync(`${database}-wal`, wal);
+  assert.equal(restoreStorage(storage, backup, null), null);
+  const restored = new DatabaseSync(database);
+  t.after(() => restored.close());
+  assert.equal(existsSync(`${database}-wal`), false);
+  assert.equal(restored.prepare("SELECT 1 FROM sqlite_master WHERE name='after_backup'").get(), undefined);
+});
+
+await test('a restore leaves a damaged database alone while another process has it open', async (t) => {
+  const { f, backup } = await backedUp(t);
+  const storage = f.config.storageDir;
+  const database = resolve(storage, StorageFile.Database);
+  f.accounts.close();
+  const source =
+    "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.prepare('SELECT * FROM version').get(); console.log('open'); setInterval(() => db.isOpen, 1000);";
+  const child = spawn(process.execPath, ['-e', source, database], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  await once(child.stdout, 'data');
+  const damaged = readFileSync(database).fill('x', 0, 100);
+  writeFileSync(database, damaged);
+
+  assert.throws(() => restoreStorage(storage, backup, null), /database is busy/);
+  assert.deepEqual(readFileSync(database), damaged);
+
+  child.kill('SIGKILL');
+  await once(child, 'exit');
+  assert.ok(restoreStorage(storage, backup, null));
+  openDatabase(storage).close();
+});
+
+await test('a new backup removes the staging folders that a killed backup left behind', async (t) => {
+  const f = await mediumFixture(t);
+  const storage = f.config.storageDir;
+  const directory = backupDirectory(storage);
+  f.accounts.close();
+
+  const abandon = () => {
+    for (const name of ['.migration-a1B2c3', '.backup-a1B2c3']) {
+      mkdirSync(resolve(directory, name, 'snapshot'), { recursive: true });
+    }
+  };
+
+  abandon();
+  const migration = basename(backupLegacyStorage(storage, 'storage-v6'));
+  assert.deepEqual(readdirSync(directory), [migration]);
+
+  abandon();
+  await backupStorageArchive(storage, resolve(directory, 'offline.tar.gz'), null);
+  assert.deepEqual(readdirSync(directory).toSorted(), ['offline.tar.gz', migration]);
+
+  abandon();
+  await publishBackup(storage, null, 'manual', new AbortController().signal, () => {});
+  assert.deepEqual(readdirSync(directory).toSorted(), ['manual.tar.gz', 'offline.tar.gz', migration]);
+});
+
 for (const step of ['marked', 'prepared', 'published', 'copied'] as const) {
   await test(`a restore stopped after the ${step} step blocks startup until it runs again`, async (t) => {
     const { f, backup, cleanup } = await backedUp(t);
@@ -350,7 +438,6 @@ await test('nightly jobs run at 02:00 UTC, keep ten complete nights and leave ma
   f.effects.runSync(service.request(manual));
   const migration = resolve(directory, 'storage-v6-prior');
   mkdirSync(migration, { recursive: true });
-  writeFileSync(resolve(directory, 'nightly-2025-12-31.tar.gz'), 'old nightly backup');
 
   for (let date = 1; date <= 12; date++) {
     now = Date.UTC(2026, 0, date, 2);

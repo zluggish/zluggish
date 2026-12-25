@@ -1,14 +1,18 @@
 <script lang="ts" module>
-  export type Chart = {
-    powerInWatts: Array<number>;
-    cadencePerMin: Array<number>;
-    heartRate: Array<number>;
-    distanceInCm: Array<number>;
-    speedInCmPerSec: Array<number>;
-    timeInSec: Array<number>;
-    altitudeInCm: Array<number>;
-    latlng: Array<[number, number]>;
-  };
+  import { z } from 'zod';
+
+  const series = z.array(z.number());
+
+  export const chartSchema = z.object({
+    powerInWatts: series,
+    heartRate: series,
+    distanceInCm: series,
+    timeInSec: series,
+    altitudeInCm: series,
+    latlng: z.array(z.tuple([z.number(), z.number()])),
+  });
+
+  type Chart = z.infer<typeof chartSchema>;
 </script>
 
 <script lang="ts">
@@ -194,7 +198,7 @@
     aria-valuemin={0}
     aria-valuemax={count - 1}
     aria-valuenow={active ?? 0}
-    aria-valuetext={moment ? moment.map(([label, value]) => `${label} ${value}`).join(', ') : 'Start'}
+    aria-valuetext={moment ? moment.map(([label, value]) => `${label} ${value}`).join(', ') : t('start')}
     onpointermove={point}
     onpointerdown={point}
     onpointerleave={(e) => {

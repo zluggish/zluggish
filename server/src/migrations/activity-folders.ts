@@ -1,18 +1,7 @@
 import { ActivityStorage, activitiesFolder, activityDirectoryName, activityFolder } from '#src/activity-storage';
+import { AssetFiles } from '#src/repositories/files.repository';
 import { Schema } from 'effect';
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -33,7 +22,6 @@ const activityRow = Schema.Struct({
   start_date: Schema.NullOr(Schema.String),
   date: Schema.NullOr(Schema.String),
   end_date: Schema.NullOr(Schema.String),
-  storage_dir: Schema.NullOr(Schema.String),
 });
 
 const mediaRow = Schema.Struct({ id: Schema.Finite, player_id: Schema.Finite, activity_id: Schema.Finite });
@@ -44,19 +32,6 @@ const cleanupPayload = Schema.Struct({
   images: Schema.optional(Schema.String),
   media: Schema.optional(Schema.String),
 });
-
-function syncDirectory(path: string) {
-  if (process.platform === 'win32' || !existsSync(path)) {
-    return;
-  }
-  const fd = openSync(path, 'r');
-
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
 
 function entries(folder: string) {
   return existsSync(folder) && statSync(folder).isDirectory() ? readdirSync(folder, { withFileTypes: true }) : [];
@@ -87,7 +62,7 @@ function rebuildActivityTable(db: DatabaseSync, storage: string) {
     .prepare('PRAGMA table_info(activity)')
     .all()
     .map((row) => Schema.decodeUnknownSync(columnRow)(row))
-    .filter((column) => column.name !== 'id' && column.name !== 'storage_dir');
+    .filter((column) => column.name !== 'id');
 
   const definitions = columns.map((column) =>
     [
@@ -213,17 +188,16 @@ export function migrateActivityFolders(db: DatabaseSync, storage: string) {
 
   const activities = new Map(
     db
-      .prepare('SELECT id, player_id, start_date, date, end_date, storage_dir FROM activity')
+      .prepare('SELECT id, player_id, start_date, date, end_date FROM activity')
       .all()
       .map((row) => {
         const activity = Schema.decodeUnknownSync(activityRow)(row);
-        const directory =
-          activity.storage_dir ??
-          activityDirectoryName(activity.id, [activity.start_date, activity.date, activity.end_date], 0);
-
-        if (activity.storage_dir === null) {
-          assign.run(directory, activity.id);
-        }
+        const directory = activityDirectoryName(
+          activity.id,
+          [activity.start_date, activity.date, activity.end_date],
+          0,
+        );
+        assign.run(directory, activity.id);
 
         return [activity.id, { player: activity.player_id, directory }];
       }),
@@ -325,7 +299,9 @@ export function migrateActivityFolders(db: DatabaseSync, storage: string) {
   rmSync(resolve(storage, Legacy.Charts), { recursive: true, force: true });
 
   for (const directory of touched) {
-    syncDirectory(directory);
+    if (existsSync(directory)) {
+      new AssetFiles().syncDirectory(directory);
+    }
   }
 
   const pending = db.prepare(

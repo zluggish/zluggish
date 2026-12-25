@@ -90,7 +90,7 @@
   {@render aside?.()}
   {#if !menu && version}<button
       class="version"
-      aria-label={`About Zluggish v${version}`}
+      aria-label={t('about_zluggish_version', { value1: version })}
       aria-haspopup="dialog"
       onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
     >{/if}
@@ -101,7 +101,7 @@
       {@render menu()}
       {#if version}<button
           class="version"
-          aria-label={`About Zluggish v${version}`}
+          aria-label={t('about_zluggish_version', { value1: version })}
           aria-haspopup="dialog"
           onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
         >{/if}
@@ -125,7 +125,7 @@
       {@render menu()}
       {#if version}<button
           class="version"
-          aria-label={`About Zluggish v${version}`}
+          aria-label={t('about_zluggish_version', { value1: version })}
           aria-haspopup="dialog"
           onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
         >{/if}

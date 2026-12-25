@@ -33,7 +33,7 @@ await test('earlier states go in front and the limit keeps the newest', () => {
   history.prepend([state(1000), state(2000)]);
 
   assert.deepEqual(
-    history.states().map((s) => s.worldTime),
+    [0, 1, 2].map((index) => history.state(index)?.worldTime),
     [2000n, 3000n, 4000n],
   );
 });

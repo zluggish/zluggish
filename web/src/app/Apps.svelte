@@ -171,7 +171,7 @@
           <path class="body" d="M24 30v6M16 37.5h16" />
         </svg>
         <div>
-          <h2 id="apps-zwift">{t('apps_zwift_title')}</h2>
+          <h2 id="apps-zwift">{t('zwift')}</h2>
           <p class="where">{t('apps_zwift_device_hint')}</p>
         </div>
       </header>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
   import SlowLoading from '../components/SlowLoading.svelte';
-  import ActivityChart from './ActivityChart.svelte';
+  import ActivityChart, { chartSchema } from './ActivityChart.svelte';
   import TodayWorkout from './TodayWorkout.svelte';
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
@@ -35,22 +35,9 @@
 
   type Summary = z.infer<typeof summarySchema>;
 
-  const series = z.array(z.number());
-
   const detailResponse = summarySchema.extend({
     imageIds: z.array(z.number()),
-    chart: z
-      .object({
-        powerInWatts: series,
-        cadencePerMin: series,
-        heartRate: series,
-        distanceInCm: series,
-        speedInCmPerSec: series,
-        timeInSec: series,
-        altitudeInCm: series,
-        latlng: z.array(z.tuple([z.number(), z.number()])),
-      })
-      .nullable(),
+    chart: chartSchema.nullable(),
     chartPending: z.boolean(),
   });
 
@@ -79,10 +66,12 @@
     path,
     api,
     go,
+    navigate,
   }: {
     path: string;
     api: Api;
     go: (next: string) => void;
+    navigate: (next: string) => Promise<void>;
   } = $props();
 
   const worlds = new Map([
@@ -104,16 +93,20 @@
   let activities = $state<Array<Summary> | null>(null);
   let detail = $state<Detail | null>(null);
   let failure = $state('');
+  let listFailure = $state('');
   let chartWaitExpired = $state(false);
 
   let uploads = $state<{ id: string; list: Array<Upload> } | null>(null);
+  let uploadsFailed = $state(false);
   let chooser = $state(false);
   let chosen = $state<Array<Provider>>([]);
   let sending = $state(false);
   let uploadFailure = $state('');
 
   let page = $state(0);
-  let showList = $state(false);
+  const listed = () => z.object({ list: z.literal(true) }).safeParse(history.state).success;
+
+  let showList = $state(listed());
 
   let confirming = $state(false);
   let deleting = $state(false);
@@ -215,7 +208,7 @@
         ],
         [t('heart_rate'), a.avgHeartRate, a.maxHeartRate, (v: number) => t('bpm', { value1: Math.round(v) })],
         [
-          a.sport === 'running' ? t('cadence') : t('cadence'),
+          t('cadence'),
           a.avgCadence,
           a.maxCadence,
           (v: number) => `${Math.round(v)} ${a.sport === 'running' ? 'spm' : 'rpm'}`,
@@ -303,6 +296,8 @@
   }
 
   async function loadUploads(id: string) {
+    uploadsFailed = false;
+
     try {
       const body = await api(uploadsResponse, `/api/me/activities/${id}/uploads`);
 
@@ -310,7 +305,9 @@
         uploads = { id, list: body.uploads };
       }
     } catch {
-      /* The section stays as it was; the next open or poll tries again. */
+      if (detail?.id === id) {
+        uploadsFailed = true;
+      }
     }
   }
 
@@ -340,6 +337,7 @@
 
         if (detail?.id === id) {
           uploads = { id, list: body.uploads };
+          chosen = chosen.filter((item) => item !== provider);
         }
       } catch (error) {
         failures.push(
@@ -353,10 +351,6 @@
 
     sending = false;
     uploadFailure = failures.join(' ');
-
-    if (!failures.length) {
-      chosen = [];
-    }
   }
 
   async function loadList(currentPage: number) {
@@ -370,9 +364,10 @@
       }
       activities = body.activities;
       hasMore = body.hasMore;
+      listFailure = '';
     } catch (error) {
       if (version === requestVersion) {
-        failure = error instanceof Error ? error.message : t('activities_list_load_error');
+        listFailure = error instanceof Error ? error.message : t('activities_list_load_error');
       }
     }
   }
@@ -466,6 +461,12 @@
     }
   }
 
+  function show(href: string, list: boolean) {
+    showList = list;
+    go(href);
+    history.replaceState({ list }, '');
+  }
+
   async function remove(a: Detail) {
     deleting = true;
     deleteFailure = '';
@@ -479,19 +480,21 @@
       return;
     }
 
+    const current = selectedId === a.id;
     leaving = a.id;
     deleting = false;
     confirming = false;
-    detail = null;
-    uploads = null;
     activities = (activities ?? []).filter((item) => item.id !== a.id);
     announcement = t('activity_deleted', { value1: title(a) });
 
-    const narrow = matchMedia('(max-width: 61.99rem)').matches;
-    showList = narrow;
-    go('/activities');
-    await tick();
-    (narrow ? log : panel)?.focus();
+    if (current) {
+      const narrow = matchMedia('(max-width: 61.99rem)').matches;
+      detail = null;
+      uploads = null;
+      show('/activities', narrow);
+      await tick();
+      (narrow ? log : panel)?.focus();
+    }
 
     if (activities.length === 0 && page > 0) {
       page--;
@@ -511,10 +514,16 @@
       return;
     }
     event.preventDefault();
-    showList = href === '/activities';
-    go(href);
+
+    if (href === '/integrations') {
+      void navigate(href);
+    } else {
+      show(href, href === '/activities');
+    }
   }
 </script>
+
+<svelte:window onpopstate={() => (showList = listed())} />
 
 {#snippet deleteButton()}
   <button
@@ -562,7 +571,12 @@
     {#if !a.endDate}
       <p class="muted">{t('activities_upload_unfinished_hint')}</p>
     {:else if uploads?.id !== a.id}
-      <p class="muted">{t('activities_upload_loading_services')}</p>
+      {#if uploadsFailed}
+        <p class="error" role="alert">{t('activities_upload_services_error')}</p>
+        <button type="button" onclick={() => void loadUploads(a.id)}>{t('retry_now')}</button>
+      {:else}
+        <p class="muted">{t('activities_upload_loading_services')}</p>
+      {/if}
     {:else if uploads.list.length === 0}
       <p class="muted">
         {t('activities_upload_connect_service_prefix')}
@@ -662,13 +676,13 @@
   </div>
 {/snippet}
 
-{#if failure}<p class="notice failed" role="alert">{failure}</p>{/if}
+{#if listFailure || failure}<p class="notice failed" role="alert">{listFailure || failure}</p>{/if}
 <p class="visually-hidden" role="status">{announcement}</p>
 
 <TodayWorkout {api} />
 
 {#if activities === null}
-  {#if !failure}<SlowLoading />{/if}
+  {#if !listFailure}<SlowLoading />{/if}
 {:else if activities.length === 0 && page === 0}
   <section class="panel narrow">
     <p>{t('activities_list_empty')}</p>
@@ -835,7 +849,11 @@
                     <a href="/api/me/activities/{detail.id}/images/{image}" target="_blank" rel="noopener">
                       <img
                         src="/api/me/activities/{detail.id}/images/{image}"
-                        alt="Image {index + 1} of {detail.imageIds.length} from {title(detail)}"
+                        alt={t('activity_image_alt', {
+                          value1: index + 1,
+                          value2: detail.imageIds.length,
+                          value3: title(detail),
+                        })}
                         loading="lazy"
                       />
                     </a>
@@ -899,12 +917,9 @@
   }
   .bar {
     position: absolute;
-    top: 0;
-    left: 12px;
-    right: 12px;
+    inset: auto 0 0;
     height: 3px;
     overflow: hidden;
-    border-radius: 0 0 3px 3px;
   }
   .bar::after {
     content: '';
@@ -1354,13 +1369,6 @@
   }
   .service.sending .state {
     color: var(--text);
-  }
-  .service .bar {
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border-radius: 0;
   }
   .chooser .caution {
     margin: 0.75rem 0 0;

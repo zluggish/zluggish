@@ -44,7 +44,7 @@
   let transfer: AbortController | undefined;
 
   const labels: Record<Step, string> = {
-    upload: t('zwift_android_build_uploading'),
+    upload: t('companion_build_uploading'),
     download: t('release_downloading'),
     extract: t('game_files_unpack_progress'),
     certificate: t('zwift_android_build_build_adding_certificate'),
@@ -132,9 +132,7 @@
       return t('build_stopped');
     }
 
-    return upload
-      ? t('zwift_android_build_upload_progress', { value1: upload.name })
-      : t('building_zwift_for_zluggish');
+    return upload ? t('companion_build_upload_progress', { value1: upload.name }) : t('building_zwift_for_zluggish');
   });
 
   const detail = $derived.by(() => {
@@ -147,10 +145,10 @@
     }
 
     if (job.state === 'done') {
-      return t('zwift_android_build_build_ready_hint');
+      return t('companion_build_build_ready_hint');
     }
 
-    return upload ? t('zwift_android_build_upload_keep_open_hint') : `${labels[job.step]}…`;
+    return upload ? t('companion_build_upload_keep_open_hint') : `${labels[job.step]}…`;
   });
 
   const day = (iso: string) =>
@@ -160,7 +158,7 @@
     try {
       admin = await api(zwiftAndroidAdminStatus, endpoint);
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('zwift_android_build_load_error');
+      failure = error instanceof Error ? error.message : t('phone_setup_load_error');
     }
   }
 
@@ -262,7 +260,7 @@
     }
 
     if (admin && file.size > admin.uploadLimit) {
-      uploadError = t('zwift_android_build_upload_size_error', { value1: megabytes(admin.uploadLimit) });
+      uploadError = t('companion_build_upload_size_error', { value1: megabytes(admin.uploadLimit) });
 
       return;
     }
@@ -298,7 +296,7 @@
       replacing = false;
     } catch (error) {
       if (!signal.aborted) {
-        uploadError = error instanceof Error ? error.message : t('zwift_android_build_upload_failure_notice');
+        uploadError = error instanceof Error ? error.message : t('companion_upload_failed');
       }
     } finally {
       const cancel = url;
@@ -510,13 +508,13 @@
         <p class="file">
           <span class="name">{admin.original.name}</span>
           <span class="meta"
-            >{t('zwift_android_build_uploaded', {
+            >{t('companion_build_uploaded', {
               value1: megabytes(admin.original.bytes),
               value2: day(admin.original.uploadedAt),
             })}</span
           >
         </p>
-        <p class="hint">{t('zwift_android_build_upload_retention_hint')}</p>
+        <p class="hint">{t('companion_build_upload_retention_hint')}</p>
       {:else}
         <p class="hint">{t('zwift_android_build_upload_missing_hint')}</p>
       {/if}
@@ -534,7 +532,7 @@
           <button
             type="button"
             disabled={working || busy}
-            onclick={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/app`, 'DELETE', {}), 'App removed.')}
+            onclick={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/app`, 'DELETE', {}), t('app_removed'))}
             >{t('app_remove_action')}</button
           >
         {/if}

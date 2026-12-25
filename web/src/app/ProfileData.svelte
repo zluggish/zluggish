@@ -177,7 +177,7 @@
         await request(ignored, '/api/me/import/confirm', 'POST', { stage: review!.stage, keepName, confirmSource });
         review = null;
         await onuser();
-        message = 'Profile data imported.';
+        message = t('profile_data_imported');
       });
     }}
   >
@@ -197,7 +197,7 @@
         run(async () => {
           await request(ignored, '/api/me/import/confirm', 'POST', { stage: review!.stage, cancel: true });
           review = null;
-          message = 'Import canceled. Your user data is unchanged.';
+          message = t('profile_data_import_canceled');
         })}>{t('cancel')}</button
     >
   </form>
@@ -234,7 +234,7 @@
         });
         username = '';
         password = '';
-        message = 'Connection settings saved.';
+        message = t('profile_data_connection_saved');
       });
     }}
   >
@@ -273,7 +273,7 @@
             run(async () => {
               connection = await request(connectionResponse, '/api/me/zwift', 'DELETE', {});
               removing = false;
-              message = 'Credentials removed.';
+              message = t('profile_data_credentials_removed');
             })}>{t('remove_credentials')}</button
         >
         <button disabled={busy} onclick={() => (removing = false)}>{t('cancel')}</button>

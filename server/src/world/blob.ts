@@ -7,7 +7,7 @@ import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
 import { UserBikeAction } from '#src/protocol/generated/udp-node-msgs_pb';
 import { clamp, Random, Trail } from '#src/world/geometry';
 import type { RiderPool } from '#src/world/riders';
-import { course, forward, road } from '#src/world/state';
+import { course, forward, LEFT_TRAFFIC_COURSES, road } from '#src/world/state';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { decodeOwned } from '#src/schema';
@@ -81,8 +81,6 @@ export class Blob {
   nextTurn: number;
 
   leaders: number;
-
-  resets = 0;
 
   private static readonly assets = new Map<
     string,
@@ -159,6 +157,7 @@ export class Blob {
       this.front.filter(([gap]) => gap < 4).map(([gap, lat]) => [-gap, lat]),
       0.8,
       40,
+      config.riders,
     );
     this.form();
 
@@ -183,7 +182,13 @@ export class Blob {
     return Math.max(5, base * this.rng.between(1 - spread, 1 + spread));
   }
 
-  scatterPool(points: Array<[number, number]>, obstacles: Array<[number, number]>, start: number, depth: number) {
+  scatterPool(
+    points: Array<[number, number]>,
+    obstacles: Array<[number, number]>,
+    start: number,
+    depth: number,
+    needed = 0,
+  ) {
     const cfg = this.config;
 
     const longitudinal = Math.max(1.7, cfg.scatterGap, cfg.keepApartLong * 1.05);
@@ -194,7 +199,11 @@ export class Blob {
     const band = longitudinal * 0.9;
     const beside = clamp(cfg.scatterBeside, 1, 2.5);
 
-    for (let position = start; points.length < 30 && position < start + depth; position += band * 0.5) {
+    for (
+      let position = start;
+      points.length < 30 && (position < start + depth || points.length < needed);
+      position += band * 0.5
+    ) {
       let fails = 0;
 
       while (fails < 150 && points.length < 30) {
@@ -359,7 +368,7 @@ export class Blob {
   }
 
   side(state: PlayerState) {
-    let positive = forward(state) !== [7, 11, 13, 17].includes(course(state));
+    let positive = forward(state) !== LEFT_TRAFFIC_COURSES.has(course(state));
     const you = (state.roadPosition - 10_000_000) / 100_000;
 
     if (positive && you < -0.5) {

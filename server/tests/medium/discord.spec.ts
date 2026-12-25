@@ -80,6 +80,26 @@ await test('Discord bridges only configured human chat, handles commands and sto
   assert.equal(sent.length, 3);
 });
 
+await test('Discord warns at the start when no channel is set', (t) => {
+  const f = runtimeFixture(t);
+  const warnings = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
+  t.mock.method(f.accounts.repositories.discordRepository, 'openDiscordTransport', () => ({
+    send: () => Promise.resolve(),
+    presence: () => {},
+    close: () => Promise.resolve(),
+  }));
+
+  for (const channel of ['0', '42']) {
+    const config = validateConfig({ storageDir: f.config.storageDir, integrations: { discord: { channel } } });
+    Effect.runSync(discordService({ ...f, config }).start());
+  }
+
+  assert.deepEqual(
+    warnings.mock.calls.map((call) => call.arguments[0]),
+    ['discord.channel_missing'],
+  );
+});
+
 await test('Discord delivery failure releases capacity for the next message', async (t) => {
   const f = runtimeFixture(t);
   const sent: Array<string> = [];

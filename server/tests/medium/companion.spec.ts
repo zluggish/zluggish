@@ -395,6 +395,70 @@ await test('the administrator sees new releases and has the server download and 
   assert.equal(alreadyPatched.activity?.state, 'failed');
   assert.match(alreadyPatched.activity.message ?? '', /com\.zluggish\.companion, not Zwift Companion/);
   assert.equal(alreadyPatched.app, null);
+
+  t.mock.method(ApkRepository.prototype, 'workspace', () => Promise.reject(new Error('No space for the download')));
+  const full = await download();
+  assert.equal(full.activity?.state, 'failed');
+  assert.equal(full.activity.message, 'No space for the download');
+});
+
+await test('a rotation during the first build updates the app, and a job stopped while signing publishes nothing', async (t) => {
+  const f = runtimeFixture(t);
+  const admin = mediumWeb(f, await administrator(f));
+  const tls = f.effects.runSync(TlsService);
+  await f.effects.runPromise(tls.start());
+  let gate = Promise.withResolvers<void>();
+  let signing = Promise.withResolvers<void>();
+  // oxlint-disable-next-line typescript/unbound-method -- The mock calls it with the original receiver.
+  const rewrite = ApkRepository.prototype.rewrite;
+  t.mock.method(
+    ApkRepository.prototype,
+    'rewrite',
+    async function (this: ApkRepository, ...args: Parameters<typeof rewrite>) {
+      signing.resolve();
+      await gate.promise;
+
+      return rewrite.apply(this, args);
+    },
+  );
+
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/app', 'PUT', patched)), 202);
+  await signing.promise;
+  await f.effects.runPromise(tls.rotate(crypto.randomUUID()));
+  gate.resolve();
+  const rekeyed = await settled(admin, 'rekey');
+  assert.equal(rekeyed.activity?.state, 'done');
+  assert.equal(rekeyed.app?.current, true);
+
+  gate = Promise.withResolvers<void>();
+  signing = Promise.withResolvers<void>();
+  const metadata = resolve(f.config.storageDir, 'companion', 'companion.json');
+  const before = readFileSync(metadata, 'utf8');
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/rebuild', 'POST', {})), 202);
+  await signing.promise;
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/cancel', 'POST', {})), 200);
+  gate.resolve();
+  const stopped = await settled(admin, 'rebuild');
+  assert.equal(stopped.activity?.state, 'failed');
+  assert.equal(stopped.activity.message, 'Stopped by the administrator.');
+  assert.equal(readFileSync(metadata, 'utf8'), before);
+});
+
+await test('a Companion upload reserves the job while its body arrives', async (t) => {
+  const f = runtimeFixture(t);
+  const admin = mediumWeb(f, await administrator(f));
+  await f.effects.runPromise(f.effects.runSync(TlsService).start());
+
+  const held = admin.hold('/api/manage/companion/app', 'PUT', patched);
+  await held.reading;
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/app', 'PUT', patched)), 409);
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/toolchain', 'POST', {})), 409);
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/app', 'DELETE', {})), 409);
+  held.release();
+  assert.equal(await responseStatus(held.response), 202);
+  const done = await settled(admin, 'patch');
+  assert.equal(done.activity?.state, 'done');
+  assert.equal(await responseStatus(admin.request('/api/manage/companion/app', 'DELETE', {})), 200);
 });
 
 await test('a Companion upload that finishes after its administrator is disabled publishes nothing', async (t) => {

@@ -77,6 +77,14 @@ export class JobsRepository {
     return queued ? queued.id : this.enqueue(type, payload, delayMs);
   }
 
+  replaceQueued(type: JobType, payload: JobPayload, delayMs = 0) {
+    return immediate(this.db, () => {
+      this.executor.run(query.deleteFrom('job').where('type', '=', type).where('state', '=', 'queued'));
+
+      return this.enqueue(type, payload, delayMs);
+    });
+  }
+
   stateFor(type: JobType, payload: JobPayload): JobState | null {
     const job = this.executor.get(
       query

@@ -1,6 +1,6 @@
 import type { GesturePhase } from '#src/enum';
-import type { PlayerState, UserBikeAction } from '#src/protocol/generated/udp-node-msgs_pb';
-import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
+import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
+import { UserBikeAction, WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { Random } from '#src/world/geometry';
 import { create } from '@bufbuild/protobuf';
 
@@ -68,17 +68,10 @@ export class GestureDirector {
     const peeling = [];
 
     for (const rider of riders) {
-      const old = previous.get(rider.profile.id) ?? {
-        phase: rider.phase,
-        dropping: rider.dropping,
-        behind: rider.gap > 0,
-      };
+      const current = { phase: rider.phase, dropping: rider.dropping, behind: rider.gap > 0 };
+      const old = previous.get(rider.profile.id) ?? current;
 
-      this.seen.set(rider.profile.id, {
-        phase: rider.phase,
-        dropping: rider.dropping,
-        behind: rider.gap > 0,
-      });
+      this.seen.set(rider.profile.id, current);
 
       if (rider.dropping && !old.dropping) {
         peeling.push(rider);
@@ -88,7 +81,7 @@ export class GestureDirector {
         (old.phase === 'approach' && rider.phase === 'pull' && maybe(0.35)) ||
         (old.behind && rider.gap < 0 && !rider.phase && maybe(0.2))
       ) {
-        enqueue(rider, 8);
+        enqueue(rider, UserBikeAction.UBA_BELL);
       }
 
       if (rider.rate >= -0.4 || rider.gap <= 0) {
@@ -97,7 +90,7 @@ export class GestureDirector {
         this.surging.add(rider.profile.id);
 
         if (maybe(0.5)) {
-          enqueue(rider, 4);
+          enqueue(rider, UserBikeAction.UBA_HAMMER);
         }
       }
     }
@@ -107,9 +100,9 @@ export class GestureDirector {
       .slice(0, 2)
       .entries()) {
       if (index === 0 && maybe(0.6)) {
-        enqueue(rider, 0);
+        enqueue(rider, UserBikeAction.UBA_ELBOW);
       } else if (maybe(0.4)) {
-        enqueue(rider, 7);
+        enqueue(rider, UserBikeAction.UBA_TOAST);
       }
     }
 
@@ -121,7 +114,7 @@ export class GestureDirector {
       const leader = [...riders].sort((a, b) => a.gap - b.gap)[0];
 
       if (long && leader && maybe(0.6)) {
-        enqueue(leader, 5);
+        enqueue(leader, UserBikeAction.UBA_NICE);
       }
     }
 
@@ -143,7 +136,7 @@ export class GestureDirector {
       );
 
       if (near.length > 0 && maybe(1)) {
-        selected = { expires: now + 6, rider: this.rng.pick(near), action: 3 };
+        selected = { expires: now + 6, rider: this.rng.pick(near), action: UserBikeAction.UBA_RIDEON };
       }
     }
 

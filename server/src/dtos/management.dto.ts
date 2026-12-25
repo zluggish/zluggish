@@ -83,7 +83,7 @@ export const ownProfileRequest = Strict({
 export const settingsRequest = Strict({
   revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   operation: Schema.String.check(Schema.isUUID()),
-  overrides: overrideSchema,
+  overrides: Strict(overrideSchema.fields),
 });
 
 export type JsonValue =
