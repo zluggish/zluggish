@@ -68,6 +68,13 @@ export function schemaProblems(error: Schema.SchemaError): Array<SchemaProblem> 
   }));
 }
 
+export function problemPaths(error: Schema.SchemaError) {
+  return schemaProblems(error)
+    .map((problem) => problem.path)
+    .join(', ')
+    .slice(0, 200);
+}
+
 export function fieldErrors(error: Schema.SchemaError) {
   const fields: Record<string, Array<string>> = {};
 
@@ -81,6 +88,12 @@ export function fieldErrors(error: Schema.SchemaError) {
 export const Url = Schema.String.check(satisfies((value: string) => URL.canParse(value), t('schema_url_invalid')));
 
 export const NumberFromInput = Schema.Union([Schema.Finite, Schema.NumberFromString.check(Schema.isFinite())]);
+
+export const PageLimit = NumberFromInput.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(1000),
+);
 
 export const IsoDateTime = Schema.String.check(
   satisfies(

@@ -1,6 +1,7 @@
 <script lang="ts">
   import CopyButton from '../components/CopyButton.svelte';
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { z } from 'zod';
   import { onMount } from 'svelte';
@@ -45,11 +46,6 @@
       : '',
   );
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
   onMount(async () => {
     try {
       status = await api(companionStatus, '/api/companion');
@@ -60,7 +56,9 @@
 </script>
 
 {#snippet manageLink()}
-  <a href="/manage/companion" onclick={(event) => go(event, '/manage/companion')}>{t('manage_companion')}</a>
+  <a href="/manage/companion" onclick={(event) => follow(event, '/manage/companion', navigate)}
+    >{t('manage_companion')}</a
+  >
 {/snippet}
 
 {#if failure}<p class="notice failed" role="alert">{failure}</p>{/if}

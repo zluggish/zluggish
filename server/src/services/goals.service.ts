@@ -123,7 +123,7 @@ const make = Effect.gen(function* () {
     goal.actualDuration = actual;
   }
 
-  return { create, list, update, delete: deleteEntry, requireOwned };
+  return { create, list, update, delete: deleteEntry };
 });
 
 export class GoalService extends Context.Service<GoalService, Effect.Success<typeof make>>()('zluggish/GoalService') {

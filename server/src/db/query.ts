@@ -1,5 +1,13 @@
 import type { Database } from '#src/db/schema';
-import { DummyDriver, Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler } from 'kysely';
+import {
+  DummyDriver,
+  expressionBuilder,
+  Kysely,
+  sql,
+  SqliteAdapter,
+  SqliteIntrospector,
+  SqliteQueryCompiler,
+} from 'kysely';
 import type { Compilable } from 'kysely';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
@@ -11,6 +19,15 @@ export const query = new Kysely<Database>({
     createQueryCompiler: () => new SqliteQueryCompiler(),
   },
 });
+
+export function visibleTo(viewer: number | bigint | null) {
+  const eb = expressionBuilder<Database, 'activity'>();
+
+  return eb.or([
+    eb('player_id', '=', viewer),
+    eb.and([eb(sql<number>`coalesce(privateActivity, 0)`, '=', 0), eb(sql<number>`coalesce(privacy, 0)`, '=', 0)]),
+  ]);
+}
 
 type BigIntRow<Row> = {
   [Key in keyof Row]: number extends Row[Key] ? Row[Key] | bigint : Row[Key];

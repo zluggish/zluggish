@@ -96,7 +96,7 @@ function escapeMessageComments(source: string) {
   );
 }
 
-export function renderConfig(config: ConfigInput) {
+function renderConfig(config: ConfigInput) {
   const serialized = JSON.stringify(config, null, 2)
     .replaceAll('\u{2028}', String.raw`\u2028`)
     .replaceAll('\u{2029}', String.raw`\u2029`);

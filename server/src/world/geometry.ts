@@ -198,7 +198,7 @@ export class Trail {
     const head = this.entries.at(-1);
 
     if (!head) {
-      return { speed: 0, acceleration: 0, advance: 0 };
+      return { speed: 0, advance: 0 };
     }
     const age = clamp(this.now() - head.time + this.latency, 0, 8);
     const original = head.state.speed / 3_600_000;

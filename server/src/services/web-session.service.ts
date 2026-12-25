@@ -1,6 +1,7 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
+import { resolve } from 'node:path';
 import { Context, Effect, Layer, Schema } from 'effect';
 
 export interface WebSession {
@@ -28,6 +29,20 @@ const make = Effect.gen(function* () {
 
   function hash(id: string) {
     return repositories.cryptoRepository.sha256(id);
+  }
+
+  function drop(id: string) {
+    const session = sessions.get(id);
+    sessions.delete(id);
+
+    if (!session?.pendingImport) {
+      return;
+    }
+    const [player = ''] = session.identity.split(':', 1);
+    repositories.filesRepository.rmSync(resolve(accounts.storage, player, session.pendingImport), {
+      recursive: true,
+      force: true,
+    });
   }
 
   function restore(id: string) {
@@ -93,7 +108,7 @@ const make = Effect.gen(function* () {
 
       for (const [key, value] of sessions) {
         if (value.identity === identity) {
-          sessions.delete(key);
+          drop(key);
         }
       }
     }
@@ -117,7 +132,7 @@ const make = Effect.gen(function* () {
 
     for (const [key, value] of sessions) {
       if (value.identity === identity && evicted.has(hash(key))) {
-        sessions.delete(key);
+        drop(key);
       }
     }
   }
@@ -127,7 +142,7 @@ const make = Effect.gen(function* () {
 
     for (const [key, value] of sessions) {
       if (value.expires <= now) {
-        sessions.delete(key);
+        drop(key);
       }
     }
     accounts.db.prepare('DELETE FROM web_session WHERE expires <= ?').run(now);
@@ -157,7 +172,7 @@ const make = Effect.gen(function* () {
   }
 
   function end(id: string) {
-    sessions.delete(id);
+    drop(id);
 
     if (id) {
       accounts.db.prepare('DELETE FROM web_session WHERE id_hash = ?').run(hash(id));

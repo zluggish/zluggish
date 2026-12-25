@@ -38,6 +38,7 @@ export function createCdn(runtime: Runtime) {
   });
   app.get('*', async (c) => {
     const path = c.req.path;
+    const head = c.req.method === 'HEAD';
 
     const overrides =
       path === '/gameassets/MapSchedule_v2.xml'
@@ -83,7 +84,7 @@ export function createCdn(runtime: Runtime) {
         runtime.effects.runSync(ZwiftUpdatesService.use((updates) => updates.allowed()))
       ) {
         try {
-          const response = await fetchCdn(`${path}${new URL(c.req.url).search}`, c.req.header('Range'));
+          const response = await fetchCdn(`${path}${new URL(c.req.url).search}`, head, c.req.header('Range'));
           response.headers.set('Cache-Control', 'no-store');
 
           return response;
@@ -125,7 +126,7 @@ export function createCdn(runtime: Runtime) {
 
     if (runtime.config.proxy.mode !== 'disabled' && path.startsWith('/gameassets/') && !path.endsWith('_ver_cur.xml')) {
       try {
-        return await fetchCdn(path);
+        return await fetchCdn(path, head);
       } catch (error) {
         if (runtime.config.proxy.mode === 'enabled') {
           throw error;

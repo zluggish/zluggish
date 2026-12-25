@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/shared';
+  import { plainClick } from '../lib/links';
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
@@ -78,7 +79,7 @@
     href="/"
     aria-label={t('zluggish_home')}
     onclick={(event) => {
-      if (onhome && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      if (onhome && plainClick(event)) {
         event.preventDefault();
         onhome();
       }
@@ -164,7 +165,7 @@
           class="crumb"
           href={crumb.href}
           onclick={(event) => {
-            if (onback && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            if (onback && plainClick(event)) {
               event.preventDefault();
               onback();
             }
@@ -176,7 +177,7 @@
           aria-label={back.label}
           title={back.label}
           onclick={(event) => {
-            if (onback && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            if (onback && plainClick(event)) {
               event.preventDefault();
               onback();
             }

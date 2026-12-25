@@ -26,7 +26,6 @@ import { ProfileJsonRepository } from '#src/repositories/profile-json.repository
 import { Profiles } from '#src/repositories/profile.repository';
 import { ProtobufRows } from '#src/repositories/protobuf.repository';
 import { RecordsRepository } from '#src/repositories/records.repository';
-import { SessionRepository } from '#src/repositories/session.repository';
 import { RiderRepository, SettingsStore } from '#src/repositories/settings.repository';
 import { SocialRepository } from '#src/repositories/social.repository';
 import { StorageRepository } from '#src/repositories/storage.repository';
@@ -94,8 +93,6 @@ export class Repositories {
 
   readonly riderRepository: RiderRepository;
 
-  readonly sessionRepository: SessionRepository;
-
   readonly zwiftRepository: ZwiftRepository;
 
   readonly discordRepository: DiscordRepository;
@@ -145,7 +142,6 @@ export class Repositories {
     this.streakRepository = new StreakRepository(this.riderDocuments);
     this.eventCatalogRepository = new EventCatalogRepository();
     this.riderRepository = new RiderRepository();
-    this.sessionRepository = new SessionRepository();
     this.zwiftRepository = new ZwiftRepository();
     this.discordRepository = new DiscordRepository();
     this.matrixRepository = new MatrixRepository();

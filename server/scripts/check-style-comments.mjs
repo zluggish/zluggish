@@ -13,7 +13,7 @@ const found = files.flatMap((file) => {
 });
 
 for (const location of found) {
-  console.error(`${location} No comments. Make the code say it, or record the reason in docs/adr/.`);
+  console.error(`${location} No comments. Make the code say it.`);
 }
 
 process.exitCode = found.length > 0 ? 1 : 0;

@@ -212,8 +212,7 @@ await test('configured logging level controls request logging and application di
   assert.doesNotMatch(String(info.mock.calls[0]?.arguments[0]), /never-log-this/);
 });
 
-await test('charts retain running records with no power and intermittent sensor dropouts', async (t) => {
-  const f = await mediumFixture(t);
+await test('charts retain running records with no power and intermittent sensor dropouts', () => {
   const encoder = new Encoder();
 
   const records: Array<RecordMesg> = [
@@ -225,7 +224,7 @@ await test('charts retain running records with no power and intermittent sensor 
   for (const record of records) {
     encoder.onMesg(Schema.decodeUnknownSync(Schema.Finite)(Profile.MesgNum.RECORD), record);
   }
-  const chart = f.effects.runSync(ActivitiesService.use((service) => service.activityChart(encoder.close())));
+  const chart = FitService.activityChart(encoder.close());
   assert.deepEqual(chart.timeInSec, [0, 1, 2]);
   assert.deepEqual(chart.distanceInCm, [0, 300, 600]);
   assert.deepEqual(chart.powerInWatts, [0, 0, 0]);
@@ -343,7 +342,8 @@ await test('charts keep records without optional sensors and power curves includ
       chart.powerInWatts,
       powers.map((power = 0) => power),
     );
-    f.effects.runSync(ActivitiesService.use((service) => service.savePowerCurve(f.rider.player_id, bytes)));
+    const curve = await FitService.powerBests(bytes);
+    f.effects.runSync(FitService.use((service) => service.insertPowerBests(f.rider.player_id, curve)));
     assert.equal(f.accounts.db.prepare('SELECT power FROM power_curve ORDER BY id DESC LIMIT 1').get()?.power, best);
   }
 });
@@ -413,6 +413,12 @@ await test('a ride with an oversized FIT file is kept and its chart and power cu
       [['failed', 1, 'fit_too_large']],
     );
   }
+
+  const detail = f.effects.runSync(
+    ActivitiesService.use((service) => service.ownDetail(f.rider.player_id, String(id))),
+  );
+  assert.deepEqual([detail.chart, detail.chartPending], [null, false]);
+  assert.equal(jobs.list('chart').length, 1);
   assert.deepEqual(
     Buffer.from(
       Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(

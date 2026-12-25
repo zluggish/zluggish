@@ -1,45 +1,56 @@
-export class PasswordLimits {
-  private readonly peers = new Map<string, { count: number; expires: number }>();
+export class AttemptBudget<K> {
+  private readonly entries = new Map<K, { count: number; expires: number }>();
 
-  private readonly accounts = new Map<number, { count: number; expires: number }>();
+  constructor(
+    private readonly limit = 10,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  available(key: K) {
+    const now = this.now();
+
+    for (const [entryKey, entry] of this.entries) {
+      if (entry.expires <= now) {
+        this.entries.delete(entryKey);
+      }
+    }
+    const entry = this.entries.get(key);
+
+    return entry ? entry.count < this.limit : this.entries.size < 4096;
+  }
+
+  take(key: K) {
+    if (!this.available(key)) {
+      return false;
+    }
+    const entry = this.entries.get(key) ?? { count: 0, expires: this.now() + 60_000 };
+    this.entries.set(key, { ...entry, count: entry.count + 1 });
+
+    return true;
+  }
+}
+
+export class PasswordLimits {
+  private readonly peers: AttemptBudget<string>;
+
+  private readonly accounts: AttemptBudget<number>;
 
   private readonly hashing = new Set<number>();
 
   private active = 0;
 
-  constructor(private readonly now: () => number = Date.now) {}
-
-  private expire<K>(entries: Map<K, { expires: number }>, now: number) {
-    for (const [key, entry] of entries) {
-      if (entry.expires <= now) {
-        entries.delete(key);
-      }
-    }
+  constructor(now: () => number = Date.now) {
+    this.peers = new AttemptBudget(30, now);
+    this.accounts = new AttemptBudget(10, now);
   }
 
   acquire(peer: string, account: number | undefined): (() => void) | null {
-    const now = this.now();
-
-    this.expire(this.peers, now);
-    this.expire(this.accounts, now);
-
-    const peerEntry = this.peers.get(peer);
-    const accountEntry = account === undefined ? undefined : this.accounts.get(account);
-
-    if (
-      (!peerEntry && this.peers.size >= 4096) ||
-      (account !== undefined && !accountEntry && this.accounts.size >= 4096) ||
-      (peerEntry?.count ?? 0) >= 30 ||
-      (accountEntry?.count ?? 0) >= 10
-    ) {
+    if (!this.peers.available(peer) || (account !== undefined && !this.accounts.available(account))) {
       return null;
     }
-    this.peers.set(peer, { count: (peerEntry?.count ?? 0) + 1, expires: peerEntry?.expires ?? now + 60_000 });
+    this.peers.take(peer);
     if (account !== undefined) {
-      this.accounts.set(account, {
-        count: (accountEntry?.count ?? 0) + 1,
-        expires: accountEntry?.expires ?? now + 60_000,
-      });
+      this.accounts.take(account);
     }
 
     if (this.active >= 4 || (account !== undefined && this.hashing.has(account))) {
@@ -61,32 +72,5 @@ export class PasswordLimits {
         this.hashing.delete(account);
       }
     };
-  }
-}
-
-export class AttemptBudget<K> {
-  private readonly entries = new Map<K, { count: number; expires: number }>();
-
-  constructor(
-    private readonly limit = 10,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  take(key: K) {
-    const now = this.now();
-
-    for (const [entryKey, entry] of this.entries) {
-      if (entry.expires <= now) {
-        this.entries.delete(entryKey);
-      }
-    }
-    const entry = this.entries.get(key);
-
-    if ((!entry && this.entries.size >= 4096) || (entry?.count ?? 0) >= this.limit) {
-      return false;
-    }
-    this.entries.set(key, { count: (entry?.count ?? 0) + 1, expires: entry?.expires ?? now + 60_000 });
-
-    return true;
   }
 }

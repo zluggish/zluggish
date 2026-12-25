@@ -79,9 +79,7 @@ await test('garmin: importActivity with a success id stores the remote id and th
 
   await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
-  const remote = new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id);
-
-  assert.deepEqual(remote, [{ activity_id: id, provider: 'garmin', remote_id: '777' }]);
+  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'garmin')?.remote_id, '777');
 
   const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
@@ -124,9 +122,7 @@ await test('garmin: importActivity without an id in the response stores nothing 
 
   await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
-  const remote = new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id);
-
-  assert.deepEqual(remote, []);
+  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'garmin')?.remote_id, null);
 
   const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
@@ -146,9 +142,7 @@ await test('intervals: a JSON response with an id stores the remote id and the d
 
   await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
-  const remote = new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id);
-
-  assert.deepEqual(remote, [{ activity_id: id, provider: 'intervals', remote_id: 'i42' }]);
+  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'intervals')?.remote_id, 'i42');
 
   const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
@@ -168,9 +162,7 @@ await test('intervals: a non-JSON response stores nothing but the delivery is se
 
   await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
-  const remote = new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id);
-
-  assert.deepEqual(remote, []);
+  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'intervals')?.remote_id, null);
 
   const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
@@ -203,5 +195,5 @@ await test('garmin: a failure to save the remote id leaves the delivery sent', a
   const status = await f.effects.runPromise(UploadsService.use((uploads) => uploads.status(f.rider.player_id)));
 
   assert.equal(status[0]?.state, 'sent');
-  assert.deepEqual(new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id), []);
+  assert.equal(f.accounts.repositories.uploadsRepository.get(id, 'garmin')?.remote_id, null);
 });

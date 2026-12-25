@@ -165,77 +165,77 @@ await test('Calendar clears pending map and climb selections for the launching c
   });
 }
 
-  await test('game login establishes relay key, refresh/renew work and logout clears session', async (t) => {
-    const f = await mediumFixture(t);
+await test('game login establishes relay key, refresh/renew work and logout clears session', async (t) => {
+  const f = await mediumFixture(t);
 
-    const login = await decode(
-      await f.request('/api/users/login', {
-        method: 'POST',
-        ...binary(LoginRequestSchema, { key: new Uint8Array(16).fill(7) }),
-      }),
-      LoginResponseSchema,
+  const login = await decode(
+    await f.request('/api/users/login', {
+      method: 'POST',
+      ...binary(LoginRequestSchema, { key: new Uint8Array(16).fill(7) }),
+    }),
+    LoginResponseSchema,
+  );
+
+  assert.ok(login);
+
+  for (const action of ['refresh', 'renew']) {
+    const refreshed = await decode(
+      await f.request(`/relay/session/${action}`, { method: 'POST' }),
+      RelaySessionRefreshResponseSchema,
     );
 
-    assert.ok(login);
+    assert.ok(refreshed);
+  }
 
-    for (const action of ['refresh', 'renew']) {
-      const refreshed = await decode(
-        await f.request(`/relay/session/${action}`, { method: 'POST' }),
-        RelaySessionRefreshResponseSchema,
-      );
+  const state = create(PlayerStateSchema, { id: BigInt(f.rider.player_id), roadTime: 1, worldTime: worldTime() });
+  f.world.receive(BigInt(f.rider.player_id), state);
+  const response9 = await decode(await f.request(`/relay/worlds/1/players/${f.rider.player_id}`), PlayerStateSchema);
+  assert.equal(response9.id, state.id);
+  const response10 = await f.request('/api/users/logout', { method: 'POST' });
+  assert.equal(response10.status, 204);
+  assert.equal(f.world.online.has(state.id), false);
+});
 
-      assert.ok(refreshed);
-    }
+await test('social search, profile lookup, phone pairing and ride-on queue preserve rider identity', async (t) => {
+  const f = await mediumFixture(t);
 
-    const state = create(PlayerStateSchema, { id: BigInt(f.rider.player_id), roadTime: 1, worldTime: worldTime() });
-    f.world.receive(BigInt(f.rider.player_id), state);
-    const response9 = await decode(await f.request(`/relay/worlds/1/players/${f.rider.player_id}`), PlayerStateSchema);
-    assert.equal(response9.id, state.id);
-    const response10 = await f.request('/api/users/logout', { method: 'POST' });
-    assert.equal(response10.status, 204);
-    assert.equal(f.world.online.has(state.id), false);
-  });
+  const profiles = await decode(
+    await f.app.request(`/api/profiles?id=${f.rider.player_id}&id=${f.other.player_id}`),
+    PlayerProfilesSchema,
+  );
 
-  await test('social search, profile lookup, phone pairing and ride-on queue preserve rider identity', async (t) => {
-    const f = await mediumFixture(t);
+  assert.deepEqual(
+    profiles.profiles.map((p) => p.firstName),
+    ['Medium', 'Other'],
+  );
 
-    const profiles = await decode(
-      await f.app.request(`/api/profiles?id=${f.rider.player_id}&id=${f.other.player_id}`),
-      PlayerProfilesSchema,
-    );
-
-    assert.deepEqual(
-      profiles.profiles.map((p) => p.firstName),
-      ['Medium', 'Other'],
-    );
-
-    for (const path of ['/api/search/profiles', '/api/search/profiles/restricted']) {
-      const response = await f.request(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{"query":"Medium"}',
-      });
-
-      assert.equal(
-        Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.Finite })))(await response.json())[0]?.id,
-        f.rider.player_id,
-      );
-    }
-
-    const response11 = await f.request('/relay/profiles/me/phone', {
-      method: 'PUT',
+  for (const path of ['/api/search/profiles', '/api/search/profiles/restricted']) {
+    const response = await f.request(path, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{"phoneAddress":"127.0.0.2","port":1234}',
+      body: '{"query":"Medium"}',
     });
 
-    assert.equal(response11.status, 204);
-    assert.equal(f.world.phones.get(BigInt(f.rider.player_id))?.zcLocalPort, 1234);
-    const response12 = await f.request(`/api/profiles/${f.other.player_id}/activities/0/rideon`, { method: 'POST' });
-    assert.equal(response12.status, 200);
-    const queued = f.world.updates.get(BigInt(f.other.player_id))?.find((a) => a.waType === WA_TYPE.WAT_RIDE_ON);
-    assert.ok(queued);
-    assert.equal(fromBinary(RideOnSchema, queued.payload).playerId, BigInt(f.rider.player_id));
+    assert.equal(
+      Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.Finite })))(await response.json())[0]?.id,
+      f.rider.player_id,
+    );
+  }
+
+  const response11 = await f.request('/relay/profiles/me/phone', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"phoneAddress":"127.0.0.2","port":1234}',
   });
+
+  assert.equal(response11.status, 204);
+  assert.equal(f.world.phones.get(BigInt(f.rider.player_id))?.zcLocalPort, 1234);
+  const response12 = await f.request(`/api/profiles/${f.other.player_id}/activities/0/rideon`, { method: 'POST' });
+  assert.equal(response12.status, 200);
+  const queued = f.world.updates.get(BigInt(f.other.player_id))?.find((a) => a.waType === WA_TYPE.WAT_RIDE_ON);
+  assert.ok(queued);
+  assert.equal(fromBinary(RideOnSchema, queued.payload).playerId, BigInt(f.rider.player_id));
+});
 
 await test('playback upload, metadata selection and public byte download round-trip', async (t) => {
   const f = await mediumFixture(t);
@@ -264,14 +264,14 @@ await test('playback upload, metadata selection and public byte download round-t
   );
 });
 
-  await test('structured event acknowledgement echoes the submitted sequence', async (t) => {
-    const f = await mediumFixture(t);
+await test('structured event acknowledgement echoes the submitted sequence', async (t) => {
+  const f = await mediumFixture(t);
 
-    const response = await f.app.request('/api/actions-service/structured-events/batch', {
-      method: 'POST',
-      ...binary(SaveStructuredEventRequestSchema, { sequenceNumber: 12_345 }),
-    });
-
-    const response13 = await decode(response, SaveStructuredEventResponseSchema, 202);
-    assert.equal(response13.sequenceNumber, 12_345);
+  const response = await f.app.request('/api/actions-service/structured-events/batch', {
+    method: 'POST',
+    ...binary(SaveStructuredEventRequestSchema, { sequenceNumber: 12_345 }),
   });
+
+  const response13 = await decode(response, SaveStructuredEventResponseSchema, 202);
+  assert.equal(response13.sequenceNumber, 12_345);
+});

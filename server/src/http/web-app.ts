@@ -5,6 +5,7 @@ import { AppReleasesService } from '#src/services/app-releases.service';
 import { CompanionService, companionUploadLimit } from '#src/services/companion.service';
 import { linuxSetupScript, macosSetupScript, setupFileName, windowsSetupScript } from '#src/http/client-setup';
 import { AccountsService } from '#src/services/auth.service';
+import { EventsService } from '#src/services/events.service';
 import { ManagementService } from '#src/services/management.service';
 import { WebSessionsService } from '#src/services/web-session.service';
 import { ActivitiesService } from '#src/services/activities.service';
@@ -26,9 +27,9 @@ import type { Context, Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { Effect, Schema } from 'effect';
-import { fieldErrors, NumberFromInput, satisfies, Strict } from '#src/schema';
+import { fieldErrors, NumberFromInput, problemPaths, satisfies, Strict } from '#src/schema';
 import { ApplicationError, UnreadableCredentialsError } from '#src/errors';
-import { credentials, password, newUser, normalizeLoginName } from '#src/dtos/management.dto';
+import { credentials, password, normalizeLoginName } from '#src/dtos/management.dto';
 import { AttemptBudget } from '#src/http/password-limits';
 import type { HttpRuntime } from '#src/http/runtime';
 import { climbDetails, climbFacts, readClimbProfiles, readClimbSegments, readClimbs } from '#src/http/climbs';
@@ -105,7 +106,7 @@ export function createWebApp(runtime: HttpRuntime) {
   const management = runtime.effects.runSync(ManagementService);
   const durability = runtime.effects.runSync(DurabilityService);
   const sessions = runtime.effects.runSync(WebSessionsService);
-  const attempts = new Map<string, { count: number; until: number }>();
+  const attempts = new AttemptBudget<string>();
   const signInAttempts = new AttemptBudget<string>();
   const sessionAttempts = new AttemptBudget<number>();
   const cookie = 'zluggish_web_session';
@@ -236,23 +237,10 @@ export function createWebApp(runtime: HttpRuntime) {
 
     if (
       ['/api/setup', '/api/setup/key', '/api/session', '/api/session/confirm'].includes(c.req.path) &&
-      c.req.method === 'POST'
+      c.req.method === 'POST' &&
+      !attempts.take(clientAddress(c))
     ) {
-      const now = Date.now();
-
-      for (const [key, value] of attempts) {
-        if (value.until <= now) {
-          attempts.delete(key);
-        }
-      }
-      const key = clientAddress(c);
-      const limit = attempts.get(key) ?? { count: 0, until: now + 60_000 };
-
-      if (limit.count >= 10 || attempts.size >= 10_000) {
-        return c.json({ message: t('management_retry_later') }, 429);
-      }
-      limit.count++;
-      attempts.set(key, limit);
+      return c.json({ message: t('management_retry_later') }, 429);
     }
 
     const signedIn = session ? accounts.identity(session.identity) : null;
@@ -269,6 +257,11 @@ export function createWebApp(runtime: HttpRuntime) {
       }
     }
 
+    await next();
+  });
+
+  app.use('/api/manage/*', async (c, next) => {
+    runtime.effects.runSync(sessions.require(c.get('sessionId'), true));
     await next();
   });
 
@@ -299,10 +292,8 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.get('/api/setup', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json({
-        complete: managementService.store.complete(),
+        complete: management.store.complete(),
         csrf: c.get('csrf'),
         version: packageVersion(),
         zwiftVersion: supportedZwiftVersion(),
@@ -311,22 +302,18 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.post('/api/setup', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const user = yield* managementService.setup(yield* Effect.promise(() => c.req.json()), unchanged(c));
+      const user = yield* management.setup(yield* Effect.promise(() => c.req.json()), unchanged(c));
 
       return login(c, user, true);
     }),
   );
   appRoutes.post('/api/setup/key', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       const input = Schema.decodeUnknownSync(Strict({ key: Schema.String.check(Schema.isMaxLength(200)) }))(
         yield* Effect.promise(() => c.req.json()),
       );
 
-      yield* managementService.checkSetupKey(input.key);
+      yield* management.checkSetupKey(input.key);
 
       return c.json({
         users: accounts.list().map(({ player_id, username, first_name, last_name, enabled, pass_hash }) => ({
@@ -342,15 +329,13 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.post('/api/session', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       const input = Schema.decodeUnknownSync(credentials)(yield* Effect.promise(() => c.req.json()));
 
       if (!signInAttempts.take(normalizeLoginName(input.username))) {
         return passwordRateLimited(c);
       }
       const live = unchanged(c);
-      const user = yield* managementService.signIn(input.username, input.password);
+      const user = yield* management.signIn(input.username, input.password);
 
       if (!live()) {
         throw new ApplicationError({ status: 401, message: t('session_changed') });
@@ -361,9 +346,7 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/session', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
-      yield* webSessionsService.end(c.get('sessionId'));
+      yield* sessions.end(c.get('sessionId'));
       deleteCookie(c, cookie, { path: '/' });
 
       return c.json({ ok: true });
@@ -371,39 +354,27 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
       return c.json({
-        user: yield* managementService.publicUser(yield* webSessionsService.require(c.get('sessionId'))),
+        user: yield* management.publicUser(yield* sessions.require(c.get('sessionId'))),
         csrf: c.get('csrf'),
       });
     }),
   );
   appRoutes.post('/api/session/confirm', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
       const input = Schema.decodeUnknownSync(Strict({ password }))(yield* Effect.promise(() => c.req.json()));
       const user = sessionUser(c);
 
       if (user && !sessionAttempts.take(user.player_id)) {
         return passwordRateLimited(c);
       }
-      yield* managementService.confirm(c.get('sessionId'), input.password);
+      yield* management.confirm(c.get('sessionId'), input.password);
 
-      return c.json({ confirmedUntil: (yield* webSessionsService.session(c.get('sessionId'))).confirmedUntil });
+      return c.json({ confirmedUntil: (yield* sessions.session(c.get('sessionId'))).confirmedUntil });
     }),
   );
   appRoutes.post('/api/me/password', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
       const input = Schema.decodeUnknownSync(Strict({ current_password: Schema.optional(password), password }))(
         yield* Effect.promise(() => c.req.json()),
       );
@@ -413,39 +384,27 @@ export function createWebApp(runtime: HttpRuntime) {
       if (user && user.role !== 'administrator' && !sessionAttempts.take(user.player_id)) {
         return passwordRateLimited(c);
       }
-      yield* managementService.changeOwnPassword(c.get('sessionId'), input.current_password, input.password);
-      yield* webSessionsService.end(c.get('sessionId'));
+      yield* management.changeOwnPassword(c.get('sessionId'), input.current_password, input.password);
+      yield* sessions.end(c.get('sessionId'));
 
       return c.json({ ok: true });
     }),
   );
   appRoutes.get('/api/me/profile', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      return c.json(yield* managementService.ownProfile(c.get('sessionId')));
+      return c.json(yield* management.ownProfile(c.get('sessionId')));
     }),
   );
   appRoutes.patch('/api/me/profile', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      return c.json(
-        yield* managementService.editOwnProfile(c.get('sessionId'), yield* Effect.promise(() => c.req.json())),
-      );
+      return c.json(yield* management.editOwnProfile(c.get('sessionId'), yield* Effect.promise(() => c.req.json())));
     }),
   );
   appRoutes.get('/api/me/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
       const filesService = yield* FilesService;
 
-      const path = yield* managementService.avatarPath(
-        (yield* webSessionsService.require(c.get('sessionId'))).player_id,
-      );
+      const path = yield* management.avatarPath((yield* sessions.require(c.get('sessionId'))).player_id);
 
       if (!(yield* filesService.isFile(path))) {
         throw new ApplicationError({ status: 404, message: t('photo_missing') });
@@ -456,10 +415,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.put('/api/me/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.saveAvatar(
+        yield* management.saveAvatar(
           c.get('sessionId'),
           new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
         ),
@@ -468,32 +425,20 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/me/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      return c.json(yield* managementService.removeAvatar(c.get('sessionId')));
+      return c.json(yield* management.removeAvatar(c.get('sessionId')));
     }),
   );
   appRoutes.get('/api/me/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
-      return c.json(
-        yield* managementService.settings((yield* webSessionsService.require(c.get('sessionId'))).player_id),
-      );
+      return c.json(yield* management.settings((yield* sessions.require(c.get('sessionId'))).player_id));
     }),
   );
   appRoutes.patch('/api/me/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const webSessionsService = yield* WebSessionsService;
-
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = (yield* sessions.require(c.get('sessionId'))).player_id;
 
       return c.json(
-        yield* managementService.saveSettings(c.get('sessionId'), player, yield* Effect.promise(() => c.req.json())),
+        yield* management.saveSettings(c.get('sessionId'), player, yield* Effect.promise(() => c.req.json())),
       );
     }),
   );
@@ -580,7 +525,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.get('/api/manage/zwift-android', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
 
       return c.json(yield* Effect.promise(() => android.adminStatus()));
@@ -589,7 +533,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.post('/api/manage/zwift-android/uploads', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
       const input = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, size: Schema.Number }))(
         yield* Effect.promise(() => c.req.json()),
@@ -601,7 +544,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.put('/api/manage/zwift-android/uploads/:id', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
       const body = c.req.raw.body;
       const offset = c.req.query('offset');
@@ -623,7 +565,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.delete('/api/manage/zwift-android/uploads/:id', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
       yield* Effect.promise(() => android.cancel(c.get('sessionId'), c.req.param('id')));
 
@@ -633,7 +574,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.post('/api/manage/zwift-android/rebuild', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
 
       return c.json(yield* Effect.promise(() => android.rebuild()), 202);
@@ -642,7 +582,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.post('/api/manage/zwift-android/download', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
 
       return c.json(yield* Effect.promise(() => android.fetchLatest()), 202);
@@ -651,7 +590,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.post('/api/manage/zwift-android/stop', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
 
       return c.json(yield* Effect.promise(() => android.stop()));
@@ -660,7 +598,6 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.delete('/api/manage/zwift-android/app', (c) =>
     Effect.gen(function* () {
-      yield* sessions.require(c.get('sessionId'), true);
       const android = yield* ZwiftAndroidService;
 
       return c.json(yield* Effect.promise(() => android.remove()));
@@ -726,8 +663,6 @@ export function createWebApp(runtime: HttpRuntime) {
   const activityId = Schema.String.check(Schema.isPattern(/^\d{1,19}$/));
   appRoutes.get('/api/me/activities', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const activitiesService = yield* ActivitiesService;
 
       const page = Schema.decodeUnknownSync(
@@ -735,7 +670,7 @@ export function createWebApp(runtime: HttpRuntime) {
       )(c.req.query('page') ?? '0');
 
       const rows = yield* activitiesService.own(
-        (yield* webSessionsService.require(c.get('sessionId'))).player_id,
+        (yield* sessions.require(c.get('sessionId'))).player_id,
         undefined,
         page,
       );
@@ -745,11 +680,9 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/climbs', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const recordsService = yield* RecordsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = (yield* sessions.require(c.get('sessionId'))).player_id;
 
       const stats = new Map(
         (yield* recordsService.climbPortalStats(player)).map((row) => [String(row.route_hash), row]),
@@ -787,13 +720,11 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/activities/:id', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const activitiesService = yield* ActivitiesService;
 
       return c.json(
         yield* activitiesService.ownDetail(
-          (yield* webSessionsService.require(c.get('sessionId'))).player_id,
+          (yield* sessions.require(c.get('sessionId'))).player_id,
           Schema.decodeUnknownSync(activityId)(c.req.param('id')),
         ),
       );
@@ -801,13 +732,11 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/me/activities/:id', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const activitiesService = yield* ActivitiesService;
 
       const rideCompletionService = yield* RideCompletionService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = (yield* sessions.require(c.get('sessionId'))).player_id;
       const id = BigInt(Schema.decodeUnknownSync(activityId)(c.req.param('id')));
 
       if (yield* rideCompletionService.riding(player, id)) {
@@ -820,12 +749,10 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/activities/:id/fit', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const activitiesService = yield* ActivitiesService;
 
       const { fit, filename } = yield* activitiesService.ownFit(
-        (yield* webSessionsService.require(c.get('sessionId'))).player_id,
+        (yield* sessions.require(c.get('sessionId'))).player_id,
         Schema.decodeUnknownSync(activityId)(c.req.param('id')),
       );
 
@@ -837,8 +764,6 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/activities/:id/images/:image', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const activitiesService = yield* ActivitiesService;
 
       const id = Schema.decodeUnknownSync(activityId)(c.req.param('id'));
@@ -848,7 +773,7 @@ export function createWebApp(runtime: HttpRuntime) {
       );
 
       const path = yield* activitiesService.ownImagePath(
-        (yield* webSessionsService.require(c.get('sessionId'))).player_id,
+        (yield* sessions.require(c.get('sessionId'))).player_id,
         id,
         image,
       );
@@ -861,19 +786,13 @@ export function createWebApp(runtime: HttpRuntime) {
       });
     }),
   );
-  app.use('/api/manage/*', async (c, next) => {
-    runtime.effects.runSync(sessions.require(c.get('sessionId'), true));
-    await next();
-  });
   appRoutes.get('/api/manage/users', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      const recency = managementService.store.recency();
+      const recency = management.store.recency();
 
       return c.json({
         users: yield* Effect.forEach(accounts.list(), (user) =>
-          managementService.publicUser(user).pipe(
+          management.publicUser(user).pipe(
             Effect.map((listed) => ({
               ...listed,
               ...(recency.get(user.player_id) ?? { last_login: null, last_ride: null }),
@@ -885,26 +804,15 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.post('/api/manage/users', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       const input = Schema.decodeUnknownSync(
         Strict({ operation: Schema.String.check(Schema.isUUID()), user: Schema.Record(Schema.String, Schema.Json) }),
       )(yield* Effect.promise(() => c.req.json()));
 
-      return c.json(
-        yield* managementService.create(
-          c.get('sessionId'),
-          Schema.decodeUnknownSync(newUser)(input.user),
-          input.operation,
-        ),
-        201,
-      );
+      return c.json(yield* management.create(c.get('sessionId'), input.user, input.operation), 201);
     }),
   );
   appRoutes.get('/api/manage/users/:id', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       const user = accounts.get(
         Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
       );
@@ -913,16 +821,14 @@ export function createWebApp(runtime: HttpRuntime) {
         throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
       }
 
-      return c.json(yield* managementService.publicUser(user));
+      return c.json(yield* management.publicUser(user));
     }),
   );
 
   appRoutes.get('/api/manage/users/:id/profile', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.ownProfile(
+        yield* management.ownProfile(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
         ),
@@ -931,10 +837,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.patch('/api/manage/users/:id/profile', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.editOwnProfile(
+        yield* management.editOwnProfile(
           c.get('sessionId'),
           yield* Effect.promise(() => c.req.json()),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
@@ -944,10 +848,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.put('/api/manage/users/:id/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.saveAvatar(
+        yield* management.saveAvatar(
           c.get('sessionId'),
           new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
@@ -957,10 +859,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/manage/users/:id/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.removeAvatar(
+        yield* management.removeAvatar(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
         ),
@@ -970,15 +870,13 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.get('/api/manage/users/:id/avatar', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       const filesService = yield* FilesService;
 
       const id = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
         c.req.param('id'),
       );
 
-      const path = yield* managementService.avatarPath(id);
+      const path = yield* management.avatarPath(id);
 
       if (!accounts.get(id) || !(yield* filesService.isFile(path))) {
         throw new ApplicationError({ status: 404, message: t('photo_missing') });
@@ -990,10 +888,8 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.get('/api/manage/users/:id/deletion', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.footprint(
+        yield* management.footprint(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
         ),
@@ -1002,10 +898,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/manage/users/:id', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.remove(
+        yield* management.remove(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
           yield* Effect.promise(() => c.req.json()),
@@ -1017,10 +911,8 @@ export function createWebApp(runtime: HttpRuntime) {
   for (const action of ['password', 'one-time-password', 'disable', 'enable', 'revoke-sessions', 'role']) {
     appRoutes.on(action === 'role' ? 'PUT' : 'POST', `/api/manage/users/:id/${action}`, (c) =>
       Effect.gen(function* () {
-        const managementService = yield* ManagementService;
-
         return c.json(
-          yield* managementService.mutate(
+          yield* management.mutate(
             c.get('sessionId'),
             Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
             action,
@@ -1033,10 +925,8 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.patch('/api/manage/users/:id', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.edit(
+        yield* management.edit(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
           yield* Effect.promise(() => c.req.json()),
@@ -1046,10 +936,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/manage/users/:id/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.settings(
+        yield* management.settings(
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
         ),
       );
@@ -1057,10 +945,8 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.patch('/api/manage/users/:id/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.saveSettings(
+        yield* management.saveSettings(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
           yield* Effect.promise(() => c.req.json()),
@@ -1071,14 +957,12 @@ export function createWebApp(runtime: HttpRuntime) {
   );
   appRoutes.get('/api/manage/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json({
-        configuration: yield* managementService.configuration({
+        configuration: yield* management.configuration({
           network: runtime.config.network,
           riderDefaults: runtime.config.riderDefaults,
         }),
-        worldSettings: yield* managementService.worldSettings(),
+        worldSettings: yield* management.worldSettings(),
         zwiftUpdates: {
           allowed: yield* (yield* ZwiftUpdatesService).allowed(),
           available: runtime.config.proxy.mode !== 'disabled',
@@ -1115,7 +999,6 @@ export function createWebApp(runtime: HttpRuntime) {
       );
 
       const service = yield* BackupService;
-      yield* sessions.require(c.get('sessionId'), true);
 
       return c.json(yield* service.request(input.operation), 202);
     }),
@@ -1141,7 +1024,6 @@ export function createWebApp(runtime: HttpRuntime) {
       );
 
       const tls = yield* TlsService;
-      yield* sessions.require(c.get('sessionId'), true);
 
       return c.json(yield* tls.rotate(input.operation));
     }),
@@ -1244,13 +1126,11 @@ export function createWebApp(runtime: HttpRuntime) {
 
   app.get('/api/manage/server/logs', (c) => c.json({ entries: runtime.world.lifecycle.log.recentEntries() }));
 
-  for (const action of ['reload-bots', 'bots']) {
+  for (const action of ['reload-bots', 'bots'] as const) {
     appRoutes.post(`/api/manage/server/${action}`, (c) =>
       Effect.gen(function* () {
-        const managementService = yield* ManagementService;
-
         return c.json(
-          yield* managementService.serverOperation(
+          yield* management.serverOperation(
             c.get('sessionId'),
             action,
             yield* Effect.promise(() => c.req.json()),
@@ -1320,24 +1200,18 @@ export function createWebApp(runtime: HttpRuntime) {
 
   appRoutes.patch('/api/manage/settings', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      return c.json(yield* managementService.saveWorld(c.get('sessionId'), yield* Effect.promise(() => c.req.json())));
+      return c.json(yield* management.saveWorld(c.get('sessionId'), yield* Effect.promise(() => c.req.json())));
     }),
   );
   appRoutes.get('/api/manage/events', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
-      return c.json({ events: yield* managementService.events() });
+      return c.json({ events: yield* (yield* EventsService).all() });
     }),
   );
   appRoutes.on(['PATCH', 'DELETE'], '/api/manage/events/:id', (c) =>
     Effect.gen(function* () {
-      const managementService = yield* ManagementService;
-
       return c.json(
-        yield* managementService.editEvent(
+        yield* management.editEvent(
           c.get('sessionId'),
           Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(c.req.param('id')),
           c.req.method === 'DELETE' ? 'delete-event' : 'edit-event',
@@ -1413,10 +1287,6 @@ export function createWebApp(runtime: HttpRuntime) {
     );
   }
   app.onError((error, c) => {
-    if (Schema.isSchemaError(error)) {
-      return c.json({ message: t('form_validation_error'), fieldErrors: fieldErrors(error) }, 400);
-    }
-
     if (error instanceof HTTPException) {
       return c.json({ message: error.message }, error.status);
     }
@@ -1426,6 +1296,16 @@ export function createWebApp(runtime: HttpRuntime) {
     }
 
     const route = c.req.routePath === '*' ? 'unmatched' : c.req.routePath;
+
+    if (Schema.isSchemaError(error)) {
+      runtime.world.lifecycle.log.warn('web.invalid_data', 'Web request or stored data failed validation', {
+        method: c.req.method,
+        route,
+        fields: problemPaths(error),
+      });
+
+      return c.json({ message: t('form_validation_error'), fieldErrors: fieldErrors(error) }, 400);
+    }
 
     if (error instanceof UnreadableCredentialsError) {
       runtime.world.lifecycle.log.warn('connections.unreadable', 'Saved credentials cannot be decrypted', {

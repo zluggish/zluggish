@@ -1,4 +1,4 @@
-import { defineConfig, validateConfig } from '#src/config/index';
+import { ConfigError, defineConfig, validateConfig } from '#src/config/index';
 import { loadConfig, prepareContainerConfig } from '#src/config/load';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import assert from 'node:assert/strict';
@@ -158,12 +158,10 @@ await test('invalid network settings and unknown config keys fail at file load',
   });
 });
 
-await test('filename is explicit, async factories rejected, and successive loads do not use stale config', async (t) => {
+await test('filename is explicit and successive loads do not use stale config', async (t) => {
   const root = fixture(t);
   const path = resolve(root, 'zluggish.config.ts');
   await assert.rejects(loadConfig({ path: resolve(root, 'config.jsonc') }), /named zluggish.config.ts/);
-  writeFileSync(path, 'export default Promise.resolve({})');
-  await assert.rejects(loadConfig({ path }));
   writeFileSync(path, 'export default { bots: { multiplier: 3 } }');
   const response1 = await loadConfig({ path });
   assert.equal(response1.config.bots.multiplier, 3);
@@ -173,7 +171,7 @@ await test('filename is explicit, async factories rejected, and successive loads
   assert.equal(response2.config.bots.multiplier, 4);
 });
 
-await test('invalid real config files stop the server before creating runtime state', async (t) => {
+await test('invalid real config files are rejected with a clear message', async (t) => {
   const cases = [
     ['missing file', null, /Missing .*zluggish\.config\.ts/],
     ['empty file', '', /<root>|Cannot evaluate/],
@@ -198,6 +196,7 @@ await test('invalid real config files stop the server before creating runtime st
       /^(?!.*hunter2).*'undefinedThing' is not defined at line 2, column \d+/s,
     ],
     ['async factory', 'export default async () => ({});', /Async configuration/],
+    ['promise export', 'export default Promise.resolve({});', /Async configuration/],
     ['missing peloton ID', 'export default { pelotons: [{ pacer: 1 }] };', /pelotons\.0\.id/],
     ['missing pacer', "export default { pelotons: [{ id: 'group' }] };", /pelotons\.0\.pacer/],
     [
@@ -255,6 +254,37 @@ await test('invalid real config files stop the server before creating runtime st
   ] as const;
 
   for (const [name, source, expected] of cases) {
+    await t.test(name, async () => {
+      const root = fixture(t);
+      const path = resolve(root, 'zluggish.config.ts');
+      const storage = resolve(root, 'state');
+
+      if (source !== null) {
+        writeFileSync(path, source);
+      }
+
+      await assert.rejects(loadConfig({ path, storageDir: storage }), (error) => {
+        assert.ok(error instanceof ConfigError);
+        assert.match(error.message, expected);
+        assert.doesNotMatch(error.message, /at loadConfig|node_modules/);
+
+        return true;
+      });
+      assert.deepEqual(readdirSync(root), source === null ? [] : ['zluggish.config.ts']);
+    });
+  }
+});
+
+await test('an invalid config file stops the server process before creating runtime state', async (t) => {
+  for (const [name, source, expected] of [
+    ['missing file', null, /Missing .*zluggish\.config\.ts/],
+    [
+      'syntax error',
+      "export default {\n  network: { host: '127.0.0.1' }\n  secret: 'hunter2',\n};",
+      /^(?!.*hunter2).*syntax error at line 3, column 2/s,
+    ],
+    ['unknown field', 'export default { typo: true };', /typo: Expected no excess property/],
+  ] as const) {
     await t.test(name, () => {
       const root = fixture(t);
       const path = resolve(root, 'zluggish.config.ts');

@@ -33,7 +33,7 @@ const noComments = {
     type: 'suggestion',
     schema: [{ type: 'object', properties: { allowDocComments: { type: 'boolean' } }, additionalProperties: false }],
     messages: {
-      comment: 'No comments. Make the code say it, or record the reason in docs/adr/.',
+      comment: 'No comments. Make the code say it.',
     },
   },
   create(context) {

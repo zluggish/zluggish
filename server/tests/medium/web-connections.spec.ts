@@ -176,7 +176,7 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
     assert.equal(id, f.rider.player_id);
 
     return Effect.succeed(
-      Array.from({ length: 150 }, (_, index) => ({
+      Array.from({ length: 2 }, (_, index) => ({
         activity_id: index,
         provider: 'strava',
         state: 'failed',
@@ -187,7 +187,7 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
 
   const listed = await web.request('/api/me/uploads');
   const { jobs } = await listed.json();
-  assert.equal(jobs.length, 100);
+  assert.equal(jobs.length, 2);
   assert.equal(status.mock.callCount(), 1);
   const retry = t.mock.method(f.effects.runSync(UploadsService), 'retry', () => Effect.void);
   assert.equal(await responseStatus(web.request('/api/me/uploads/retry', 'POST', {})), 200);

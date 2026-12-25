@@ -198,7 +198,7 @@ for (const javaScriptEnabled of [true, false]) {
         management.setup({
           mode: 'new',
           key: f.effects.runSync(ManagementService.use((management) => management.issueSetupKey()))!,
-          username: 'browser',
+          username: String.raw`home/browser\rider`,
           first_name: 'New Browser',
           last_name: 'Rider',
           password: 'browser-password',

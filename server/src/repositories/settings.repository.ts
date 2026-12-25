@@ -6,6 +6,7 @@ import { ApplicationError } from '#src/errors';
 import { sql } from 'kysely';
 import { ConfigError } from '#src/config/index';
 import { query, SqliteExecutor } from '#src/db/query';
+import { immediate } from '#src/db/transaction';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -153,7 +154,7 @@ export class SettingsStore {
     return this.executor.get(query.selectFrom('world_settings').select('revision').where('id', '=', id))?.revision ?? 0;
   }
 
-  save(playerId: number, overrides: Overrides, expected = this.versioned ? this.revision(playerId) : undefined) {
+  save(playerId: number, overrides: Overrides, expected?: number) {
     if (expected !== undefined && this.revision(playerId) !== expected) {
       throw new ApplicationError({
         status: 409,
@@ -182,22 +183,20 @@ export class SettingsStore {
 
   import(id: string, preferences: ReadonlyArray<Preference>) {
     this.riders.clear();
-    this.db.exec('BEGIN IMMEDIATE');
 
     try {
-      if (!this.executor.get(query.selectFrom('config_migration').select('id').where('id', '=', id))) {
+      immediate(this.db, () => {
+        if (this.executor.get(query.selectFrom('config_migration').select('id').where('id', '=', id))) {
+          return;
+        }
+
         for (const preference of preferences) {
           const { playerId, overrides } = preference;
           this.save(playerId, SettingsStore.mergeImported(this.read(playerId), overrides, playerId));
         }
 
         this.executor.run(query.insertInto('config_migration').values({ id }));
-      }
-
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
+      });
     } finally {
       this.riders.clear();
     }
@@ -226,7 +225,7 @@ export class SettingsStore {
       .map((row) => Schema.decodeUnknownSync(Schema.String)(row.id));
   }
 
-  saveWorld(id: string, value: Record<string, Json>, expected = this.versioned ? this.worldRevision(id) : undefined) {
+  saveWorld(id: string, value: Record<string, Json>, expected?: number) {
     if (expected !== undefined && this.worldRevision(id) !== expected) {
       throw new ApplicationError({
         status: 409,
@@ -251,11 +250,6 @@ export class SettingsStore {
     } else {
       this.worlds.set(id, structuredClone(checked));
     }
-  }
-
-  resetWorld(id: string) {
-    this.saveWorld(id, {});
-    this.worlds.delete(id);
   }
 
   close() {

@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
-import { create } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { RaceResultEntrySaveRequestSchema, RaceResultSummarySchema } from '#src/protocol/generated/race-result_pb';
 import { ActivitiesService } from '#src/services/activities.service';
 import { JobsService } from '#src/services/jobs.service';
 import { ManagementService } from '#src/services/management.service';
@@ -214,4 +215,42 @@ await test('deleting a user removes their playback recordings but keeps other ri
   }
   const other = await f.app.request(`/player-playback/playbacks/${kept}.playback`);
   assert.equal(other.status, 200);
+});
+
+await test('a race summary leaves out a participant whose account was deleted', async (t) => {
+  const { f, service, owner, session, rider } = await administrator(t);
+  const headers = (user: typeof owner) => ({
+    Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}`,
+  });
+
+  for (const [user, time] of [
+    [rider, 1000n],
+    [owner, 3000n],
+  ] as const) {
+    const posted = await f.app.request('/api/race-results', {
+      method: 'POST',
+      headers: headers(user),
+      body: toBinary(
+        RaceResultEntrySaveRequestSchema,
+        create(RaceResultEntrySaveRequestSchema, { eventSubgroupId: 42n, activityData: { worldTime: time } }),
+      ),
+    });
+    assert.equal(posted.status, 202);
+  }
+
+  f.effects.runSync(
+    service.remove(session, rider.player_id, {
+      revision: rider.revision,
+      operation: crypto.randomUUID(),
+      username: rider.username,
+    }),
+  );
+
+  const response = await f.app.request('/api/race-results/summary?event_subgroup_id=42', { headers: headers(owner) });
+  assert.equal(response.status, 200);
+  const summary = fromBinary(RaceResultSummarySchema, new Uint8Array(await response.arrayBuffer()));
+  assert.equal(summary.total, 1);
+  assert.equal(summary.f1[0]?.playerId, BigInt(owner.player_id));
+  assert.equal(summary.f1[0]?.position, 1);
+  assert.equal(summary.f1[0]?.distanceToLeader, 0);
 });

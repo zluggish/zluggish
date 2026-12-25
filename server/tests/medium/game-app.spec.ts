@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect';
 import { WorkoutsService } from '#src/services/workout.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { mediumBrowser, mediumFixture } from '#tests/medium/support';
+import { inputValue } from '#tests/support/html';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -184,5 +185,30 @@ await test('browser JSON errors do not change game API responses and never seria
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.ok(!html.includes('never-send-'));
+  }
+});
+
+await test('riders whose login name contains path characters can sign in to the launcher', async (t) => {
+  const f = await mediumFixture(t);
+
+  for (const username of ['team/medium', String.raw`team\medium`, '..']) {
+    f.accounts.db.prepare('UPDATE user SET username = ? WHERE player_id = ?').run(username, f.rider.player_id);
+    const browser = await mediumBrowser(f);
+    const picker = await browser.request('/login/');
+
+    const response = await browser.request('/login/', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: new URLSearchParams({
+        csrf_token: inputValue(await picker.text(), 'csrf_token') ?? '',
+        player_id: String(f.rider.player_id),
+        step: 'password',
+        password: 'test-password',
+      }),
+    });
+
+    assert.equal(response.status, 200);
+    const { redirectTo } = await response.json();
+    assert.equal(redirectTo, `/user/${f.rider.player_id}/`);
   }
 });

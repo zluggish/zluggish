@@ -25,7 +25,7 @@
     "test:unit": "node --conditions=development --import tsx --import ./scripts/register-svelte.mjs --test \"src/**/*.spec.ts\"",
     "test:medium": "pnpm build:web && node --conditions=development --import tsx --import ./scripts/register-svelte.mjs --test tests/medium/*.spec.ts",
     "test:load": "node --conditions=development --import tsx tests/load/persistence.ts",
-    "lint:eslint": "cd .. && node server/node_modules/eslint/bin/eslint.js --config server/eslint.config.mjs \"server/src/**/*.{ts,tsx}\" \"server/tests/**/*.ts\" \"web/**/*.{ts,svelte}\" \"server/scripts/**/*.{ts,mjs}\" \"scripts/**/*.mjs\" \"sites/*/*.ts\" --max-warnings 0 --suppressions-location server/eslint-suppressions.json",
+    "lint:eslint": "cd .. && node server/node_modules/eslint/bin/eslint.js --config server/eslint.config.mjs \"server/src/**/*.ts\" \"server/tests/**/*.ts\" \"web/**/*.{ts,svelte}\" \"server/scripts/**/*.{ts,mjs}\" \"scripts/**/*.mjs\" \"sites/*/*.ts\" --max-warnings 0 --suppressions-location server/eslint-suppressions.json",
     "cli": "node --conditions=development --import tsx src/cli/bin.ts",
     "build:web": "pnpm --dir ../web build",
     "check:web": "pnpm --dir ../web check",

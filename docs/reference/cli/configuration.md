@@ -5,14 +5,14 @@ description: Make, check, show and migrate the configuration file.
 
 # Configuration commands
 
-| Command                                             | Result                                                                                                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config init`                                       | Copy the default typed config to the selected path. The command does not overwrite an existing file.                                                |
-| `config validate`                                   | Run the config and check its values and the resource files that it uses.                                                                            |
-| `config show`                                       | Show a JSON summary: config path, storage, network, accounts, and bot settings. Sensitive sections are not included. This is not a complete export. |
-| `config typecheck`                                  | Typecheck the selected config. The server image includes TypeScript. The command shows diagnostic codes and returns `2` for errors.                 |
-| `config migrate --dry-run`                          | Show the result of a migration of legacy marker, text, INI and JSON settings. The command writes nothing.                                           |
-| `config migrate [--output PATH] [--solo-player ID]` | Migrate legacy settings into a typed config and SQLite overrides. The original files stay. The default output is the selected config path.          |
+| Command                                             | Result                                                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config init`                                       | Copy the default typed config to the selected path. The command does not overwrite an existing file.                                       |
+| `config validate`                                   | Run the config and check its values and the resource files that it uses.                                                                   |
+| `config show`                                       | Show a JSON summary: config path, storage, network, and bot settings. Sensitive sections are not included. This is not a complete export.  |
+| `config typecheck`                                  | Typecheck the selected config. The server image includes TypeScript. The command shows diagnostic codes and returns `2` for errors.        |
+| `config migrate --dry-run`                          | Show the result of a migration of legacy marker, text, INI and JSON settings. The command writes nothing.                                  |
+| `config migrate [--output PATH] [--solo-player ID]` | Migrate legacy settings into a typed config and SQLite overrides. The original files stay. The default output is the selected config path. |
 
 ```sh
 node server/dist/src/cli/bin.js config init

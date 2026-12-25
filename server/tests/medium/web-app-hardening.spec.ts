@@ -268,6 +268,24 @@ await test('administrators can dispatch after the old confirmation deadline; ret
   assert.equal(reloads, 1);
 });
 
+await test('a failed server operation is logged with its cause and reported without it', async (t) => {
+  const f = runtimeFixture(t);
+  const service = f.effects.runSync(ManagementService);
+  const owner = await f.accounts.create('Log Owner', 'test-password');
+  service.store.update(owner.player_id, { role: 'administrator' });
+  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(f.accounts.get(owner.player_id)!)));
+
+  const result = await f.effects.runPromise(
+    service.serverOperation(opened.id, 'reload-bots', { operation: crypto.randomUUID() }, flush, {
+      reload: () => Promise.reject(new Error('route.bin is unreadable')),
+      bots: () => '',
+    }),
+  );
+
+  assert.deepEqual(result, { status: 'complete', ok: false, message: 'Operation failed.' });
+  assert.ok(f.world.lifecycle.log.recentEntries().some((entry) => entry.includes('route.bin is unreadable')));
+});
+
 await test('ride completion rejects malformed ride identities with 400', async (t) => {
   const f = runtimeFixture(t);
 

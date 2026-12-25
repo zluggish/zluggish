@@ -35,7 +35,7 @@ const document = Effect.fn('game.document')(function* (props: GamePageModel, ren
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${rendered.head}${(entry.css ?? []).map((file) => `<link rel="stylesheet" href="/static/launcher-ui/${file}">`).join('')}</head><body><div id="launcher-ui">${rendered.body}</div><script type="application/json" id="launcher-props">${serialize(props)}</script><script type="module" src="/static/launcher-ui/${entry.file}"></script></body></html>`;
 });
 
-export const gamePage = Effect.fn('game.page')(function* (c: Context, page: GamePageModel, redirect?: string) {
+export const gamePage = Effect.fn('game.page')(function* (c: Context, page: GamePageModel) {
   const { config } = yield* RuntimeContext;
   const shown: GamePageModel = { ...page, webApp: config.network.web.enabled ? config.network.web.publicUrl : null };
 
@@ -58,9 +58,6 @@ export const gamePage = Effect.fn('game.page')(function* (c: Context, page: Game
     return c.json(result, model.failed ? (model.errorStatus ?? 400) : 200);
   }
 
-  if (redirect) {
-    return c.redirect(redirect);
-  }
   const { renderGamePage } = yield* Effect.promise(() => import('#game'));
 
   return c.html(yield* document(model, renderGamePage(model)));

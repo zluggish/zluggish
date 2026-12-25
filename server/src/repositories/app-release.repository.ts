@@ -49,7 +49,7 @@ const pureHeaders = { ...browserHeaders, Referer: 'https://apkpure.com/' };
 const versionParts = (version: string) => version.split(/[.-]/).map((part) => Number(part) || 0);
 
 const decode = (text: string) =>
-  new SessionRepository().unescapeHtml(text.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')).trim();
+  SessionRepository.unescapeHtml(text.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')).trim();
 
 export class AppReleaseRepository {
   static signatureCheckSkipped(env: Readonly<Record<string, string | undefined>> = process.env) {

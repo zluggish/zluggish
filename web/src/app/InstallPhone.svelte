@@ -1,6 +1,7 @@
 <script lang="ts">
   import CopyButton from '../components/CopyButton.svelte';
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
   import Fingerprint from '../components/Fingerprint.svelte';
@@ -53,11 +54,6 @@
     etcHosts: t('phone_setup_rooted_android_hostnames', { value1: address }),
   });
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
 
   $effect(() => {
@@ -89,7 +85,7 @@
 {/snippet}
 
 {#snippet manageLink()}
-  <a href="/manage/zwift-android" onclick={(event) => go(event, '/manage/zwift-android')}
+  <a href="/manage/zwift-android" onclick={(event) => follow(event, '/manage/zwift-android', navigate)}
     >{t('manage_zwift_for_android')}</a
   >
 {/snippet}

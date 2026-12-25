@@ -10,8 +10,6 @@ const isScalar = Schema.is(Schema.Union([Schema.String, Schema.Finite, Schema.Nu
 
 export type ProtobufMessage<Schema extends DescMessage> = ReturnType<typeof fromJsonString<Schema>>;
 
-export type Table = ProtobufTable;
-
 export class ProtobufRows {
   private readonly executor: SqliteExecutor;
 
@@ -20,7 +18,7 @@ export class ProtobufRows {
   }
 
   values<Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     schema: Schema,
     message: ProtobufMessage<Schema>,
     exclude: Array<string> = [],
@@ -79,7 +77,7 @@ export class ProtobufRows {
   }
 
   insert<Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     schema: Schema,
     message: ProtobufMessage<Schema>,
     exclude: Array<string> = [],
@@ -95,7 +93,7 @@ export class ProtobufRows {
   }
 
   update<Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     id: bigint,
     schema: Schema,
     message: ProtobufMessage<Schema>,
@@ -108,7 +106,11 @@ export class ProtobufRows {
     }
   }
 
-  select<Schema extends DescMessage>(table: Table, schema: Schema, playerId: bigint): Array<ProtobufMessage<Schema>> {
+  select<Schema extends DescMessage>(
+    table: ProtobufTable,
+    schema: Schema,
+    playerId: bigint,
+  ): Array<ProtobufMessage<Schema>> {
     return this.executor
       .all(query.selectFrom(table).selectAll().where('player_id', '=', playerId).orderBy('id'), true)
       .map((row) => this.decode(schema, row));

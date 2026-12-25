@@ -7,11 +7,12 @@ const resolver = new Resolver();
 
 resolver.setServers(['1.1.1.1', '1.0.0.1']);
 
-export async function fetchCdn(path: string, range?: string): Promise<Response> {
+export async function fetchCdn(path: string, head: boolean, range?: string): Promise<Response> {
   return new Promise((done, fail) => {
     const req = request(
       `https://cdn.zwift.com${path}`,
       {
+        method: head ? 'HEAD' : 'GET',
         ...(range && { headers: { Range: range } }),
         lookup(hostname, options, callback) {
           resolver.resolve4(hostname, (error, addresses) => {
@@ -55,7 +56,7 @@ export async function fetchCdn(path: string, range?: string): Promise<Response> 
 
           const status = response.statusCode ?? 502;
 
-          if ([204, 205, 304].includes(status)) {
+          if (head || [204, 205, 304].includes(status)) {
             response.resume();
             done(new Response(null, { status, headers }));
           } else {

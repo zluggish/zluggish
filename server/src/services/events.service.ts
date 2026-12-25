@@ -46,13 +46,12 @@ const make = Effect.gen(function* () {
 
   const notifications = Effect.fn('EventsService.notifications')(function* (player: number, now = Date.now()) {
     return (yield* notificationsForPlayer(player)).flatMap((row) => {
-      const text = Schema.decodeUnknownSync(Schema.String)(row.json);
-      const notification = Schema.decodeUnknownSync(notificationPayloadSchema)(JSON.parse(text));
+      const notification = Schema.decodeUnknownSync(notificationPayloadSchema)(JSON.parse(row.json));
 
       return Schema.decodeUnknownSync(notificationEventSchema)(JSON.parse(notification.argString0)).eventStartDate *
         1000 >
         now - 1_800_000
-        ? text
+        ? row.json
         : [];
     });
   });
@@ -68,9 +67,7 @@ const make = Effect.gen(function* () {
       return yield* new ApplicationError({ status: 404 });
     }
 
-    const notification = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-      JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json)),
-    );
+    const notification = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(JSON.parse(row.json));
 
     Object.assign(notification, update, { lastModified: update.readDate });
     yield* updateNotification(JSON.stringify(notification), id);
@@ -101,13 +98,11 @@ const make = Effect.gen(function* () {
       return yield* new ApplicationError({ status: 404 });
     }
 
-    return decodeMeetup(JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json)));
+    return decodeMeetup(JSON.parse(row.json));
   });
 
   const all = Effect.fn('EventsService.all')(function* () {
-    return repositories.eventsRepository
-      .listPrivateEvent()
-      .map((row) => decodeMeetup(JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json))));
+    return repositories.eventsRepository.listPrivateEvent().map((row) => decodeMeetup(JSON.parse(row.json)));
   });
 
   function saveEvent(event: Meetup) {
@@ -343,16 +338,13 @@ const make = Effect.gen(function* () {
         saveEvent(next);
 
         for (const row of repositories.eventsRepository.listNotification(event.id)) {
-          if (!update.invitedProfileIds.includes(Schema.decodeUnknownSync(Schema.Finite)(row.player_id))) {
-            repositories.eventsRepository.deletePlayerNotification(
-              event.id,
-              Schema.decodeUnknownSync(Schema.Finite)(row.player_id),
-            );
+          if (!update.invitedProfileIds.includes(row.player_id)) {
+            repositories.eventsRepository.deletePlayerNotification(event.id, row.player_id);
             continue;
           }
 
           const notification = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-            JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json)),
+            JSON.parse(row.json),
           );
 
           Object.assign(notification, {
@@ -365,7 +357,7 @@ const make = Effect.gen(function* () {
               otherInviteeCount: next.invitedProfileIds.length,
             }),
           });
-          yield* updateNotification(JSON.stringify(notification), Schema.decodeUnknownSync(Schema.Finite)(row.id));
+          yield* updateNotification(JSON.stringify(notification), row.id);
         }
 
         for (const id of update.invitedProfileIds) {

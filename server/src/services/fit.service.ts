@@ -21,13 +21,6 @@ const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
   const repositories = context.accounts.repositories;
 
-  const savePowerCurve = Effect.fn('FitService.savePowerCurve')(function* (playerId: number, bytes: Uint8Array) {
-    yield* insertPowerBests(
-      playerId,
-      metrics.time(Metric.FitProcessing, () => new FitDecoder().powerBests(bytes)),
-    );
-  });
-
   const insertPowerBests = Effect.fn('FitService.insertPowerBests')(function* (
     playerId: number,
     curve: PowerBests,
@@ -51,7 +44,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  return { savePowerCurve, insertPowerBests };
+  return { insertPowerBests };
 });
 
 export class FitService extends Context.Service<FitService, Effect.Success<typeof make>>()('zluggish/FitService') {

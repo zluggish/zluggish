@@ -151,3 +151,27 @@ await test('the web app reads today workouts only with a session', async (t) => 
   assert.equal(first?.load, 34);
   assert.equal(first?.summary.durationSeconds, 1200);
 });
+
+await test('unreadable workout data is logged by the rider picker and the web app', async (t) => {
+  const f = await mediumFixture(t);
+  const web = mediumWeb(f, f.rider);
+  const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
+  const metadata = resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json');
+
+  new AssetFiles().writeDurable(metadata, '{broken', true);
+  const picker = await f.app.request('/login/');
+  assert.equal(picker.status, 200);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0]?.arguments[0], 'workout.unreadable');
+  assert.equal(warn.mock.calls[0]?.arguments[2]?.playerId, f.rider.player_id);
+
+  new AssetFiles().writeDurable(metadata, JSON.stringify({ workout_id: 5 }), true);
+  const today = await web.request('/api/me/workouts/today');
+  assert.equal(today.status, 400);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.deepEqual(warn.mock.calls[1]?.arguments, [
+    'web.invalid_data',
+    'Web request or stored data failed validation',
+    { method: 'GET', route: '/api/me/workouts/today', fields: 'workout_id' },
+  ]);
+});

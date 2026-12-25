@@ -1,5 +1,6 @@
 <script lang="ts">
   import Avatar from '../components/Avatar.svelte';
+  import Modal from './Modal.svelte';
   import { t } from '../lib/i18n/index';
   import type { DeletionFootprint, User } from './schemas';
 
@@ -11,6 +12,7 @@
     footprint,
     busy,
     error,
+    opener,
     onconfirm,
     oncancel,
     ondisable,
@@ -22,6 +24,7 @@
     footprint: DeletionFootprint;
     busy: boolean;
     error: string;
+    opener: HTMLElement | undefined;
     onconfirm: (username: string) => void;
     oncancel: () => void;
     ondisable: () => void;
@@ -50,19 +53,9 @@
       ? new Date(footprint.first_ride).toLocaleDateString([], { month: 'long', year: 'numeric' })
       : null,
   );
-
-  function focus(node: HTMLElement) {
-    node.focus();
-  }
 </script>
 
-<div
-  class="dialog removal"
-  role="alertdialog"
-  aria-modal="true"
-  aria-labelledby="delete-title"
-  aria-describedby="delete-detail"
->
+<Modal role="alertdialog" labelledby="delete-title" describedby="delete-detail" {busy} {opener} {oncancel}>
   <header>
     <Avatar {initials} {photo} />
     <div>
@@ -111,7 +104,8 @@
   {#if footprint.connected}
     <p class="riding" role="status">{t('user_delete_riding', { value1: name })}</p>
     <div class="actions">
-      <button type="button" disabled={busy} onclick={oncancel} use:focus>{t('cancel')}</button>
+      <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
+      <button type="button" autofocus disabled={busy} onclick={oncancel}>{t('cancel')}</button>
       <button type="button" class="danger" disabled>{t('user_delete_action')}</button>
     </div>
   {:else}
@@ -122,6 +116,7 @@
       }}
     >
       <label for="delete-login">{t('user_delete_type_label')}</label>
+      <!-- svelte-ignore a11y_autofocus (the confirmation field takes focus when the dialog opens) -->
       <input
         id="delete-login"
         bind:value={typed}
@@ -129,7 +124,7 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        use:focus
+        autofocus
       />
       <div class="actions">
         <button type="button" disabled={busy} onclick={oncancel}>{t('cancel')}</button>
@@ -137,28 +132,12 @@
       </div>
     </form>
   {/if}
-</div>
+</Modal>
 
 <style>
-  .removal {
-    width: min(32rem, 100%);
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 1.25rem 1.25rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: rgb(36 47 62 / 0.97);
-    box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
-    animation: rise 160ms ease-out;
+  .muted {
+    color: var(--muted);
   }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
   header {
     display: flex;
     align-items: center;
@@ -173,9 +152,6 @@
   }
   header h2 {
     margin: 0;
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 1.125rem;
     overflow-wrap: anywhere;
   }
   .login {
@@ -315,7 +291,6 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 0.5rem;
   }
   .actions button {
@@ -333,9 +308,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .removal {
-      animation: none;
-    }
     .ledger dd,
     .ledger dd::after {
       transition: none;

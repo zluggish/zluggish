@@ -244,6 +244,7 @@
     open = null;
     removing = null;
     message = '';
+    bridgeFolder = saved.bridgeFolder;
   }
 
   $effect(() => {

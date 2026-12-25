@@ -1,5 +1,4 @@
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
-import { UploadsRepository } from '#src/repositories/uploads.repository';
 import { ActivitiesService } from '#src/services/activities.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { JobsService } from '#src/services/jobs.service';
@@ -145,9 +144,7 @@ await test('kondis: a new upload sends the FIT with a stable external id and lin
 
   assert.equal(delivery(f, id)?.state, 'sent');
   assert.equal(delivery(f, id)?.step, 'activity');
-  assert.deepEqual(new UploadsRepository(f.accounts.db).remoteIds([id], f.rider.player_id), [
-    { activity_id: id, provider: 'kondis', remote_id: 'act-9' },
-  ]);
+  assert.equal(delivery(f, id)?.remote_id, 'act-9');
   assert.deepEqual(f.effects.runSync(UploadsService.use((service) => service.forActivity(f.rider.player_id, id))), [
     { provider: 'kondis', state: 'sent', error: null, url: `${base}/activities/act-9` },
   ]);
@@ -298,6 +295,31 @@ await test('kondis: a failed status fails the delivery, and each retry after it 
   assert.deepEqual(f.effects.runSync(UploadsService.use((service) => service.forActivity(f.rider.player_id, id))), [
     { provider: 'kondis', state: 'sent', error: null, url: `${base}/activities/act-9` },
   ]);
+});
+
+await test('kondis: uploading again after a recovered failure keeps the external id that Kondis accepted', async (t) => {
+  const f = await mediumFixture(t);
+  connect(f);
+  const { calls } = kondis(
+    t,
+    [
+      upload('failed', { error: 'No records', queued: false }),
+      upload('parsed', { activityId: 'act-9', queued: false }),
+      upload('duplicate', { activityId: 'act-9', queued: false }),
+    ],
+    [],
+  );
+
+  const id = await completed(f);
+  await drain(f);
+  await f.effects.runPromise(UploadsService.use((service) => service.retry(f.rider.player_id)));
+  assert.equal(delivery(f, id)?.state, 'sent');
+  await f.effects.runPromise(UploadsService.use((service) => service.request(f.rider.player_id, id, 'kondis', true)));
+
+  const [first, second, third] = externalIds(calls);
+  assert.equal(second, `${String(first)}:1`);
+  assert.equal(third, second);
+  assert.equal(delivery(f, id)?.state, 'sent');
 });
 
 await test('kondis: turning uploads off leaves activities alone', async (t) => {

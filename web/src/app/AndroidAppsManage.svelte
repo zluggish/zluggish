@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { Api } from '../lib/api';
   import { onMount } from 'svelte';
@@ -80,11 +81,6 @@
 
   const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
   onMount(async () => {
     const [android, phone, found] = await Promise.allSettled([
       api(zwiftAndroidStatus, '/api/install/android'),
@@ -121,7 +117,7 @@
   <h2 id="android-apps">{t('android_apps')}</h2>
   <p class="lead">
     {t('android_apps_description')}
-    <a href="/apps" onclick={(event) => go(event, '/apps')}>{t('apps')}</a>.
+    <a href="/apps" onclick={(event) => follow(event, '/apps', navigate)}>{t('apps')}</a>.
   </p>
 
   {#if !zwift || !companion}
@@ -130,7 +126,12 @@
     <ul class="choices">
       {#each [zwift, companion] as choice (choice.to)}
         <li>
-          <a class="choice" class:ready={ready(choice)} href={choice.to} onclick={(event) => go(event, choice.to)}>
+          <a
+            class="choice"
+            class:ready={ready(choice)}
+            href={choice.to}
+            onclick={(event) => follow(event, choice.to, navigate)}
+          >
             <svg class="device" viewBox="0 0 48 40" aria-hidden="true">
               {#if choice.device === 'tablet'}
                 <rect class="body" x="3" y="6" width="42" height="28" rx="4" />
@@ -175,7 +176,7 @@
               ? t('release_last_checked', { value1: when(releases.checkedAt) })
               : t('release_never_checked')}</span
           >
-          <button type="button" class="check" disabled={checking || releases.checking} onclick={() => void check()}
+          <button type="button" class="check" disabled={checking} onclick={() => void check()}
             >{checking ? t('release_checking') : t('release_check_now')}</button
           >
         </p>

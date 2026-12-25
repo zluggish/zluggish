@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
 import { RuntimeContext } from '#src/context';
-import type { ProtobufMessage, ProtobufRows, Table } from '#src/repositories/protobuf.repository';
+import type { ProtobufTable } from '#src/enum';
+import type { ProtobufMessage, ProtobufRows } from '#src/repositories/protobuf.repository';
 import type { DescMessage } from '@bufbuild/protobuf';
 
 const make = Effect.gen(function* () {
@@ -8,7 +9,7 @@ const make = Effect.gen(function* () {
   const repositories = context.accounts.repositories;
 
   const insert = Effect.fn('RecordDataService.insert')(function* <Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     schema: Schema,
     message: ProtobufMessage<Schema>,
     exclude: Array<string> = [],
@@ -17,7 +18,7 @@ const make = Effect.gen(function* () {
   });
 
   const update = Effect.fn('RecordDataService.update')(function* <Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     id: bigint,
     schema: Schema,
     message: ProtobufMessage<Schema>,
@@ -27,7 +28,7 @@ const make = Effect.gen(function* () {
   });
 
   const select = Effect.fn('RecordDataService.select')(function* <Schema extends DescMessage>(
-    table: Table,
+    table: ProtobufTable,
     schema: Schema,
     playerId: bigint,
   ) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { z } from 'zod';
@@ -344,11 +345,6 @@
     }
   }
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
   onMount(refresh);
 
   onDestroy(() => {
@@ -367,7 +363,7 @@
   <section class="panel">
     <p class="lead">
       {t('zwift_android_build_description')}
-      <a href="/apps" onclick={(event) => go(event, '/apps')}>{t('apps')}</a>.
+      <a href="/apps" onclick={(event) => follow(event, '/apps', navigate)}>{t('apps')}</a>.
     </p>
 
     {#if !certificateReady}

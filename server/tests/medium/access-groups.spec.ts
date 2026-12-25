@@ -100,6 +100,10 @@ await test('the overview sorts riders into groups, their own email and unreachab
 
   f.run(f.service.addEmail(berg, 'lisa@example.com'));
   assert.deepEqual(f.run(f.service.overview()).seen, []);
+
+  f.run(f.service.addRider(berg, f.anna.player_id));
+  assert.deepEqual(f.run(f.service.overview()).ownEmail, []);
+  assert.deepEqual(f.run(f.service.overview()).ownEmailRiders, [f.anna.player_id]);
 });
 
 await test('only the 50 most recent unmatched emails are kept', async (t) => {

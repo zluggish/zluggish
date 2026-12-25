@@ -18,7 +18,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { PageLimit } from '#src/schema';
 
 function social(event: Meetup, id: number) {
   return {
@@ -37,10 +37,7 @@ function social(event: Meetup, id: number) {
   };
 }
 
-const limit = (value: string | undefined) =>
-  Schema.decodeUnknownSync(
-    NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1000)),
-  )(value ?? 100);
+const limit = (value: string | undefined) => Schema.decodeUnknownSync(PageLimit)(value ?? 100);
 
 export function eventRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);

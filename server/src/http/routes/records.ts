@@ -1,3 +1,4 @@
+import { AccountsService } from '#src/services/auth.service';
 import { FilesService } from '#src/services/files.service';
 import { ProfilesService } from '#src/services/profile.service';
 import { DocumentsService } from '#src/services/documents.service';
@@ -6,8 +7,9 @@ import { effectRoutes } from '#src/http/effect';
 import { RecordsService } from '#src/services/records.service';
 import { routeCompletionStatsSchema, meetupAccessSchema } from '#src/dtos/records.dto';
 import { meetupVisibleTo } from '#src/dtos/meetup.dto';
-import { parseProtobuf } from '#src/http/protobuf';
+import { protobufBody } from '#src/http/protobuf';
 import { authenticated } from '#src/http/routes/accounts';
+import { avatarUrl } from '#src/http/routes/profiles';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import type { RaceResultEntrySaveRequest } from '#src/protocol/generated/race-result_pb';
 import {
@@ -28,19 +30,32 @@ import {
   SegmentRideStatsSchema,
 } from '#src/protocol/generated/segment-result_pb';
 import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
-import { course, worldTime } from '#src/world/state';
-import { clearField, clone, create, fromBinary, fromJsonString, toBinary } from '@bufbuild/protobuf';
+import { course, WORLD_TIME_EPOCH_MS, worldTime } from '#src/world/state';
+import { clearField, create, fromBinary, fromJsonString, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
 import { NumberFromInput } from '#src/schema';
 
-const timestamp = (value: number | null) => (value ? new Date(value + 1_414_016_075_000).toISOString() : '');
+const timestamp = (value: number | null) => (value ? new Date(value + WORLD_TIME_EPOCH_MS).toISOString() : '');
 
-const anonymousHiddenFields = SegmentResultSchema.fields.filter((field) =>
-  ['weightInGrams', 'avgHr', 'activityId'].includes(field.localName),
-);
+const segmentField = SegmentResultSchema.field;
+
+const anonymousHiddenFields = [segmentField.weightInGrams, segmentField.avgHr, segmentField.activityId];
+
+const personalRecordOmittedFields = [
+  segmentField.serverRealm,
+  segmentField.courseId,
+  segmentField.segmentId,
+  segmentField.eventSubgroupId,
+  segmentField.finishTimeStr,
+  segmentField.f14,
+  segmentField.time,
+  segmentField.playerType,
+  segmentField.f22,
+  segmentField.f23,
+];
 
 const fastest = (results: Array<SegmentResult>) => [...results].sort((a, b) => Number(a.elapsedMs - b.elapsedMs));
 
@@ -89,8 +104,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const recordDataService = yield* RecordDataService;
 
       const user = authenticated(c);
-      const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
-      const result = parseProtobuf(SegmentResultSchema, bytes);
+      const result = yield* protobufBody(c, SegmentResultSchema);
 
       if (result.segmentId === 1n) {
         throw new HTTPException(400);
@@ -144,23 +158,8 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       ).slice(0, 100);
 
       for (const result of results) {
-        for (const field of [
-          'serverRealm',
-          'courseId',
-          'segmentId',
-          'eventSubgroupId',
-          'finishTimeStr',
-          'f14',
-          'time',
-          'playerType',
-          'f22',
-          'f23',
-        ]) {
-          const descriptor = SegmentResultSchema.fields.find((item) => item.localName === field);
-
-          if (descriptor) {
-            clearField(result, descriptor);
-          }
+        for (const field of personalRecordOmittedFields) {
+          clearField(result, field);
         }
       }
 
@@ -326,8 +325,8 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           }
 
           if (!signedIn) {
-            for (const descriptor of anonymousHiddenFields) {
-              clearField(result, descriptor);
+            for (const field of anonymousHiddenFields) {
+              clearField(result, field);
             }
           }
 
@@ -359,10 +358,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      const result = parseProtobuf(
-        RouteResultSaveRequestSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const result = yield* protobufBody(c, RouteResultSaveRequestSchema);
 
       const id = yield* recordDataService.insert('route_result', RouteResultSaveRequestSchema, result);
 
@@ -442,10 +438,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      const incoming = parseProtobuf(
-        RouteCompletionAchievementUnlockRequestSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const incoming = yield* protobufBody(c, RouteCompletionAchievementUnlockRequestSchema);
 
       const stored = yield* documentsService.get(user.player_id, 'route_completion_achievements.bin');
 
@@ -467,10 +460,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const user = authenticated(c);
 
-      const result = parseProtobuf(
-        RaceResultEntrySaveRequestSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const result = yield* protobufBody(c, RaceResultEntrySaveRequestSchema);
 
       yield* meetupFor(result.eventSubgroupId, user.player_id);
 
@@ -494,7 +484,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   );
   appRoutes.get('/api/race-results/summary', (c) =>
     Effect.gen(function* () {
-      const filesService = yield* FilesService;
+      const accountsService = yield* AccountsService;
 
       const profilesService = yield* ProfilesService;
 
@@ -503,9 +493,9 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const meetup = yield* meetupFor(id, user.player_id);
 
-      const sorted = [...(races.get(id)?.riders ?? [])].sort(([, a], [, b]) =>
-        Number((a.activityData?.worldTime ?? 0n) - (b.activityData?.worldTime ?? 0n)),
-      );
+      const sorted = [...(races.get(id)?.riders ?? [])]
+        .filter(([playerId]) => accountsService.get(playerId))
+        .sort(([, a], [, b]) => Number((a.activityData?.worldTime ?? 0n) - (b.activityData?.worldTime ?? 0n)));
 
       const entries = yield* Effect.forEach(sorted, ([playerId, result], index) =>
         Effect.gen(function* () {
@@ -526,11 +516,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
               playerType: profile.playerType,
               firstName: profile.firstName,
               lastName: profile.lastName,
-              avatarUrl: (yield* filesService.exists(
-                resolve(yield* profilesService.folder(playerId), 'avatarLarge.jpg'),
-              ))
-                ? `https://us-or-rly101.zwift.com/download/${playerId}/avatarLarge.jpg`
-                : '',
+              avatarUrl: (yield* avatarUrl(playerId)) ?? '',
             }),
           });
 
@@ -547,7 +533,7 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
             );
           }
 
-          return clone(RaceResultEntrySchema, entry);
+          return entry;
         }),
       );
 

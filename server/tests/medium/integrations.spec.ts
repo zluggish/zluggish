@@ -1,13 +1,13 @@
+import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
+import { ZwiftRepository } from '#src/repositories/zwift.repository';
 import { responseStatus, inputValue } from '#tests/support/html';
 import type { createGameApp } from '#src/http/app';
 import { createCdn } from '#src/node/network/cdn';
-import { DeliveryRefusedError } from '#src/errors';
-import { UploadsService } from '#src/services/uploads.service';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { FeatureRequestSchema, FeatureResponseSchema } from '#src/protocol/generated/variants_pb';
 import { runtimeFixture } from '#tests/support/runtime';
-import { mediumWeb } from '#tests/medium/support';
+import { deliver, mediumWeb, storeActivity } from '#tests/medium/support';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -167,7 +167,7 @@ for (const athlete of ['42', 'i42']) {
     );
 
     const calls = stubFetch(t);
-    await f.effects.runPromise(UploadsService.use((service) => service.intervals(user.player_id, activityWithFit())));
+    await deliver(f, user.player_id, storeActivity(f, user.player_id, activityWithFit()), 'intervals');
 
     const upload = calls.find((call) => call.url.includes('intervals.icu'));
     assert.ok(upload);
@@ -215,16 +215,14 @@ await test('an expired Strava token is saved before an upload whose result is un
     );
   });
 
-  const uploads = f.effects.runSync(UploadsService);
-  await assert.rejects(
-    f.effects.runPromise(uploads.strava(user.player_id, activityWithFit())),
-    (error) => !(error instanceof DeliveryRefusedError),
-  );
+  const id = storeActivity(f, user.player_id, activityWithFit());
+  const { state } = await deliver(f, user.player_id, id, 'strava');
+  assert.equal(state, 'ambiguous');
   assert.equal(
     f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava_token.txt'))),
     '1\nsecret\nnew\nnewer\n9000000000\n',
   );
-  await f.effects.runPromise(uploads.runalyze(user.player_id, activityWithFit()));
+  await deliver(f, user.player_id, id, 'runalyze');
   assert.ok(calls.some((url) => url.includes('runalyze.com')));
 });
 
@@ -284,8 +282,12 @@ await test('per-rider variants override the base set and unknown names stay expl
 
 await test('launcher assets are served safely and game assets redirect to the CDN', async (t) => {
   const f = runtimeFixture(t);
-  const response10 = await f.app.request('/mochi/watopian/missing.json');
-  assert.equal(response10.status, 404);
+  writeFileSync(resolve(f.config.storageDir, 'private.txt'), 'private');
+
+  for (const path of ['/mochi/watopian/missing.json', '/mochi/%2e%2e%2fprivate.txt']) {
+    const missing = await f.app.request(path);
+    assert.equal(missing.status, 404, path);
+  }
 
   const redirect = await f.app.request('/gameassets/Game.xml');
   assert.equal(redirect.status, 302);
@@ -421,4 +423,24 @@ await test('Strava authorization only completes for the web session that started
     f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava_token.txt'))),
     '55\nsecret\na\nr\n9000000000\n',
   );
+});
+
+await test('a failed official login for Zwift Click is logged and answered with 204', async (t) => {
+  const f = runtimeFixture(t);
+  const user = await f.accounts.create('Click Rider', 'test-password');
+  f.effects.runSync(ConnectionsService.use((service) => service.save(user.player_id, 'zwift', ['user', 'pass'])));
+  f.settings.save(user.player_id, { 'devices.zwiftClick.enabled': true });
+  t.mock.method(ZwiftRepository.prototype, 'officialLogin', () => Promise.reject(new Error('login refused')));
+  const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
+
+  const response = await f.app.request('/api/d-lock-service/device/authenticate', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}` },
+    body: new Uint8Array([1]),
+  });
+
+  assert.equal(response.status, 204);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0]?.arguments[0], 'integrations.click_failed');
+  assert.equal(warn.mock.calls[0]?.arguments[2]?.playerId, user.player_id);
 });

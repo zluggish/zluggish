@@ -66,9 +66,10 @@ const make = Effect.gen(function* () {
               written.set(id, newest);
             }
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             context.world.lifecycle.log.warn('ride.recovery_failed', 'Ride recovery checkpoint failed', {
               playerId: id,
+              error: error instanceof Error ? error : String(error),
             });
           }),
       );
@@ -100,9 +101,10 @@ const make = Effect.gen(function* () {
         pendingResumes.set(id, { states: found.states, generation, before });
         merge();
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         context.world.lifecycle.log.warn('ride.recovery_failed', 'Ride recovery could not be read', {
           playerId: id,
+          error: error instanceof Error ? error : String(error),
         });
       });
   }

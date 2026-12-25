@@ -1,12 +1,7 @@
-import { runtimeFixture } from '#tests/support/runtime';
-import { createWebApp } from '#src/http/web-app';
+import { mockedPage } from '#tests/support/browser';
+import type { Replies } from '#tests/support/browser';
 import type { TestContext } from 'node:test';
-import { serve } from '@hono/node-server';
-import type { Route } from 'playwright';
-import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { Schema } from 'effect';
-import { once } from 'node:events';
 import { test } from 'node:test';
 
 const ride = (id: string) => ({
@@ -32,20 +27,6 @@ const ride = (id: string) => ({
   maxSpeed: 0,
   fit: true,
 });
-
-const user = {
-  player_id: 1,
-  username: 'rider',
-  first_name: 'First',
-  last_name: 'Rider',
-  role: 'user',
-  enabled: 1,
-  revision: 1,
-  has_password: true,
-  password_change_required: false,
-  connected: false,
-  avatar: null,
-};
 
 const segments = [
   { start: 0, duration: 300, from: 0.57, to: 0.57, label: 'Warm' },
@@ -83,39 +64,23 @@ const today = {
   ],
 };
 
-type Reply = (route: Route) => Promise<void>;
-
-async function activitiesPage(t: TestContext, width: number, replies: Record<string, Reply> = {}) {
-  const web = serve({ fetch: createWebApp(runtimeFixture(t)).fetch, hostname: '127.0.0.1', port: 0 });
-  t.after(() => web.close());
-  await once(web, 'listening');
-  const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(web.address());
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(10_000);
-
-  const bodies = new Map<string, object>([
-    ['/api/setup', { complete: true, version: '', zwiftVersion: '' }],
-    ['/api/me', { user }],
-    ['/api/me/profile', { user, birthday: '', avatar: null }],
-    ['/api/me/workouts/today', today],
-    ['/api/me/activities', { activities: ['3', '2', '1'].map((id) => ride(id)), hasMore: true }],
-    ...['3', '2', '1'].flatMap(
-      (id): Array<[string, object]> => [
-        [`/api/me/activities/${id}`, { ...ride(id), imageIds: [], chart: null, chartPending: false }],
-        [`/api/me/activities/${id}/uploads`, { uploads: [] }],
-      ],
-    ),
-  ]);
-
-  await page.route('**/api/**', async (route) => {
-    const { pathname, search } = new URL(route.request().url());
-    const reply = replies[`${route.request().method()} ${pathname}${search}`];
-
-    await (reply ? reply(route) : route.fulfill({ json: bodies.get(pathname) ?? {} }));
-  });
-  await page.goto(`http://127.0.0.1:${port}/activities`);
+async function activitiesPage(t: TestContext, width: number, replies: Replies = {}) {
+  const page = await mockedPage(
+    t,
+    '/activities',
+    [
+      ['/api/me/workouts/today', today],
+      ['/api/me/activities', { activities: ['3', '2', '1'].map((id) => ride(id)), hasMore: true }],
+      ...['3', '2', '1'].flatMap(
+        (id): Array<[string, object]> => [
+          [`/api/me/activities/${id}`, { ...ride(id), imageIds: [], chart: null, chartPending: false }],
+          [`/api/me/activities/${id}/uploads`, { uploads: [] }],
+        ],
+      ),
+    ],
+    replies,
+    { viewport: { width, height: 800 } },
+  );
   await page.getByRole('heading', { name: 'Ride 3' }).waitFor();
 
   return page;

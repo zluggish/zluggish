@@ -38,7 +38,7 @@
 
   function relative(iso: string) {
     const days = Math.round((Date.parse(iso) - Date.now()) / 86_400_000);
-    const format = new Intl.RelativeTimeFormat([], { numeric: 'auto' });
+    const format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
     if (Math.abs(days) >= 365) {
       return format.format(Math.trunc(days / 365), 'year');

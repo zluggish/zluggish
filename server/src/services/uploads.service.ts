@@ -16,19 +16,19 @@ import type { KondisRefusal, KondisUpload } from '#src/dtos/kondis.dto';
 import { decodeIntervalsImport, intervalsActivityId } from '#src/dtos/remote-ids.dto';
 import { RuntimeContext } from '#src/context';
 import { UploadProvider, UploadState } from '#src/enum';
-import type { RemovableCredentialFile, JobType } from '#src/enum';
+import type { RemovableCredentialFile } from '#src/enum';
 import { atomic, immediate } from '#src/db/transaction';
 import { ApplicationError, DeliveryRefusedError, refused, UnreadableCredentialsError } from '#src/errors';
 import type { Activity } from '#src/protocol/generated/activity_pb';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { activityFolder, imagePath, videoPath } from '#src/activity-storage';
+import { SessionRepository } from '#src/repositories/session.repository';
 import { SystemFlag } from '#src/repositories/system-flag.repository';
 import type { Delivery } from '#src/repositories/uploads.repository';
 import { officialRelay } from '#src/repositories/zwift.repository';
 import type { RunningJob } from '#src/repositories/jobs.repository';
 import { JobsService } from '#src/services/jobs.service';
-import type { JobHandler } from '#src/services/jobs.service';
 import { SettingsService } from '#src/services/settings.service';
 import type { StoredEntry } from '#src/dtos/workout.dto';
 import { WorkoutsService } from '#src/services/workout.service';
@@ -44,22 +44,12 @@ const isoDate = (value: string | null | undefined) =>
 
 const title = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
 
-export const automaticAmbiguousRetry: Record<UploadProvider, boolean> = {
-  strava: false,
-  freeStrava: false,
-  garmin: false,
-  runalyze: false,
-  intervals: false,
-  zwift: false,
-  kondis: false,
-};
-
 export const kondisPolling = { delaysMs: [1000, 2000, 4000, 8000, 15_000, 30_000] };
 
 type KondisAccess = { baseUrl: string; authorization: string };
 
-function within(signal: AbortSignal | undefined, ms: number) {
-  return signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+function within(signal: AbortSignal, ms: number) {
+  return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
 function fitName(activity: Pick<Activity, 'fitFilename'>, id: number | bigint) {
@@ -96,7 +86,7 @@ async function kondisChecked(response: Response) {
   return checked(response, 'kondis');
 }
 
-async function kondisStatus(access: KondisAccess, upload: string, signal: AbortSignal | undefined) {
+async function kondisStatus(access: KondisAccess, upload: string, signal: AbortSignal) {
   for (const delay of kondisPolling.delaysMs) {
     try {
       await sleep(delay, undefined, { signal });
@@ -150,8 +140,8 @@ const make = Effect.gen(function* () {
   const workoutsService = yield* WorkoutsService;
   const jobs = yield* JobsService;
 
-  function rememberRemote(attempt: Attempt | undefined, id: string | null, step?: string) {
-    if (!attempt || !id) {
+  function rememberRemote(attempt: Attempt, id: string | null, step?: string) {
+    if (!id) {
       return;
     }
 
@@ -364,15 +354,14 @@ const make = Effect.gen(function* () {
   }
 
   function registerJobs(runner: JobsService['Service']) {
-    const register = (type: JobType, handler: Omit<JobHandler, 'run'> & { run: (job: RunningJob) => Promise<void> }) =>
-      Effect.runSync(runner.register(type, { ...handler, run: (job) => Effect.promise(() => handler.run(job)) }));
-
-    register('delivery', {
-      concurrency: 2,
-      attempts: 3,
-      timeoutMs: 300_000,
-      run: (job) => deliver(job),
-    });
+    Effect.runSync(
+      runner.register('delivery', {
+        concurrency: 2,
+        attempts: 3,
+        timeoutMs: 300_000,
+        run: (job) => Effect.promise(() => deliver(job)),
+      }),
+    );
   }
 
   async function deliver(job: RunningJob) {
@@ -409,7 +398,7 @@ const make = Effect.gen(function* () {
       }
 
       repositories.uploadsRepository.begin(activity, provider, token);
-      payload.fit = stored.fit ?? new Uint8Array();
+      payload.fit = stored.fit;
 
       return { player: stored.player, payload, delivery: { ...delivery, attempt: token } };
     });
@@ -585,12 +574,11 @@ const make = Effect.gen(function* () {
       activity.fit,
       activity.name,
       photos,
-      undefined,
       (fresh) => repositories.riderDocuments.put(player, 'strava4_session.txt', fresh),
     );
   }
 
-  async function garmin(player: number, activity: Activity, attempt?: Attempt, photos: ReadonlyArray<string> = []) {
+  async function garmin(player: number, activity: Activity, attempt: Attempt, photos: ReadonlyArray<string>) {
     if (!repositories.riderDocuments.has(player, 'garth/oauth1_token.json')) {
       throw new DeliveryRefusedError({ code: 'garmin_unauthorized' });
     }
@@ -629,7 +617,7 @@ const make = Effect.gen(function* () {
       throw new DeliveryRefusedError({ code: 'runalyze_unauthorized' });
     }
     const form = new FormData();
-    form.set('file', repositories.sessionRepository.binaryBlob(activity.fit), 'file');
+    form.set('file', SessionRepository.binaryBlob(activity.fit), 'file');
 
     await checked(
       await fetch('https://runalyze.com/api/v1/activities/uploads', {
@@ -642,7 +630,7 @@ const make = Effect.gen(function* () {
     );
   }
 
-  async function intervals(player: number, activity: Activity, attempt?: Attempt) {
+  async function intervals(player: number, activity: Activity, attempt: Attempt) {
     const credentials = repositories.connectionsRepository.read(player, 'intervals');
 
     if (!credentials) {
@@ -661,7 +649,7 @@ const make = Effect.gen(function* () {
       query.set('paired_event_id', String(paired));
     }
     const form = new FormData();
-    form.set('file', repositories.sessionRepository.binaryBlob(activity.fit), 'file');
+    form.set('file', SessionRepository.binaryBlob(activity.fit), 'file');
 
     const response = await checked(
       await fetch(`https://intervals.icu/api/v1/athlete/${athlete}/activities?${query}`, {
@@ -696,13 +684,13 @@ const make = Effect.gen(function* () {
     return { baseUrl, authorization: `Bearer ${credentials[1]}` };
   }
 
-  async function kondis(player: number, activity: Activity, attempt?: Attempt) {
+  async function kondis(player: number, activity: Activity, attempt: Attempt) {
     const access = kondisAccess(player);
-    const id = attempt?.activity ?? activity.id;
-    const generation = kondisGeneration(attempt?.delivery.step);
+    const id = attempt.activity;
+    const generation = kondisGeneration(attempt.delivery.step);
     const name = activity.name.trim().slice(0, 200);
     const form = new FormData();
-    form.set('file', repositories.sessionRepository.binaryBlob(activity.fit), fitName(activity, id));
+    form.set('file', SessionRepository.binaryBlob(activity.fit), fitName(activity, id));
     form.set('externalId', kondisExternalId(repositories.systemFlagsRepository.instanceId(), id, generation));
     form.set('source', 'zluggish');
     form.set('sport', 'virtual_ride');
@@ -716,7 +704,7 @@ const make = Effect.gen(function* () {
         method: 'POST',
         headers: { Authorization: access.authorization },
         body: form,
-        signal: within(attempt?.signal, 60_000),
+        signal: within(attempt.signal, 60_000),
       }),
     );
 
@@ -729,7 +717,7 @@ const make = Effect.gen(function* () {
     rememberRemote(attempt, upload.uploadId, kondisStep('upload', generation));
     const settled: KondisUpload | null = kondisSettled(upload)
       ? upload
-      : await kondisStatus(access, upload.uploadId, attempt?.signal);
+      : await kondisStatus(access, upload.uploadId, attempt.signal);
 
     if (settled?.status === 'failed') {
       rememberRemote(attempt, upload.uploadId, kondisStep('failed', generation));
@@ -763,7 +751,7 @@ const make = Effect.gen(function* () {
     throw new Error(`kondis_check_${response.status}`);
   }
 
-  async function zwift(player: number, activity: Activity, attempt?: Attempt) {
+  async function zwift(player: number, activity: Activity, attempt: Attempt) {
     const credentials = repositories.connectionsRepository.read(player, 'zwift');
 
     if (!credentials) {
@@ -798,7 +786,7 @@ const make = Effect.gen(function* () {
 
     const full = clone(ActivitySchema, activity);
     full.playerId = official;
-    const remote = attempt?.delivery.remote_id;
+    const remote = attempt.delivery.remote_id;
 
     if (remote) {
       full.id = BigInt(remote);
@@ -826,16 +814,14 @@ const make = Effect.gen(function* () {
           .id,
       );
 
-      if (attempt) {
-        repositories.uploadsRepository.progress(
-          attempt.activity,
-          attempt.provider,
-          attempt.token,
-          'created',
-          String(full.id),
-        );
-        await repositories.durabilityRepository.flush();
-      }
+      repositories.uploadsRepository.progress(
+        attempt.activity,
+        attempt.provider,
+        attempt.token,
+        'created',
+        String(full.id),
+      );
+      await repositories.durabilityRepository.flush();
     }
 
     await checked(
@@ -888,38 +874,6 @@ const make = Effect.gen(function* () {
     }),
     start: Effect.fn('UploadsService.start')(function* () {
       return startNow();
-    }),
-    strava: Effect.fn('UploadsService.strava')(function* (player: number, activity: Activity) {
-      return yield* Effect.promise(() => strava(player, activity));
-    }),
-
-    freeStrava: Effect.fn('UploadsService.freeStrava')(function* (
-      player: number,
-      activity: Activity,
-      photos: ReadonlyArray<string>,
-    ) {
-      return yield* Effect.promise(() => freeStrava(player, activity, photos));
-    }),
-
-    garmin: Effect.fn('UploadsService.garmin')(function* (
-      player: number,
-      activity: Activity,
-      photos: ReadonlyArray<string> = [],
-    ) {
-      const paths = sendsGarminPhotos(player) ? photos : [];
-
-      return yield* Effect.promise(() => garmin(player, activity, undefined, paths));
-    }),
-
-    runalyze: Effect.fn('UploadsService.runalyze')(function* (player: number, activity: Activity) {
-      return yield* Effect.promise(() => runalyze(player, activity));
-    }),
-
-    intervals: Effect.fn('UploadsService.intervals')(function* (player: number, activity: Activity) {
-      return yield* Effect.promise(() => intervals(player, activity));
-    }),
-    zwift: Effect.fn('UploadsService.zwift')(function* (player: number, activity: Activity, attempt?: Attempt) {
-      return yield* Effect.promise(() => zwift(player, activity, attempt));
     }),
 
     kondisCheck: Effect.fn('UploadsService.kondisCheck')(function* (player: number) {

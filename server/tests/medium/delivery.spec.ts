@@ -4,10 +4,10 @@ import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
-import { DeliveryRefusedError } from '#src/errors';
+import { UploadProvider } from '#src/enum';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
 import { UploadsService } from '#src/services/uploads.service';
-import { activityFolderOf, binary, mediumFixture } from '#tests/medium/support';
+import { activityFolderOf, binary, deliver, mediumFixture, storeActivity } from '#tests/medium/support';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Garmin, GarminAuthError, GarminConnectionError, GarminHttpError } from 'garminconnect-js';
 import assert from 'node:assert/strict';
@@ -272,16 +272,11 @@ await test('deleting every FIT export breaks neither details, charts nor deliver
   assert.deepEqual(readFileSync(resolve(folder, 'activity.fit')), fit);
 });
 
-type Outcome = 'sent' | 'failed' | 'ambiguous';
+async function outcome(f: Fixture, provider: UploadProvider) {
+  const id = storeActivity(f, f.rider.player_id, activity);
+  const { state } = await deliver(f, f.rider.player_id, id, provider);
 
-async function outcome(call: () => Promise<void>): Promise<Outcome> {
-  try {
-    await call();
-
-    return 'sent';
-  } catch (error) {
-    return error instanceof DeliveryRefusedError ? 'failed' : 'ambiguous';
-  }
+  return state;
 }
 
 const status = (code: number) => () => Promise.resolve(new Response(code === 200 ? '{}' : 'error', { status: code }));
@@ -294,6 +289,21 @@ const activity = create(ActivitySchema, {
   startDate: '2026-11-01T10:00:00Z',
   fit,
   fitFilename: 'ride.fit',
+});
+
+await test('an attempt that has been replaced can no longer change its delivery', async (t) => {
+  const f = await mediumFixture(t);
+  const uploads = f.accounts.repositories.uploadsRepository;
+  const id = storeActivity(f, f.rider.player_id, activity);
+  uploads.insert(id, 'garmin');
+  uploads.begin(id, 'garmin', 'current');
+
+  assert.equal(uploads.record(id, 'garmin', 'stale', 'failed', 'late'), false);
+  assert.equal(uploads.progress(id, 'garmin', 'stale', 'created', '1'), false);
+  assert.equal(uploads.setRemote(id, 'garmin', 'stale', '1'), false);
+
+  const { state, attempt, remote_id, step, last_error } = uploads.get(id, 'garmin') ?? {};
+  assert.deepEqual([state, attempt, remote_id, step, last_error], ['sending', 'current', null, null, null]);
 });
 
 for (const [provider, setup] of [
@@ -336,31 +346,49 @@ for (const [provider, setup] of [
       const f = await mediumFixture(t);
       setup(f);
       t.mock.method(globalThis, 'fetch', response);
-      const uploads = f.effects.runSync(UploadsService);
-      assert.equal(await outcome(() => f.effects.runPromise(uploads[provider](f.rider.player_id, activity))), expected);
+      assert.equal(await outcome(f, provider), expected);
     });
   }
 }
 
-await test('every provider refuses a delivery without credentials, before any request', async (t) => {
+await test('every provider refuses a delivery whose credentials are gone, before any request', async (t) => {
   const f = await mediumFixture(t);
   const sends = t.mock.method(globalThis, 'fetch', status(200));
-  const uploads = f.effects.runSync(UploadsService);
   const player = f.rider.player_id;
+  const { connectionsRepository, durabilityRepository, riderDocuments } = f.accounts.repositories;
+  const flush = durabilityRepository.flush.bind(durabilityRepository);
 
-  for (const send of [
-    () => f.effects.runPromise(uploads.runalyze(player, activity)),
-    () => f.effects.runPromise(uploads.intervals(player, activity)),
-    () => f.effects.runPromise(uploads.strava(player, activity)),
-    () => f.effects.runPromise(uploads.freeStrava(player, activity, [])),
-    () => f.effects.runPromise(uploads.garmin(player, activity)),
-    () => f.effects.runPromise(uploads.zwift(player, activity)),
-  ]) {
-    assert.equal(await outcome(send), 'failed');
+  t.mock.method(durabilityRepository, 'flush', () => {
+    f.accounts.db.exec('DELETE FROM rider_document');
+
+    return flush();
+  });
+
+  for (const provider of Object.values(UploadProvider)) {
+    f.settings.save(player, {
+      'uploads.strava.method': provider === 'freeStrava' ? 'free' : 'paid',
+      'uploads.zwift.enabled': true,
+    });
+    riderDocuments.put(player, 'strava_token.txt', '1\nsecret\na\nr\n9999999999\n');
+    riderDocuments.put(player, 'strava4_session.txt', 'cookie');
+    riderDocuments.put(player, 'garth/oauth1_token.json', '{}');
+    riderDocuments.put(player, 'runalyze_token.txt', 'token');
+
+    for (const connection of ['intervals', 'zwift', 'kondis'] as const) {
+      connectionsRepository.save(player, connection, ['42', 'key']);
+    }
+
+    assert.equal(await outcome(f, provider), 'failed', provider);
   }
 
-  f.effects.runSync(ConnectionsService.use((service) => service.save(player, 'intervals', ['not-a-number', 'key'])));
-  assert.equal(await outcome(() => f.effects.runPromise(uploads.intervals(player, activity))), 'failed');
+  assert.equal(sends.mock.callCount(), 0);
+});
+
+await test('intervals: an athlete id that is not a number is refused before any request', async (t) => {
+  const f = await mediumFixture(t);
+  const sends = t.mock.method(globalThis, 'fetch', status(200));
+  f.accounts.repositories.connectionsRepository.save(f.rider.player_id, 'intervals', ['not-a-number', 'key']);
+  assert.equal(await outcome(f, 'intervals'), 'failed');
   assert.equal(sends.mock.callCount(), 0);
 });
 
@@ -370,50 +398,36 @@ await test('strava: a failed token refresh happens before the upload and is refu
     DocumentsService.use((service) => service.put(f.rider.player_id, 'strava_token.txt', '1\nsecret\na\nr\n1\n')),
   );
   const calls = t.mock.method(globalThis, 'fetch', status(400));
-  assert.equal(
-    await outcome(() =>
-      f.effects.runPromise(UploadsService.use((service) => service.strava(f.rider.player_id, activity))),
-    ),
-    'failed',
-  );
+  assert.equal(await outcome(f, 'strava'), 'failed');
   assert.equal(calls.mock.callCount(), 1, 'only the refresh request');
 });
 
-for (const [step, expected] of [
-  ['the upload form cannot be read', 'failed'],
-  ['the session is not valid', 'failed'],
-  ['the upload request fails', 'ambiguous'],
+for (const [step, expected, code, select] of [
+  ['the upload form cannot be read', 'failed', 'strava_unavailable', offline],
+  ['Strava has an outage', 'failed', 'strava_unavailable', status(503)],
+  ['Strava limits the requests', 'failed', 'strava_unavailable', status(429)],
+  ['the session is not valid', 'failed', 'strava_session_invalid', () => Promise.resolve(new Response('Log in'))],
+  [
+    'the upload request fails',
+    'ambiguous',
+    'TypeError',
+    () => Promise.resolve(new Response('Upload and Sync Your Activities <meta name="csrf-token" content="token">')),
+  ],
 ] as const) {
   await test(`strava session cookie: ${step} becomes ${expected}`, async (t) => {
     const f = await mediumFixture(t);
     f.effects.runSync(
       DocumentsService.use((service) => service.put(f.rider.player_id, 'strava4_session.txt', 'cookie')),
     );
+    f.settings.save(f.rider.player_id, { 'uploads.strava.method': 'free' });
 
-    t.mock.method(globalThis, 'fetch', (input: string | URL) => {
-      const url = String(input);
-
-      if (url.endsWith('/upload/select')) {
-        return step === 'the upload form cannot be read'
-          ? offline()
-          : Promise.resolve(
-              new Response(
-                step === 'the session is not valid'
-                  ? 'Log in'
-                  : 'Upload and Sync Your Activities <meta name="csrf-token" content="token">',
-              ),
-            );
-      }
-
-      return offline();
-    });
-
-    assert.equal(
-      await outcome(() =>
-        f.effects.runPromise(UploadsService.use((service) => service.freeStrava(f.rider.player_id, activity, []))),
-      ),
-      expected,
+    t.mock.method(globalThis, 'fetch', (input: string | URL) =>
+      String(input).endsWith('/upload/select') ? select() : offline(),
     );
+
+    const id = storeActivity(f, f.rider.player_id, activity);
+    const delivery = await deliver(f, f.rider.player_id, id, 'freeStrava');
+    assert.deepEqual([delivery.state, delivery.last_error], [expected, code]);
   });
 }
 
@@ -452,12 +466,7 @@ for (const [error, expected] of [
       ),
     );
     t.mock.method(Garmin.prototype, 'importActivity', () => Promise.reject(error));
-    assert.equal(
-      await outcome(() =>
-        f.effects.runPromise(UploadsService.use((service) => service.garmin(f.rider.player_id, activity))),
-      ),
-      expected,
-    );
+    assert.equal(await outcome(f, 'garmin'), expected);
   });
 }
 
@@ -471,6 +480,7 @@ for (const [step, expected, creates] of [
   await test(`zwift: ${step} becomes ${expected}`, async (t) => {
     const f = await mediumFixture(t);
     f.effects.runSync(ConnectionsService.use((service) => service.save(f.rider.player_id, 'zwift', ['user', 'pass'])));
+    f.settings.save(f.rider.player_id, { 'uploads.zwift.enabled': true });
     t.mock.method(ZwiftRepository.prototype, 'officialLogin', () =>
       step === 'the login fails' ? Promise.reject(new Error('login')) : Promise.resolve('token'),
     );
@@ -497,12 +507,7 @@ for (const [step, expected, creates] of [
       return step === 'the upload is rejected' ? status(400)() : status(200)();
     });
 
-    assert.equal(
-      await outcome(() =>
-        f.effects.runPromise(UploadsService.use((service) => service.zwift(f.rider.player_id, activity))),
-      ),
-      expected,
-    );
+    assert.equal(await outcome(f, 'zwift'), expected);
     assert.equal(posts, creates);
   });
 }

@@ -47,7 +47,7 @@ export function staticRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     return c.json(path === 'carousels/home-challenges' ? { items: [] } : path === 'crm' ? {} : []);
   });
   app.post('/api/actions-service/structured-events/batch', async (c) => {
-    const request = parseProtobuf(SaveStructuredEventRequestSchema, new Uint8Array(await c.req.arrayBuffer()));
+    const request = parseProtobuf(SaveStructuredEventRequestSchema, await c.req.bytes());
 
     return c.body(
       toBinary(

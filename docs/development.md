@@ -43,11 +43,11 @@ Run the main checks from the repository root.
 mise run check
 ```
 
-This builds the server and web app, runs server and CLI tests, lints the source, typechecks the server and web app, checks formatting and validates translations. Use the table to rerun a specific check.
+This builds the web app, runs server and CLI tests, lints the source, typechecks the server and web app, checks formatting and validates translations. Use the table to rerun a specific check.
 
 | Command                                      | What it does                                                   |
 | -------------------------------------------- | -------------------------------------------------------------- |
-| `mise run test`                              | Build and run the unit and medium suites.                      |
+| `mise run test`                              | Run the unit and medium suites.                                |
 | `mise exec -- pnpm --dir server test:unit`   | Run only the unit suite.                                       |
 | `mise exec -- pnpm --dir server test:medium` | Build the web app and run the medium suite.                    |
 | `mise run lint` / `mise run lint:fix`        | Check or fix lint issues.                                      |

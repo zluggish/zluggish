@@ -14,7 +14,7 @@ import comments from './eslint-no-comments.mjs';
 export default defineConfig([
   {
     basePath: fileURLToPath(new URL('..', import.meta.url)),
-    files: ['server/**/*.ts', 'server/**/*.tsx'],
+    files: ['server/**/*.ts'],
     ignores: ['server/scripts/**'],
     extends: [
       {
@@ -26,7 +26,7 @@ export default defineConfig([
       importX.flatConfigs.recommended,
       importX.flatConfigs.typescript,
       {
-        files: ['server/src/**/*.{ts,tsx}', 'server/tests/**/*.ts'],
+        files: ['server/src/**/*.ts', 'server/tests/**/*.ts'],
         settings: {
           'import-x/resolver-next': [
             createTypeScriptImportResolver({
@@ -159,7 +159,7 @@ export default defineConfig([
   {
     basePath: fileURLToPath(new URL('..', import.meta.url)),
     files: [
-      'server/{src,tests,scripts}/**/*.{ts,tsx,mjs}',
+      'server/{src,tests,scripts}/**/*.{ts,mjs}',
       'web/**/*.{ts,svelte}',
       'scripts/**/*.mjs',
       'sites/**/*.{ts,mjs}',

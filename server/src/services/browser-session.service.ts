@@ -242,7 +242,7 @@ function openSessions(accounts: AccountsService['Service']) {
         now >= exp * 1000 ||
         parsed.iat !== iat ||
         parsed.exp !== exp ||
-        parsed.typ !== (purpose === 'access' ? t('bearer') : t('refresh'))
+        parsed.typ !== (purpose === 'access' ? 'Bearer' : 'Refresh')
       ) {
         return null;
       }
@@ -266,7 +266,7 @@ function openSessions(accounts: AccountsService['Service']) {
         iat,
         exp,
         nbf: iat,
-        typ: purpose === 'access' ? t('bearer') : t('refresh'),
+        typ: purpose === 'access' ? 'Bearer' : 'Refresh',
         session_cookie: repositories.cryptoRepository.signIdentity(
           `game-v1:${purpose}:${identity}:${iat}:${exp}`,
           secret,

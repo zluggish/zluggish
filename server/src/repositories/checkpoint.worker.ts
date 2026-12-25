@@ -3,9 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Schema } from 'effect';
 
-const options = Schema.decodeUnknownSync(
-  Schema.Struct({ path: Schema.String, intervalMs: Schema.Finite, thresholdBytes: Schema.Finite }),
-)(workerData);
+const thresholdBytes = 4 * 1024 * 1024;
+
+const options = Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String, intervalMs: Schema.Finite }))(workerData);
 
 const db = new DatabaseSync(options.path, { timeout: 1000 });
 let last = performance.now();
@@ -13,7 +13,7 @@ let last = performance.now();
 const timer = setInterval(() => {
   const wal = `${options.path}-wal`;
   const walBytes = existsSync(wal) ? statSync(wal).size : 0;
-  const due = walBytes >= options.thresholdBytes || (walBytes > 0 && performance.now() - last >= 60_000);
+  const due = walBytes >= thresholdBytes || (walBytes > 0 && performance.now() - last >= 60_000);
 
   if (!due) {
     parentPort?.postMessage({ walBytes, durationMs: null });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import { onMount } from 'svelte';
   import { z } from 'zod';
   import { ignored } from '../lib/api';
@@ -118,36 +119,18 @@
 
 {#if path === '/profile-data'}
   <nav class="import-options" aria-label={t('import_source')}>
-    <a
-      href="/profile-data/local"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/profile-data/local');
-      }}
-    >
+    <a href="/profile-data/local" onclick={(e) => follow(e, '/profile-data/local', navigate)}>
       <span class="option-title">{t('import_from_local_files')}</span>
       <span class="option-description">{t('profile_data_import_description')}</span>
     </a>
-    <a
-      href="/zwift"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/zwift');
-      }}
-    >
+    <a href="/zwift" onclick={(e) => follow(e, '/zwift', navigate)}>
       <span class="option-title">{t('import_from_zwift')}</span>
       <span class="option-description">{t('profile_data_download_description')}</span>
     </a>
   </nav>
 {:else if path === '/profile-data/local' || path === '/zwift'}
   <nav aria-label={t('profile_data')}>
-    <a
-      href="/profile-data"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/profile-data');
-      }}>{t('profile_data_import_export')}</a
-    >
+    <a href="/profile-data" onclick={(e) => follow(e, '/profile-data', navigate)}>{t('profile_data_import_export')}</a>
   </nav>
 {/if}
 {#if message}<p class="notice" class:failed role={failed ? 'alert' : 'status'}>{message}</p>{/if}

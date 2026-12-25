@@ -55,3 +55,24 @@ await test('fitness goals preserve fractional kilometers when serialized as mete
     t.mock.timers.tick(1000);
   }
 });
+
+await test('fractional weekly goals are rounded in the binary fitness response', async (t) => {
+  const f = await mediumFixture(t);
+
+  const response = await f.request('/api/fitness/fitness-goals/history', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      weekGoalTSS: 1.5,
+      weekGoalCalories: 2.4,
+      weekGoalKjs: 500.5,
+      weekGoalTimeMinutes: 33.333333333333336,
+    }),
+  });
+
+  assert.equal(response.status, 204);
+
+  const fitness = await decode(await f.request('/api/fitness/metrics-and-goals'), FitnessSchema);
+  const goals = fitness.goals?.all;
+  assert.deepEqual([goals?.tss, goals?.calories, goals?.work, goals?.movingTime], [2, 2, 501, 2_000_000]);
+});

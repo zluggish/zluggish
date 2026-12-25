@@ -1,6 +1,6 @@
 import { ConnectionsService } from '#src/services/connections.service';
 import { IntegrationsService } from '#src/services/integrations.service';
-import { Effect } from 'effect';
+import { Cause, Effect } from 'effect';
 import { effectRoutes } from '#src/http/effect';
 import { SettingsService } from '#src/services/settings.service';
 import { authenticated } from '#src/http/routes/accounts';
@@ -20,10 +20,10 @@ export function integrationRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const rider = authenticated(c);
       const { credentials } = yield* connectionsService.inspect(rider.player_id, 'zwift');
 
-      const enabled = (yield* settingsService.resolveRiderSettings(
+      const { enabled } = SettingsService.resolveRiderSettings(
         runtime.config.riderDefaults,
         yield* settingsService.read(rider.player_id),
-      )).devices.zwiftClick.enabled;
+      ).devices.zwiftClick;
 
       if (!enabled || !credentials) {
         return c.body(null, 204);
@@ -54,7 +54,17 @@ export function integrationRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
             'Content-Type': response.headers.get('Content-Type') ?? 'application/octet-stream',
           },
         });
-      }).pipe(Effect.catchCause(() => Effect.succeed(c.body(null, 204))));
+      }).pipe(
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          runtime.world.lifecycle.log.warn('integrations.click_failed', 'Zwift Click authentication failed', {
+            playerId: rider.player_id,
+            error: error instanceof Error ? error : String(error),
+          });
+
+          return Effect.succeed(c.body(null, 204));
+        }),
+      );
     }),
   );
 }

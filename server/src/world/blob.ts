@@ -16,6 +16,10 @@ import { Schema } from 'effect';
 
 type BlobConfig = ResolvedConfig['soloBlob'];
 
+export function blobSettings<T extends object>(config: BlobConfig, playerId: number, saved: T) {
+  return { ...config, enabled: config.enabled && playerId === config.playerId, ...saved, playerId };
+}
+
 interface BlobRider {
   profile: PlayerProfile;
   slot: number;

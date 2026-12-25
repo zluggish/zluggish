@@ -1,13 +1,12 @@
 import { effectRoutes } from '#src/http/effect';
-import { parseProtobuf } from '#src/http/protobuf';
+import { protobufBody } from '#src/http/protobuf';
 import { Effect, Schema } from 'effect';
-import { authenticated } from '#src/http/routes/accounts';
+import { ownRider } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import { GoalSchema, GoalsSchema } from '#src/protocol/generated/goal_pb';
 import { goalInput, GoalService } from '#src/services/goals.service';
 import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 
 export function goalRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -15,16 +14,12 @@ export function goalRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const goalsService = yield* GoalService;
 
-      const user = authenticated(c);
-
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
+      const user = ownRider(c);
       const json = c.req.header('Accept')?.includes('application/json');
 
       if (c.req.method === 'POST') {
         const goal = c.req.header('Content-Type')?.includes('application/x-protobuf-lite')
-          ? parseProtobuf(GoalSchema, new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())))
+          ? yield* protobufBody(c, GoalSchema)
           : GoalService.parseGoal(Schema.decodeUnknownSync(goalInput)(yield* Effect.promise(() => c.req.json())));
 
         yield* goalsService.create(user.player_id, goal);
@@ -43,11 +38,7 @@ export function goalRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const goalsService = yield* GoalService;
 
-      const user = authenticated(c);
-
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
+      const user = ownRider(c);
       const id = BigInt(c.req.param('goalId'));
 
       if (c.req.method === 'DELETE') {

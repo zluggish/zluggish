@@ -1,3 +1,6 @@
+import { ActivitySchema } from '#src/protocol/generated/activity_pb';
+import type { Activity } from '#src/protocol/generated/activity_pb';
+import { UploadsService } from '#src/services/uploads.service';
 import { WebSessionsService } from '#src/services/web-session.service';
 import { inputValue } from '#tests/support/html';
 import assert from 'node:assert/strict';
@@ -7,6 +10,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { runtimeFixture } from '#tests/support/runtime';
 import { createWebApp } from '#src/http/web-app';
 import type { User } from '#src/repositories/accounts.repository';
+import type { UploadProvider } from '#src/enum';
 import type { JsonValue } from '#src/dtos/management.dto';
 import { activityFolder } from '#src/activity-storage';
 import { writeFileSync } from 'node:fs';
@@ -187,4 +191,26 @@ export function activityFolderOf(
   assert.ok(stored, `activity ${activity} exists`);
 
   return activityFolder(f.profiles.folder(stored.player), stored.directory);
+}
+
+type Runtime = Pick<ReturnType<typeof runtimeFixture>, 'accounts' | 'effects'>;
+
+export function storeActivity(f: Runtime, player: number, activity: Activity) {
+  const stored = create(ActivitySchema, {
+    ...activity,
+    playerId: BigInt(player),
+    courseId: activity.courseId || 6n,
+    startDate: activity.startDate || '2026-11-01T10:00:00Z',
+    endDate: activity.endDate || '2026-11-01T11:00:00Z',
+  });
+
+  return Number(f.accounts.repositories.protobufRepository.insert('activity', ActivitySchema, stored));
+}
+
+export async function deliver(f: Runtime, player: number, activity: number, provider: UploadProvider) {
+  await f.effects.runPromise(UploadsService.use((uploads) => uploads.request(player, activity, provider, false)));
+  const delivery = f.accounts.repositories.uploadsRepository.get(activity, provider);
+  assert.ok(delivery);
+
+  return delivery;
 }

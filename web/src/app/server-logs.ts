@@ -50,9 +50,9 @@ function unquote(text: string) {
     .map((part) =>
       part
         .slice(1, -1)
-        .replaceAll(String.raw`\n`, '\n')
-        .replaceAll(String.raw`\t`, '\t')
-        .replaceAll(/\\(['"`\\])/g, '$1'),
+        .replaceAll(/\\(['"`\\nt])/g, (_, character: string) =>
+          character === 'n' ? '\n' : character === 't' ? '\t' : character,
+        ),
     )
     .join('');
 }

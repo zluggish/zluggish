@@ -1,6 +1,6 @@
 import { integer } from '#src/db/values';
 import type { IntegerInput } from '#src/db/values';
-import { query, SqliteExecutor } from '#src/db/query';
+import { query, SqliteExecutor, visibleTo } from '#src/db/query';
 import { atomic } from '#src/db/transaction';
 import { activityDirectoryName } from '#src/activity-storage';
 import { sql } from 'kysely';
@@ -121,10 +121,6 @@ export class ActivitiesRepository {
     );
 
     return { player, directory };
-  }
-
-  listActivityFile(id: IntegerInput) {
-    return this.executor.all(query.selectFrom('activity_file').select('id').where('activity_id', '=', integer(id)));
   }
 
   fit(id: IntegerInput) {
@@ -251,12 +247,7 @@ export class ActivitiesRepository {
         .select(columns)
         .where('player_id', '=', player)
         .where('date', '>', sql<string>`date('now', '-1 month')`)
-        .where(({ eb, or, and }) =>
-          or([
-            eb('player_id', '=', viewer),
-            and([eb(sql<number>`coalesce(privateActivity, 0)`, '=', 0), eb(sql<number>`coalesce(privacy, 0)`, '=', 0)]),
-          ]),
-        )
+        .where(visibleTo(viewer))
         .orderBy('id'),
       true,
     );
@@ -303,25 +294,28 @@ export class ActivitiesRepository {
       .selectFrom('activity')
       .select(columns)
       .where('distanceInMeters', '>', 1)
-      .where(({ eb, or, and }) =>
-        or([
-          eb('player_id', '=', viewer),
-          and([eb(sql<number>`coalesce(privateActivity, 0)`, '=', 0), eb(sql<number>`coalesce(privacy, 0)`, '=', 0)]),
-        ]),
-      );
+      .where(visibleTo(viewer));
 
     if (player !== null) {
       selection = selection.where('player_id', '=', player);
     }
 
     if (before !== null) {
-      selection = selection.where('id', '<', integer(before));
+      const id = integer(before);
+
+      const cursor = this.executor.get(
+        query.selectFrom('activity').select('date').where('id', '=', id).where(visibleTo(viewer)),
+      );
+
+      selection = cursor
+        ? selection.where(sql<boolean>`(coalesce(date, ''), id) < (${cursor.date ?? ''}, ${id})`)
+        : selection.where('id', '<', id);
     }
 
     if (!includeUnfinished) {
       selection = selection.where('end_date', 'is not', null);
     }
 
-    return this.executor.all(selection.orderBy('date', 'desc').limit(limit), true);
+    return this.executor.all(selection.orderBy('date', 'desc').orderBy('id', 'desc').limit(limit), true);
   }
 }

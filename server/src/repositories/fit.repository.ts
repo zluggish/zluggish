@@ -1,7 +1,7 @@
 import { t } from '#src/i18n/index';
 import { decodeOwned } from '#src/schema';
 import { FitQueueFullError, FitTooLargeError } from '#src/errors';
-import { fitLimits } from '#src/repositories/fit-decoder.repository';
+import { bestsSchema, chartSchema, fitLimits } from '#src/repositories/fit-decoder.repository';
 import type { ActivityChart, PowerBests } from '#src/repositories/fit-decoder.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 import { Worker } from 'node:worker_threads';
@@ -19,22 +19,6 @@ const response = Schema.Struct({
   error: Schema.optional(Schema.String),
   tooLarge: Schema.optional(Schema.Boolean),
   result: Schema.optional(Schema.Json),
-});
-
-const chartSchema = Schema.Struct({
-  powerInWatts: Schema.Array(Schema.Finite),
-  cadencePerMin: Schema.Array(Schema.Finite),
-  heartRate: Schema.Array(Schema.Finite),
-  distanceInCm: Schema.Array(Schema.Finite),
-  speedInCmPerSec: Schema.Array(Schema.Finite),
-  timeInSec: Schema.Array(Schema.Finite),
-  altitudeInCm: Schema.Array(Schema.Finite),
-  latlng: Schema.Array(Schema.Array(Schema.Finite)),
-});
-
-const bestsSchema = Schema.Struct({
-  timestamp: Schema.Finite,
-  bests: Schema.Array(Schema.Struct({ time: Schema.Finite, power: Schema.Finite })),
 });
 
 export class FitRepository {

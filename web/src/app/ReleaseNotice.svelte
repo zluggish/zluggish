@@ -102,7 +102,7 @@
           : t('release_up_to_date', { value1: when(status.checkedAt) })
         : t('release_never_checked')}</span
     >
-    <button type="button" class="check" disabled={checking || status.checking} onclick={() => void check()}
+    <button type="button" class="check" disabled={checking} onclick={() => void check()}
       >{checking ? t('release_checking') : t('release_check_now')}</button
     >
   </p>

@@ -257,6 +257,18 @@ await test('the web app refuses a state the launcher could not have made', async
   assert.equal(f.keys.mock.callCount(), 0);
 });
 
+await test('sign-ins that arrive during the key download wait for the same download', async (t) => {
+  const f = await fixture(t);
+  const state = await f.launcher().start();
+  const { promise, resolve } = Promise.withResolvers<Array<ReturnType<typeof jwk>>>();
+  f.keys.mock.mockImplementation(() => promise);
+  const links = [f.link(state), f.link(state)];
+  setImmediate(() => resolve([jwk(signer.publicKey, 'one')]));
+
+  assert.deepEqual(await Promise.all(links.map((response) => status(response))), [302, 302]);
+  assert.equal(f.keys.mock.callCount(), 1);
+});
+
 await test('unknown key ids fetch the keys again, at most once a minute', async (t) => {
   const f = await fixture(t);
   const state = await f.launcher().start();

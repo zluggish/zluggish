@@ -16,7 +16,7 @@ mkdirSync('/tmp/storage-config');
 
 writeFileSync(
   config,
-  `export default {storageDir:${JSON.stringify(storage)},network:{host:"127.0.0.1",api:{port:25443,useCert:true},cdn:{port:25080},tcp:{port:25025},udp:{port:25024}}}`,
+  `export default {storageDir:${JSON.stringify(storage)},network:{host:"127.0.0.1",api:{port:25443},cdn:{port:25080},tcp:{port:25025},udp:{port:25024}}}`,
 );
 
 mkdirSync(resolve(storage, '1', 'bookmarks', '6', '0'), { recursive: true });

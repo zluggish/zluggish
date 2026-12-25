@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { z } from 'zod';
   import { onMount } from 'svelte';
@@ -102,11 +103,6 @@
   const featured = $derived(systems.find((row) => row.tag && !row.unavailable) ?? null);
   let others = $state(false);
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
   const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
   onMount(async () => {
@@ -145,7 +141,7 @@
           class:here={!!row.tag}
           class:unavailable={row.unavailable}
           href={row.to}
-          onclick={(event) => go(event, row.to)}
+          onclick={(event) => follow(event, row.to, navigate)}
         >
           <span class="line">
             <span class="name">{row.name}</span>
@@ -183,7 +179,7 @@
       {:else if tls}
         <p class="lead">{t('apps_description')}</p>
         {#if featured}
-          <a class="setup" href={featured.to} onclick={(event) => go(event, featured.to)}
+          <a class="setup" href={featured.to} onclick={(event) => follow(event, featured.to, navigate)}
             >{t('set_up', { value1: featured.name })}</a
           >
           <p class="featured-detail">{featured.detail}</p>
@@ -227,7 +223,8 @@
           <p class="hint">
             {#if administrator}
               {t('app_upload_hint_prefix')}
-              <a href="/manage/companion" onclick={(event) => go(event, '/manage/companion')}>{t('manage_companion')}</a
+              <a href="/manage/companion" onclick={(event) => follow(event, '/manage/companion', navigate)}
+                >{t('manage_companion')}</a
               >.
             {:else}
               {t('apps_app_unavailable_hint')}

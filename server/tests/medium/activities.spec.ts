@@ -11,7 +11,8 @@ import { FitnessSchema } from '#src/protocol/generated/fitness_pb';
 import { GoalSchema, GoalsSchema } from '#src/protocol/generated/goal_pb';
 import { ActivityPrivacyType } from '#src/protocol/generated/profile_pb';
 import { AssetFiles } from '#src/repositories/files.repository';
-import { activityFolderOf, binary, decode, mediumFixture } from '#tests/medium/support';
+import { activityFolderOf, binary, decode, mediumFixture, storeActivity } from '#tests/medium/support';
+import { create } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -279,6 +280,45 @@ await test('F11 activity startup list excludes old dates without losing detail, 
     ids,
   );
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM activity').get()?.n, 4);
+});
+
+await test('feed pages neither skip nor repeat rides that overlap in time', async (t) => {
+  const f = await mediumFixture(t);
+  const day = '2026-11-01T';
+
+  const rides = [
+    { user: f.rider, startDate: `${day}10:00:00Z`, date: `${day}11:00:00Z` },
+    { user: f.other, startDate: `${day}10:05:00Z`, date: `${day}10:30:00Z` },
+    { user: f.other, startDate: `${day}10:40:00Z`, date: `${day}11:00:00Z` },
+    { user: f.rider, startDate: `${day}11:30:00Z`, date: `${day}12:00:00Z` },
+  ].map(({ user, ...ride }) =>
+    storeActivity(
+      f,
+      user.player_id,
+      create(ActivitySchema, { ...ride, name: 'Ride', courseId: 6n, distanceInMeters: 5000 }),
+    ),
+  );
+
+  const { lastInsertRowid: undated } = f.accounts.db
+    .prepare("INSERT INTO activity (player_id, name, distanceInMeters, end_date) VALUES (?, 'Undated', 5000, '')")
+    .run(f.rider.player_id);
+
+  const page = async (query: string) => {
+    const response = await f.request(`/api/activity-feed-service-v2/feed/everyone?${query}`);
+
+    return Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.Finite })))(await response.json()).map(
+      (ride) => ride.id,
+    );
+  };
+
+  const all = await page('limit=50');
+  assert.deepEqual(all, [rides[3], rides[2], rides[0], rides[1], Number(undated)]);
+
+  for (const [index, id] of all.entries()) {
+    assert.deepEqual(await page(`limit=2&start_after_activity_id=${id}`), all.slice(index + 1, index + 3));
+  }
+
+  assert.deepEqual(await page('start_after_activity_id=999'), all, 'a deleted ride falls back to its id');
 });
 
 await test('private activities stay out of other riders feeds, lists, details and charts', async (t) => {

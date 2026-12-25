@@ -237,3 +237,55 @@ await test('bot profiles expose their FTP, which the game poses avatars by, but 
     assert.equal(body.profiles[0]?.ftp, ftp);
   }
 });
+
+await test('riders cannot read or change data under another rider ID', async (t) => {
+  const f = await mediumFixture(t);
+  const base = `/api/profiles/${f.other.player_id}`;
+
+  for (const [method, path] of [
+    ['GET', `${base}/goals`],
+    ['POST', `${base}/goals`],
+    ['PUT', `${base}/goals/1`],
+    ['DELETE', `${base}/goals/1`],
+    ['POST', `${base}/activities`],
+    ['PUT', `${base}/activities/1`],
+    ['DELETE', `${base}/activities/1`],
+    ['POST', `${base}/activities/1/images`],
+    ['POST', `${base}/activities/1/medias`],
+    ['POST', `${base}/privacy`],
+    ['POST', `${base}/photo`],
+    ['PUT', base],
+    ['PUT', `${base}/in-game-fields`],
+    ['PUT', `/api/profiles/me/${f.other.player_id}`],
+  ] as const) {
+    const response = await f.request(path, { method });
+    assert.equal(response.status, 401, `${method} ${path}`);
+  }
+
+  const unnamed = await f.request('/api/profiles/0', { method: 'PUT' });
+  assert.equal(unnamed.status, 400);
+});
+
+await test('privacy updates are stored in the rider profile', async (t) => {
+  const f = await mediumFixture(t);
+
+  const response = await f.request(`/api/profiles/${f.rider.player_id}/privacy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      approvalRequired: true,
+      minor: false,
+      displayWeight: true,
+      privateMessaging: false,
+      defaultFitnessDataPrivacy: true,
+      suppressFollowerNotification: false,
+      displayAge: false,
+      defaultActivityPrivacy: 'PRIVATE',
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  const profile = await decode(await f.request('/api/profiles/me'), PlayerProfileSchema);
+  assert.equal(profile.privacyBits, 85n);
+  assert.equal(profile.defaultActivityPrivacy, 1);
+});

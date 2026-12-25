@@ -26,11 +26,13 @@ function upstream(t: TestContext, status = 200) {
     connection: 'keep-alive',
   };
   const req = new UpstreamRequest();
+  const methods: Array<string | undefined> = [];
   t.mock.method(
     https,
     'request',
-    (url: string, _options: RequestOptions, callback: (response: IncomingMessage) => void) => {
+    (url: string, options: RequestOptions, callback: (response: IncomingMessage) => void) => {
       assert.equal(url, 'https://cdn.zwift.com/gameassets/Game.xml');
+      methods.push(options.method);
       queueMicrotask(() => callback(response));
 
       return req;
@@ -43,12 +45,12 @@ function upstream(t: TestContext, status = 200) {
     response.destroy();
   });
 
-  return { response, req };
+  return { response, req, methods };
 }
 
 await test('CDN proxy streams binary chunks and removes hop-by-hop headers', async (t) => {
   const { response } = upstream(t);
-  const result = await fetchCdn('/gameassets/Game.xml');
+  const result = await fetchCdn('/gameassets/Game.xml', false);
   assert.equal(result.status, 200);
   assert.equal(result.headers.get('Content-Type'), 'application/octet-stream');
   assert.equal(result.headers.has('Connection'), false);
@@ -60,16 +62,25 @@ await test('CDN proxy streams binary chunks and removes hop-by-hop headers', asy
   assert.deepEqual(new Uint8Array(await reading), new Uint8Array([0, 255, 1, 2]));
 });
 
+await test('CDN proxy answers HEAD without holding an upstream body', async (t) => {
+  const { response, methods } = upstream(t);
+  const result = await fetchCdn('/gameassets/Game.xml', true);
+  assert.deepEqual(methods, ['HEAD']);
+  assert.equal(result.status, 200);
+  assert.equal(result.body, null);
+  assert.equal(response.readableFlowing, true);
+});
+
 await test('CDN proxy cancels upstream reading when its response is cancelled', async (t) => {
   const { response } = upstream(t);
-  const result = await fetchCdn('/gameassets/Game.xml');
+  const result = await fetchCdn('/gameassets/Game.xml', false);
   await result.body?.cancel();
   assert.equal(response.destroyed, true);
 });
 
 await test('CDN proxy propagates upstream stream failures', async (t) => {
   const { response } = upstream(t);
-  const result = await fetchCdn('/gameassets/Game.xml');
+  const result = await fetchCdn('/gameassets/Game.xml', false);
   const reading = result.arrayBuffer();
   response.destroy(new Error('stream failed'));
   await assert.rejects(reading, /stream failed/);
@@ -83,14 +94,14 @@ await test('CDN proxy rejects a connection failure without receiving a response'
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  const connecting = fetchCdn('/gameassets/Game.xml');
+  const connecting = fetchCdn('/gameassets/Game.xml', false);
   req.emit('error', new Error('connection failed'));
   await assert.rejects(connecting, /connection failed/);
 });
 
 await test('CDN proxy preserves a bodyless upstream response', async (t) => {
   const { response } = upstream(t, 304);
-  const result = await fetchCdn('/gameassets/Game.xml');
+  const result = await fetchCdn('/gameassets/Game.xml', false);
   response.push(null);
   assert.equal(result.status, 304);
   assert.equal(result.body, null);
@@ -99,6 +110,6 @@ await test('CDN proxy preserves a bodyless upstream response', async (t) => {
 await test('CDN proxy rejects malformed response headers without an uncaught callback error', async (t) => {
   const { response } = upstream(t);
   response.headers = { 'bad header': 'invalid' };
-  await assert.rejects(fetchCdn('/gameassets/Game.xml'), TypeError);
+  await assert.rejects(fetchCdn('/gameassets/Game.xml', false), TypeError);
   assert.equal(response.destroyed, true);
 });

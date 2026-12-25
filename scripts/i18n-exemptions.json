@@ -25,6 +25,16 @@
     "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
   },
   {
+    "file": "server/src/services/browser-session.service.ts",
+    "value": "Bearer",
+    "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
+  },
+  {
+    "file": "server/src/services/browser-session.service.ts",
+    "value": "Refresh",
+    "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
+  },
+  {
     "file": "server/src/services/profile-json.service.ts",
     "value": "Power Source",
     "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
@@ -132,11 +142,6 @@
   {
     "file": "server/src/repositories/apk.repository.ts",
     "value": "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
-    "reason": "SQL, XML, or external protocol identifier."
-  },
-  {
-    "file": "server/src/repositories/settings.repository.ts",
-    "value": "BEGIN IMMEDIATE",
     "reason": "SQL, XML, or external protocol identifier."
   },
   {

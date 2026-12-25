@@ -7,7 +7,7 @@ import { PlayerStateSchema, UserBikeAction } from '#src/protocol/generated/udp-n
 import { AssetFiles } from '#src/repositories/files.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 import { SettingsService } from '#src/services/settings.service';
-import { Blob } from '#src/world/blob';
+import { Blob, blobSettings } from '#src/world/blob';
 import { Random, clamp } from '#src/world/geometry';
 import { GestureDirector, gestureUpdate } from '#src/world/gestures';
 import type { ReplayRider } from '#src/world/peloton';
@@ -383,12 +383,7 @@ export class Simulation {
     const saved = this.runtime.settings.world(`blob:${id}`);
 
     const config = Schema.decodeUnknownSync(configSchema)({
-      soloBlob: {
-        ...this.runtime.config.soloBlob,
-        enabled: Number(id) === this.runtime.config.soloBlob.playerId && this.runtime.config.soloBlob.enabled,
-        ...saved,
-        playerId: Number(id),
-      },
+      soloBlob: blobSettings(this.runtime.config.soloBlob, Number(id), saved),
     }).soloBlob;
 
     if (!config.enabled || !config.riders) {

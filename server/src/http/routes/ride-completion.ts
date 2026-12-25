@@ -33,7 +33,7 @@ export function rideCompletionRoutes(app: Hono<RuntimeEnv>, runtime: HttpRuntime
         }
         const player = Number(ids.value.id);
         const activityId = BigInt(ids.value.activityId);
-        const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
+        const bytes = yield* Effect.promise(() => c.req.bytes());
         const permitted = yield* completion.authorize(player, activityId, bearer, bytes);
 
         if (permitted.receipt !== null && (c.req.method !== 'PUT' || c.req.query('upload-to-strava') !== 'true')) {

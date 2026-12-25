@@ -58,12 +58,6 @@ const make = Effect.gen(function* () {
       repositories.settingsRepository.save(...args);
       yield* uploadsService.revoke(args[0]);
     }),
-
-    resolveRiderSettings: Effect.fn('resolveRiderSettings')(function* (
-      ...args: Parameters<typeof resolveRiderSettings>
-    ) {
-      return resolveRiderSettings(...args);
-    }),
   };
 });
 

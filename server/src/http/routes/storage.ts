@@ -3,7 +3,7 @@ import { fileResponse } from '#src/http/file-response';
 import { StorageService } from '#src/services/storage.service';
 import { fileUploadSchema } from '#src/dtos/storage.dto';
 import { Effect, Schema } from 'effect';
-import { parseProtobuf } from '#src/http/protobuf';
+import { protobufBody } from '#src/http/protobuf';
 import { authenticated } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import { AchievementsSchema } from '#src/protocol/generated/profile_pb';
@@ -30,10 +30,7 @@ export function storageRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      yield* storageService.unlock(
-        user.player_id,
-        parseProtobuf(AchievementsSchema, new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()))),
-      );
+      yield* storageService.unlock(user.player_id, yield* protobufBody(c, AchievementsSchema));
 
       return c.body(null, 202);
     }),
@@ -45,10 +42,7 @@ export function storageRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const user = authenticated(c);
 
       if (c.req.method === 'POST') {
-        yield* storageService.saveAttributes(
-          user.player_id,
-          parseProtobuf(UserStorageSchema, new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()))),
-        );
+        yield* storageService.saveAttributes(user.player_id, yield* protobufBody(c, UserStorageSchema));
 
         return c.body(null, 202);
       }
@@ -80,7 +74,7 @@ export function storageRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
         upload = { folder: input.folder, filename: input.name, file: Buffer.from(input.content, 'base64') };
       } else {
-        upload = parseProtobuf(ZFileProtoSchema, new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())));
+        upload = yield* protobufBody(c, ZFileProtoSchema);
       }
 
       const { id, folder, name, timestamp } = yield* storageService.upload(user.player_id, upload);

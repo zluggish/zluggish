@@ -10,6 +10,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runtimeFixture } from '#tests/support/runtime';
 import { createWebApp } from '#src/http/web-app';
+import { validateConfig } from '#src/config/index';
+import type { JsonValue } from '#src/dtos/management.dto';
+import { makeAppRuntime } from '#src/layers';
 
 await test('administrator user avatars include versions and serve the saved photo', async (t) => {
   const f = runtimeFixture(t);
@@ -421,6 +424,46 @@ await test('world settings and administrator event changes use revisions and dur
     service.editEvent(opened.id, id, 'delete-event', { operation: crypto.randomUUID(), revision: current.updateDate }),
   );
   assert.throws(() => f.effects.runSync(EventsService.use((service) => service.read(String(id)))));
+});
+
+await test('world settings show the blob that runs and save a peloton that only the bots panel started', async (t) => {
+  const f = runtimeFixture(t);
+  const owner = await f.accounts.create('World Owner', 'test-password');
+  const guest = await f.accounts.create('Blob Guest', 'test-password');
+
+  const config = validateConfig({
+    storageDir: f.config.storageDir,
+    soloBlob: { enabled: true, playerId: owner.player_id, riders: 3 },
+  });
+
+  const effects = makeAppRuntime({ ...f, config });
+  t.after(() => effects.dispose());
+  const service = effects.runSync(ManagementService);
+  service.store.update(owner.player_id, { role: 'administrator' });
+  const session = effects.runSync(service.sessions.create(f.accounts.identityOf(f.accounts.get(owner.player_id)!))).id;
+
+  f.settings.saveWorld(`blob:${owner.player_id}`, { record: true });
+  f.settings.saveWorld(`blob:${guest.player_id}`, { record: true });
+  f.settings.saveWorld('peloton:pacer-100', { pacer: 100, enabled: true, bots: 20 });
+
+  const shown = (id: string) => {
+    const fields = effects.runSync(service.worldSettings()).find((item) => item.id === id)?.fields ?? [];
+
+    return new Map(fields.map((field) => [field.name, field.value]));
+  };
+
+  assert.equal(shown(`blob:${owner.player_id}`).get('enabled'), true);
+  assert.equal(shown(`blob:${guest.player_id}`).get('enabled'), false);
+  assert.equal(shown(`blob:${guest.player_id}`).get('playerId'), guest.player_id);
+
+  const save = (id: string, revision: number, values: Record<string, JsonValue>) => {
+    effects.runSync(service.saveWorld(session, { operation: crypto.randomUUID(), revision, id, values }));
+  };
+
+  save('peloton:pacer-100', 1, { pacer: 100, enabled: true, bots: 10 });
+  assert.equal(f.settings.world('peloton:pacer-100').bots, 10);
+  assert.throws(() => save('peloton:pacer-100', 2, { bots: 5 }), /pacer/);
+  assert.throws(() => save('peloton:pacer-101', 0, { pacer: 101 }), /Unknown peloton/);
 });
 
 await test('backup and restore preserve complete setup and operation results and replace the signing key', async (t) => {

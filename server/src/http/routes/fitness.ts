@@ -1,9 +1,9 @@
 import { effectRoutes } from '#src/http/effect';
 import { FitnessService } from '#src/services/fitness.service';
+import { StreakService } from '#src/services/streak.service';
 import { authenticated } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import {
-  DayMetricsSchema,
   FitnessSchema,
   GoalMetricsSchema,
   SportGoalsSchema,
@@ -21,9 +21,9 @@ export function fitnessRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
   appRoutes.get('/api/fitness/streaks', (c) =>
     Effect.gen(function* () {
-      const fitnessService = yield* FitnessService;
+      const streakService = yield* StreakService;
 
-      return c.body(toBinary(StreaksSchema, yield* fitnessService.streaks(authenticated(c).player_id)));
+      return c.body(toBinary(StreaksSchema, yield* streakService.streaksFor(authenticated(c).player_id)));
     }),
   );
   appRoutes.get('/api/fitness/metrics-and-goals', (c) =>
@@ -101,42 +101,28 @@ export function fitnessRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       }
 
       const target = create(GoalMetricsSchema, {
-        tss: goals.weekGoalTSS,
-        calories: goals.weekGoalCalories,
-        work: goals.weekGoalKjs,
+        tss: Math.round(goals.weekGoalTSS),
+        calories: Math.round(goals.weekGoalCalories),
+        work: Math.round(goals.weekGoalKjs),
         distance: Math.trunc(goals.weekGoalDistanceKilometers * 1000),
-        movingTime: goals.weekGoalTimeMinutes * 60_000,
+        movingTime: Math.round(goals.weekGoalTimeMinutes * 60_000),
       });
+
+      const [thisWeek, lastWeek] = weeks.map((week) =>
+        create(WeekMetricsSchema, {
+          ...week,
+          distance: Math.trunc(week.distance),
+          days: week.days.map((day) => ({ ...day, distance: Math.trunc(day.distance) })),
+        }),
+      );
 
       return c.body(
         toBinary(
           FitnessSchema,
           create(FitnessSchema, {
             streak,
-            thisWeek: weeks[0]
-              ? create(WeekMetricsSchema, {
-                  ...weeks[0],
-                  distance: Math.trunc(weeks[0].distance),
-                  days: weeks[0].days.map((day) =>
-                    create(DayMetricsSchema, {
-                      ...day,
-                      distance: Math.trunc(day.distance),
-                    }),
-                  ),
-                })
-              : undefined,
-            lastWeek: weeks[1]
-              ? create(WeekMetricsSchema, {
-                  ...weeks[1],
-                  distance: Math.trunc(weeks[1].distance),
-                  days: weeks[1].days.map((day) =>
-                    create(DayMetricsSchema, {
-                      ...day,
-                      distance: Math.trunc(day.distance),
-                    }),
-                  ),
-                })
-              : undefined,
+            thisWeek,
+            lastWeek,
             goals: create(SportGoalsSchema, {
               all: target,
               cycling: target,

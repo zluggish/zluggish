@@ -1,6 +1,6 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
-import { filenameSchema, manifestSchema } from '#src/dtos/profile-import.dto';
+import { importFilenameSchema, manifestSchema } from '#src/dtos/profile-import.dto';
 
 import type { ImportFile, ImportFiles, ImportManifest } from '#src/dtos/profile-import.dto';
 
@@ -37,8 +37,7 @@ const make = Effect.gen(function* () {
     let profile = null;
     const names: Array<ImportFile> = [];
 
-    for (const name of Object.values(filenameSchema.enums)) {
-      const key = Schema.decodeUnknownSync(filenameSchema)(name);
+    for (const key of Object.values(importFilenameSchema.enums)) {
       const bytes = files[key];
 
       if (!bytes) {
@@ -159,7 +158,7 @@ const make = Effect.gen(function* () {
       throw new Error(t('web_profile_active_ride_blocked'));
     }
 
-    if (!accounts.identity(`${rider.player_id}:${rider.auth_version}`)) {
+    if (!accounts.identity(accounts.identityOf(rider))) {
       throw new Error(t('import_identity_changed'));
     }
     const folder = yield* stageFolder(rider, stage);
@@ -260,9 +259,7 @@ const make = Effect.gen(function* () {
           throw new Error(t('import_journal_rider_mismatch'));
         }
 
-        if (manifest.state !== 'staged' || repositories.riderDocuments.imported(entry.name)) {
-          repositories.filesRepository.rmSync(folder, { recursive: true });
-        }
+        repositories.filesRepository.rmSync(folder, { recursive: true });
       }
     }
   });

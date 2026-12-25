@@ -1,17 +1,15 @@
-import { RuntimeContext } from '#src/context';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { GarminRepository } from '#src/repositories/garmin.repository';
 import { defaultSerial } from '#src/world/fit-device';
 import { DocumentsService } from '#src/services/documents.service';
-import { UploadsService } from '#src/services/uploads.service';
-import { mediumFixture, mediumWeb } from '#tests/medium/support';
+import { deliver, mediumFixture, mediumWeb, storeActivity } from '#tests/medium/support';
 import { Decoder, Stream } from '@garmin/fitsdk';
 import { create } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { Effect, Schema } from 'effect';
+import { Schema } from 'effect';
 
 const fit = new Uint8Array(readFileSync(new URL('../fixtures/ride.fit', import.meta.url)));
 
@@ -54,18 +52,23 @@ async function garmin(t: TestContext, device?: string, enabled?: boolean) {
 await test('the activity reaches Garmin Connect as recorded on the device of garmin_device.txt', async (t) => {
   const { f, sent } = await garmin(t, 'manufacturer=1\nproduct=3843\nserial=1234567890\n', true);
 
-  await f.effects.runPromise(UploadsService.use((uploads) => uploads.garmin(f.rider.player_id, activity)));
+  const id = storeActivity(f, f.rider.player_id, activity);
+  await deliver(f, f.rider.player_id, id, 'garmin');
 
   assert.equal(sent.length, 1);
   assert.deepEqual(named(sent[0] ?? new Uint8Array()), [[1, 3843]]);
-  assert.deepEqual(activity.fit, fit, 'the activity itself keeps the file of the game');
+  assert.deepEqual(
+    f.accounts.repositories.activitiesRepository.fit(id)?.fit,
+    fit,
+    'the activity itself keeps the file of the game',
+  );
 });
 
 await test('without a device, or with one that cannot be read, the file of the game is sent as it is', async (t) => {
   for (const device of [undefined, 'serial=abc']) {
     const { f, sent } = await garmin(t, device, true);
 
-    await f.effects.runPromise(UploadsService.use((uploads) => uploads.garmin(f.rider.player_id, activity)));
+    await deliver(f, f.rider.player_id, storeActivity(f, f.rider.player_id, activity), 'garmin');
     assert.deepEqual(sent, [fit]);
   }
 });
@@ -73,7 +76,7 @@ await test('without a device, or with one that cannot be read, the file of the g
 await test('a rider who left the setting at its default gets the file of the game, and keeps the chosen device', async (t) => {
   const { f, sent } = await garmin(t, 'manufacturer=1\nproduct=3843\nserial=1234567890\n');
 
-  await f.effects.runPromise(UploadsService.use((uploads) => uploads.garmin(f.rider.player_id, activity)));
+  await deliver(f, f.rider.player_id, storeActivity(f, f.rider.player_id, activity), 'garmin');
 
   assert.deepEqual(sent, [fit], 'the device was not written into the file');
   assert.equal(
@@ -169,22 +172,13 @@ await test('a file that cannot be given the device is sent as it is, with a warn
   const warnings: Array<string> = [];
   const broken = create(ActivitySchema, { name: 'Ride', fit: new Uint8Array([1, 2, 3]), fitFilename: 'ride.fit' });
 
-  await f.effects.runPromise(
-    Effect.gen(function* () {
-      const { world } = yield* RuntimeContext;
-      const originalWarn = world.lifecycle.log.warn;
+  t.mock.method(f.world.lifecycle.log, 'warn', (event: string, message: string) => {
+    if (event === 'garmin.device') {
+      warnings.push(message);
+    }
+  });
 
-      world.lifecycle.log.warn = (event, message, fields) => {
-        warnings.push(message);
-
-        return originalWarn.call(world.lifecycle.log, event, message, fields);
-      };
-
-      const uploads = yield* UploadsService;
-
-      yield* uploads.garmin(f.rider.player_id, broken);
-    }),
-  );
+  await deliver(f, f.rider.player_id, storeActivity(f, f.rider.player_id, broken), 'garmin');
 
   assert.deepEqual(sent, [new Uint8Array([1, 2, 3])]);
   assert.equal(warnings.length, 1);

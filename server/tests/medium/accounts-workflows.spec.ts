@@ -502,7 +502,7 @@ await test('login and both TCP config endpoints advertise configured ports', asy
 await test('anonymous API, asset, token and unknown-path traffic does not allocate sessions', async (t) => {
   const f = await mediumFixture(t);
 
-  for (const path of ['/health', '/api/profiles/me', '/style/site.css', '/missing', '/', '/auth/missing']) {
+  for (const path of ['/health', '/api/profiles/me', '/mochi/missing', '/missing', '/', '/auth/missing']) {
     const response = await f.app.request(path);
     assert.equal(response.headers.has('Set-Cookie'), false, path);
   }

@@ -7,12 +7,11 @@ export const accessOverview = z.object({
   ),
   seen: z.array(z.object({ email: z.string(), lastSeen: z.number() })),
   ownEmail: z.array(z.object({ playerId: z.number(), email: z.string() })),
+  ownEmailRiders: z.array(z.number()),
   unreachable: z.array(z.number()),
 });
 
 export type AccessOverview = z.output<typeof accessOverview>;
-
-export const createdGroup = accessOverview.extend({ id: z.number() });
 
 export function groupsOf(overview: AccessOverview, player: number) {
   return overview.groups.filter((group) => group.riders.includes(player)).map((group) => group.name);

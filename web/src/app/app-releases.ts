@@ -18,7 +18,6 @@ const app = z.object({
 
 export const appReleasesStatus = z.object({
   enabled: z.boolean(),
-  checking: z.boolean(),
   checkedAt: z.string().nullable(),
   apps: z.object({ zwift: app, companion: app }),
 });

@@ -116,7 +116,7 @@ export class GarminRepository {
 
     try {
       const result = await new Garmin(client).importActivity(
-        new SessionRepository().binaryBlob(fit),
+        SessionRepository.binaryBlob(fit),
         filename.endsWith('.fit') ? filename : 'activity.fit',
       );
 

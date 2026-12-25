@@ -1,14 +1,13 @@
 import { t } from '#src/i18n/index';
 import { RideCompletionService } from '#src/services/ride-completion.service';
-import { AccountsService } from '#src/services/auth.service';
 import { WorkoutsService } from '#src/services/workout.service';
 import { FilesService } from '#src/services/files.service';
 import { ProfilesService } from '#src/services/profile.service';
 import { effectRoutes } from '#src/http/effect';
 import { DocumentsService } from '#src/services/documents.service';
 import { eventFeedSchema } from '#src/dtos/relay.dto';
-import { parseProtobuf } from '#src/http/protobuf';
-import { authenticated, peerAddress } from '#src/http/routes/accounts';
+import { protobufBody } from '#src/http/protobuf';
+import { authenticated, peerAddress, requireCurrent } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import { HashSeedsSchema } from '#src/protocol/generated/hash-seeds_pb';
 import {
@@ -34,7 +33,7 @@ import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { NumberFromInput, PageLimit } from '#src/schema';
 
 export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -51,10 +50,7 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      const request = parseProtobuf(
-        LoginRequestSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const request = yield* protobufBody(c, LoginRequestSchema);
 
       if (runtime.world.active(user.player_id)) {
         throw new HTTPException(409);
@@ -68,11 +64,7 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         yield* workoutsService.syncWorkoutsAutomatically(user.player_id, true);
       }
 
-      if (
-        !runtime.effects.runSync(AccountsService).identity(runtime.effects.runSync(AccountsService).identityOf(user))
-      ) {
-        throw new HTTPException(401);
-      }
+      requireCurrent(runtime, user);
       const relay = new Relay(Buffer.from(request.key));
       yield* RideCompletionService.use((service) => service.protectRelay(user.player_id, relay, true));
       runtime.world.login(BigInt(user.player_id), request.key);
@@ -206,10 +198,7 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   app.get('/relay/worlds/:realm/aggregate/mobile', async (c) => {
     const user = authenticated(c);
 
-    const count = (name: string) =>
-      Schema.decodeUnknownSync(
-        NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1000)),
-      )(c.req.query(name) ?? 0);
+    const count = (name: string) => Schema.decodeUnknownSync(PageLimit)(c.req.query(name) ?? 0);
 
     const headers = new Headers(c.req.raw.headers);
     headers.set('Accept', 'application/json');
@@ -309,14 +298,8 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     if (c.req.header('Accept')?.includes('application/json')) {
       return c.json(worldJSON(realm));
     }
-    const world = worlds(new Map()).worlds.at(-1);
 
-    if (!world) {
-      throw new HTTPException(404);
-    }
-    world.id = BigInt(realm);
-
-    return c.body(toBinary(DropInWorldSchema, world));
+    return c.body(toBinary(DropInWorldSchema, dropInWorld(17, new Map(), BigInt(realm))));
   });
   app.post('/relay/worlds/:realm/join', (c) => c.text(JSON.stringify({ worldTime: Number(worldTime()) })));
   app.post('/relay/worlds/:realm/leave', (c) => c.text(JSON.stringify({ worldtime: Number(worldTime()) })));
@@ -412,54 +395,54 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     });
   }
 
-  function worlds(bookmarks: Map<bigint, { state: PlayerState; name: string }>) {
-    const worlds = create(DropInWorldListSchema);
+  function dropInWorld(courseId: number, bookmarks: Map<bigint, { state: PlayerState; name: string }>, id = 1n) {
+    const world = create(DropInWorldSchema, {
+      id,
+      name: t('public_watopia'),
+      courseId: BigInt(courseId),
+      worldTime: worldTime(),
+      realTime: BigInt(Math.floor(Date.now() / 1000)),
+      zwifters: 0n,
+    });
 
-    for (const id of [2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) {
-      const world = create(DropInWorldSchema, {
-        id: 1n,
-        name: t('public_watopia'),
-        courseId: BigInt(id),
-        worldTime: worldTime(),
-        realTime: BigInt(Math.floor(Date.now() / 1000)),
-        zwifters: 0n,
-      });
-
-      for (const state of runtime.world.online.values()) {
-        if (course(state) !== id) {
-          continue;
-        }
-
-        world.followees.push(player(state));
-        world.zwifters++;
+    for (const state of runtime.world.online.values()) {
+      if (course(state) !== courseId) {
+        continue;
       }
 
-      for (const [key, state] of runtime.world.synthetic) {
-        if (course(state) !== id) {
-          continue;
-        }
-
-        if (runtime.world.simulation?.replays.get(key)?.pacer) {
-          world.pacerBots.push(player(state));
-        } else {
-          world.others.push(player(state));
-        }
-        world.zwifters++;
-      }
-
-      for (const bookmark of bookmarks.values()) {
-        if (course(bookmark.state) !== id) {
-          continue;
-        }
-
-        world.proPlayers.push(player(bookmark.state, bookmark.name));
-        world.zwifters++;
-      }
-
-      worlds.worlds.push(world);
+      world.followees.push(player(state));
+      world.zwifters++;
     }
 
-    return worlds;
+    for (const [key, state] of runtime.world.synthetic) {
+      if (course(state) !== courseId) {
+        continue;
+      }
+
+      if (runtime.world.simulation?.replays.get(key)?.pacer) {
+        world.pacerBots.push(player(state));
+      } else {
+        world.others.push(player(state));
+      }
+      world.zwifters++;
+    }
+
+    for (const bookmark of bookmarks.values()) {
+      if (course(bookmark.state) !== courseId) {
+        continue;
+      }
+
+      world.proPlayers.push(player(bookmark.state, bookmark.name));
+      world.zwifters++;
+    }
+
+    return world;
+  }
+
+  function worlds(bookmarks: Map<bigint, { state: PlayerState; name: string }>) {
+    return create(DropInWorldListSchema, {
+      worlds: [2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((courseId) => dropInWorld(courseId, bookmarks)),
+    });
   }
 
   function worldJSON(realm: number) {

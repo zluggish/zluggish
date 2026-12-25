@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 export class EventsRepository {
   private readonly executor: SqliteExecutor;
 
-  constructor(private readonly db: DatabaseSync) {
+  constructor(db: DatabaseSync) {
     this.executor = new SqliteExecutor(db);
   }
 

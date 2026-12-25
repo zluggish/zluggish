@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { plainClick } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import ActivityChart, { chartSchema } from './ActivityChart.svelte';
   import TodayWorkout from './TodayWorkout.svelte';
@@ -269,7 +270,11 @@
       case 'ambiguous':
         return t('result_unknown');
       case 'failed':
-        return u.error?.startsWith('strava_session') ? t('session_expired') : t('failed');
+        return u.error?.startsWith('strava_session')
+          ? t('session_expired')
+          : u.error === 'strava_unavailable'
+            ? t('couldn_t_reach_strava')
+            : t('failed');
       case 'cancelled':
         return t('cancelled');
       default:
@@ -510,7 +515,7 @@
   }
 
   function open(event: MouseEvent, href: string) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    if (!plainClick(event)) {
       return;
     }
     event.preventDefault();

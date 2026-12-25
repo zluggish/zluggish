@@ -69,6 +69,20 @@ await test('an administrator uploads a Zwift APKM in chunks and follows the buil
   const metadata = { name: 'zwift.apkm', size: apkm.length };
   const denied = await web.request(uploads, 'POST', metadata);
   assert.equal(denied.status, 403);
+
+  for (const [method, path] of [
+    ['GET', ''],
+    ['PUT', '/uploads/none?offset=0'],
+    ['DELETE', '/uploads/none'],
+    ['POST', '/rebuild'],
+    ['POST', '/download'],
+    ['POST', '/stop'],
+    ['DELETE', '/app'],
+  ] as const) {
+    const body = method === 'GET' ? undefined : method === 'PUT' ? new Uint8Array(1) : {};
+    const refused = await web.request(`/api/manage/zwift-android${path}`, method, body);
+    assert.equal(refused.status, 403, `${method} ${path}`);
+  }
   const wrongType = await admin.request(uploads, 'POST', { name: 'main.124.com.zwift.zwiftgame.obb', size: 10 });
   assert.equal(wrongType.status, 400);
   const tooLarge = await admin.request(uploads, 'POST', { name: 'zwift.apkm', size: 20_000_000_000 });

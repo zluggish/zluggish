@@ -113,15 +113,31 @@ await test('settings reads come from the cache and follow each committed change'
   copy['ghosts.enabled'] = false;
   assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
 
-  assert.throws(() => f.settings.import('conflict', [{ playerId: rider.player_id, overrides: {} }]));
+  assert.throws(() =>
+    f.settings.import('conflict', [{ playerId: rider.player_id, overrides: { 'ghosts.enabled': false } }]),
+  );
   assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
 
   f.settings.saveWorld('blob:1', { riders: 3 });
   const world = f.settings.world('blob:1');
   world.riders = 9;
   assert.deepEqual(f.settings.world('blob:1'), { riders: 3 });
-  f.settings.resetWorld('blob:1');
+  f.settings.saveWorld('blob:1', {});
   assert.deepEqual(f.settings.world('blob:1'), {});
+});
+
+await test('a full disk during the preference import is reported as such', (t) => {
+  const f = runtimeFixture(t);
+  const pages = f.settings.db.prepare('PRAGMA page_count').get()?.page_count;
+  f.settings.db.exec(`PRAGMA max_page_count = ${String(pages)}`);
+
+  const preferences = Array.from({ length: 3000 }, (_, index) => ({
+    playerId: index + 1,
+    overrides: { 'ghosts.enabled': true },
+  }));
+
+  assert.throws(() => f.settings.import('full', preferences), /full/);
+  assert.deepEqual(f.settings.read(1), {});
 });
 
 await test('the FIT worker matches synchronous processing and bounds its queue', async () => {

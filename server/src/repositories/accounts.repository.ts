@@ -92,7 +92,7 @@ export class AccountsRepository {
     return this.executor.run(query.insertInto('user').values(rider));
   }
 
-  setPassword(id: number, hash: string | null, admin: boolean) {
+  setPassword(id: number, hash: string, admin: boolean) {
     atomic(this.db, () => {
       this.executor.run(
         query

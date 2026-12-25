@@ -1,4 +1,6 @@
 import { DocumentsService } from '#src/services/documents.service';
+import { ImportsService } from '#src/services/profile-import.service';
+import { WebSessionsService } from '#src/services/web-session.service';
 import { createGameApp } from '#src/http/app';
 import { LoginResponseSchema } from '#src/protocol/generated/login_pb';
 import { AchievementsSchema, PlayerProfileSchema, StreaksSchema } from '#src/protocol/generated/profile_pb';
@@ -178,6 +180,38 @@ await test('F12 app reconstruction removes a stage whose restore already committ
   assert.equal(response.status, 200);
   assert.equal(fromBinary(StreaksSchema, new Uint8Array(await response.arrayBuffer())).curStreak, 99);
   assert.equal(existsSync(resolve(folder, stage)), false);
+});
+
+await test('F12 a staged restore is removed when its session ends or expires and at the next start', async (t) => {
+  const f = await mediumFixture(t);
+  const folder = f.profiles.folder(f.rider.player_id);
+  const sessions = f.effects.runSync(WebSessionsService);
+  const stages = () => readdirSync(folder).filter((name) => name.startsWith('.ts-import-'));
+
+  const stage = async () => {
+    const files = new FormData();
+    files.set('streaks.bin', new File([], 'streaks.bin'));
+    const staged = await mediumWeb(f, f.rider).request('/api/me/import', 'POST', files);
+    assert.equal(staged.status, 200);
+    assert.equal(stages().length, 1);
+    const [id, session] = [...sessions.sessions].at(-1)!;
+
+    return { id, session };
+  };
+
+  const ended = await stage();
+  f.effects.runSync(sessions.end(ended.id));
+  assert.deepEqual(stages(), []);
+
+  const expired = await stage();
+  expired.session.expires = 0;
+  f.effects.runSync(sessions.create(f.accounts.identityOf(f.other)));
+  assert.deepEqual(stages(), []);
+
+  await stage();
+  sessions.sessions.clear();
+  f.effects.runSync(ImportsService.use((service) => service.recover()));
+  assert.deepEqual(stages(), []);
 });
 
 for (const choice of ['profile', 'achievements', 'both']) {
