@@ -50,8 +50,6 @@ export default defineConfig({
     api: {
       host: null,
       port: 443,
-      // Serve HTTPS with the certificate from tls below. false serves plain HTTP, for development only.
-      useCert: true,
     },
   },
 
@@ -72,11 +70,6 @@ export default defineConfig({
   proxy: {
     // Fetch game assets missing from assets/cdn from Zwift: 'auto', 'enabled' or 'disabled' (local assets only).
     mode: 'auto',
-  },
-
-  accounts: {
-    // Deprecated and ignored. Only an administrator creates riders, in the web app.
-    // allowSelfRegistration: false,
   },
 
   leaderboards: {

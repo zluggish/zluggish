@@ -94,7 +94,6 @@ await test('a step without a textevent has no label', { timeout: 10_000 }, () =>
 
   assert.ok(summary);
   assert.deepEqual(summary.segments, [{ start: 0, duration: 600, from: 0.8, to: 0.8 }]);
-  assert.ok(!('label' in (summary.segments[0] ?? {})));
 });
 
 await test('an IntervalsT labels all six segments and numbers its three repeats', { timeout: 10_000 }, () => {

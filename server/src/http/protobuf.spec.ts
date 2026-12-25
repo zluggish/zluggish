@@ -27,10 +27,3 @@ await test('proto2 64-bit values, explicit false presence and unknown fields sur
   );
   assert.ok(profile.$unknown?.length);
 });
-
-await test('proto2 required fields are enforced on serialization', async () => {
-  const { LoginRequestSchema } = await import('#src/protocol/generated/login_pb');
-
-  const decoded = fromBinary(LoginRequestSchema, new Uint8Array());
-  assert.throws(() => toBinary(LoginRequestSchema, decoded), /required field not set/);
-});

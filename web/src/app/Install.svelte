@@ -20,12 +20,10 @@
   let {
     api,
     path,
-    navigate,
     confirm,
   }: {
     api: Api;
     path: string;
-    navigate: (path: string) => Promise<void>;
     confirm: (confirmation: Confirmation) => void;
   } = $props();
 
@@ -96,11 +94,6 @@
 
     return `sh ~/Downloads/${file}`;
   });
-
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
 
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
 

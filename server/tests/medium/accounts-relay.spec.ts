@@ -98,10 +98,7 @@ await test('Calendar clears pending map and climb selections for the launching c
   f.world.mapOverrides.set('other-client', '7');
   f.world.climbOverrides.set('other-client', '10002');
 
-  assert.equal(f.settings.read(f.rider.player_id)['ghosts.enabled'], undefined);
   const selected = await browser.form('/start-zwift', { map: '6', climb: '10001' });
-  assert.equal(f.settings.read(f.rider.player_id)['ghosts.enabled'], undefined);
-  f.settings.save(f.rider.player_id, { 'ghosts.enabled': false });
   assert.equal(selected.status, 302);
   assert.equal(f.world.mapOverrides.get(''), '6');
   assert.equal(f.world.climbOverrides.get(''), '10001');
@@ -118,7 +115,6 @@ await test('Calendar clears pending map and climb selections for the launching c
 
   const calendar = await browser.form('/start-zwift', { map: 'CALENDAR', climb: 'CALENDAR' });
   assert.equal(calendar.status, 302);
-  assert.equal(f.settings.read(f.rider.player_id)['ghosts.enabled'], false);
   assert.equal(f.world.mapOverrides.has(''), false);
   assert.equal(f.world.climbOverrides.has(''), false);
   assert.equal(f.world.mapOverrides.get('other-client'), '7');
@@ -169,7 +165,6 @@ await test('Calendar clears pending map and climb selections for the launching c
   });
 }
 
-{
   await test('game login establishes relay key, refresh/renew work and logout clears session', async (t) => {
     const f = await mediumFixture(t);
 
@@ -200,9 +195,7 @@ await test('Calendar clears pending map and climb selections for the launching c
     assert.equal(response10.status, 204);
     assert.equal(f.world.online.has(state.id), false);
   });
-}
 
-{
   await test('social search, profile lookup, phone pairing and ride-on queue preserve rider identity', async (t) => {
     const f = await mediumFixture(t);
 
@@ -243,7 +236,6 @@ await test('Calendar clears pending map and climb selections for the launching c
     assert.ok(queued);
     assert.equal(fromBinary(RideOnSchema, queued.payload).playerId, BigInt(f.rider.player_id));
   });
-}
 
 await test('playback upload, metadata selection and public byte download round-trip', async (t) => {
   const f = await mediumFixture(t);
@@ -272,7 +264,6 @@ await test('playback upload, metadata selection and public byte download round-t
   );
 });
 
-{
   await test('structured event acknowledgement echoes the submitted sequence', async (t) => {
     const f = await mediumFixture(t);
 
@@ -284,4 +275,3 @@ await test('playback upload, metadata selection and public byte download round-t
     const response13 = await decode(response, SaveStructuredEventResponseSchema, 202);
     assert.equal(response13.sequenceNumber, 12_345);
   });
-}

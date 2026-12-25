@@ -774,9 +774,6 @@ const make = Effect.gen(function* () {
     provider: Effect.fn('WorkoutsService.provider')(function* (id: number) {
       return providerOf(id);
     }),
-    entries: Effect.fn('WorkoutsService.entries')(function* (id: number) {
-      return entriesOf(id);
-    }),
     metadataFile: Effect.fn('WorkoutsService.metadataFile')(function* (id: number) {
       return metadataFileOf(id);
     }),

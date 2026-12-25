@@ -20,7 +20,6 @@ import { AssetFiles } from '#src/repositories/files.repository';
 import { FitnessRepository } from '#src/repositories/fitness.repository';
 import { GarminRepository } from '#src/repositories/garmin.repository';
 import { GoalRepository } from '#src/repositories/goal.repository';
-import { LockRepository } from '#src/repositories/lock.repository';
 import { LoggingRepository } from '#src/repositories/logging.repository';
 import { ProfileDownloadRepository } from '#src/repositories/profile-download.repository';
 import { ProfileJsonRepository } from '#src/repositories/profile-json.repository';
@@ -77,8 +76,6 @@ export class Repositories {
   readonly cryptoRepository: CryptoRepository;
 
   readonly filesRepository: AssetFiles;
-
-  readonly lockRepository: LockRepository;
 
   readonly profileJsonRepository: ProfileJsonRepository;
 
@@ -137,7 +134,6 @@ export class Repositories {
     this.cryptoRepository = new CryptoRepository();
     this.filesRepository = new AssetFiles();
     this.workoutPublication = new WorkoutPublication(this.db, storage, this.filesRepository);
-    this.lockRepository = new LockRepository();
     this.profileJsonRepository = new ProfileJsonRepository();
     this.profileDownloadRepository = new ProfileDownloadRepository(this.loggingRepository);
     this.stravaRepository = new StravaRepository();

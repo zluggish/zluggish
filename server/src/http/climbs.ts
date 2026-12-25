@@ -103,5 +103,3 @@ export function climbDetails(
     profileSource: 'estimated',
   };
 }
-
-export { climbProfileSchema, parseClimbProfiles, type ClimbProfile } from '#src/world/climb-profile';

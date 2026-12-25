@@ -175,14 +175,10 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
     const offDuration = num(attributes, '@_OffDuration');
     const onPower = num(attributes, '@_OnPower') ?? 0;
     const offPower = num(attributes, '@_OffPower') ?? 0;
-    const onCadence = cadenceOf(attributes, '@_Cadence');
     const offCadence = cadenceOf(attributes, '@_CadenceResting');
     const on = segment(onDuration, onPower, onPower);
     const off = segment(offDuration, offPower, offPower);
 
-    if (on && onCadence !== null) {
-      on.cadence = onCadence;
-    }
     if (off && offCadence !== null) {
       off.cadence = offCadence;
     }

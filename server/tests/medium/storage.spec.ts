@@ -133,7 +133,6 @@ await test('F01 invalid base64 and unsafe filenames cannot create files or metad
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile').get()?.n, 0);
 });
 
-{
   await test('F02 avatar multipart/raw upload preserves image bytes and rejects cross-rider replacement', async (t) => {
     const f = await mediumFixture(t);
     const image = new Uint8Array([255, 216, 255, 224, 0, 2, 255, 217]);
@@ -162,9 +161,7 @@ await test('F01 invalid base64 and unsafe filenames cannot create files or metad
     const response9 = await f.request(download);
     assert.deepEqual(new Uint8Array(await response9.arrayBuffer()), image);
   });
-}
 
-{
   await test('F03 profile zero returns 400 without invalidating the token; replacement clears omitted fields', async (t) => {
     const f = await mediumFixture(t);
 
@@ -202,7 +199,6 @@ await test('F01 invalid base64 and unsafe filenames cannot create files or metad
       assert.equal(response14.id, BigInt(f.rider.player_id));
     }
   });
-}
 
 for (const count of [0, 1, 9, 10, 24, 25]) {
   await test(`F04 portal badges derive at threshold ${count} and persist idempotently`, async (t) => {
@@ -243,7 +239,6 @@ for (const count of [0, 1, 9, 10, 24, 25]) {
   });
 }
 
-{
   await test('achievement unlock and multi-field game storage survive repeated reads without duplicates', async (t) => {
     const f = await mediumFixture(t);
 
@@ -292,7 +287,6 @@ for (const count of [0, 1, 9, 10, 24, 25]) {
 
     assert.equal(outsider.attributes.length, 0);
   });
-}
 
 await test('CDN workout endpoint serves exactly the cached XML', async (t) => {
   const f = await mediumFixture(t);

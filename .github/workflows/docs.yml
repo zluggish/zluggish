@@ -44,15 +44,9 @@ jobs:
         with:
           node-version: '26'
       - uses: pnpm/action-setup@v6
-        with:
-          version: '12.18.0'
       - run: pnpm install --frozen-lockfile --filter @zluggish/docs...
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm package
       # Validates the Build Output without credentials, so it also runs for fork pull requests.
       - run: pnpm exec cf deploy --prebuilt --dry-run
-      - name: Link production site
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          echo 'Production site: https://docs.zluggish.com' >> "$GITHUB_STEP_SUMMARY"

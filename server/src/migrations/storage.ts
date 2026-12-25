@@ -736,7 +736,6 @@ export function resolvePendingMigration(storage: string) {
 export const MigrationStep = {
   Checkpointed: 'checkpointed',
   Importing: 'importing',
-  BackedUp: 'backed-up',
   Imported: 'imported',
   Flushed: 'flushed',
   Publishing: 'publishing',
@@ -778,7 +777,6 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
 
   writeManifest(storage, manifest);
   reached('importing');
-  reached('backed-up');
   removeDatabase(temporary);
 
   const source = new DatabaseSync(database, { readOnly: true });

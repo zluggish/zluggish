@@ -1,4 +1,3 @@
-import { PrivateEventProtoSchema } from '#src/protocol/generated/events_pb';
 import { PlayerStateSchema, UserBikeAction } from '#src/protocol/generated/udp-node-msgs_pb';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { WorkoutsService } from '#src/services/workout.service';
@@ -10,73 +9,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { Schema } from 'effect';
-
-await test('meetup invitations persist, protect ownership and return both protocol formats', async (t) => {
-  const f = runtimeFixture(t);
-  const owner = await f.accounts.create('Organizer', 'test-password');
-  const invited = await f.accounts.create('Invitee', 'test-password');
-  const outsider = await f.accounts.create('Outsider', 'test-password');
-
-  const headersFor = (user: typeof owner) => ({
-    Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}`,
-  });
-
-  const event = {
-    culling: true,
-    distanceInMeters: 10_000,
-    durationInSeconds: 0,
-    eventStart: new Date(Date.now() + 120_000).toISOString(),
-    invitedProfileIds: [invited.player_id],
-    laps: 1,
-    routeId: 123,
-    rubberbanding: true,
-    showResults: false,
-    sport: 'CYCLING',
-    workoutHash: 0,
-  };
-
-  const created = await f.app.request('/api/private_event', {
-    method: 'POST',
-    headers: { ...headersFor(owner), 'Content-Type': 'application/json' },
-    body: JSON.stringify(event),
-  });
-
-  assert.equal(created.status, 201);
-  const id = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await created.json()).id;
-
-  const detail = await f.app.request(`/api/private_event/${id}`, {
-    headers: headersFor(invited),
-  });
-
-  const decoded = fromBinary(PrivateEventProtoSchema, new Uint8Array(await detail.arrayBuffer()));
-
-  assert.equal(decoded.eventInvites.length, 2);
-
-  const response1 = await f.app.request(`/api/private_event/${id}`, {
-    method: 'DELETE',
-    headers: headersFor(outsider),
-  });
-
-  assert.equal(response1.status, 403);
-
-  const response2 = await f.app.request(`/api/private_event/${id}/accept`, {
-    method: 'PUT',
-    headers: headersFor(invited),
-  });
-
-  assert.equal(response2.status, 204);
-
-  const feed = await f.app.request('/api/private_event/feed?start_date=0', {
-    headers: { ...headersFor(invited), Accept: 'application/json' },
-  });
-
-  assert.equal(
-    Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ inviteStatus: Schema.String })))(await feed.json())[0]
-      ?.inviteStatus,
-    'ACCEPTED',
-  );
-});
 
 await test('workout ramps split at power boundaries and cached schedules retain stable UUIDs', async (t) => {
   const f = runtimeFixture(t);

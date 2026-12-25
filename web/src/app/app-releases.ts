@@ -4,17 +4,13 @@ const app = z.object({
   apkmirror: z
     .object({
       versionName: z.string(),
-      versionCode: z.number().nullable(),
       url: z.string(),
-      publishedAt: z.string().nullable(),
     })
     .nullable(),
   apkpure: z
     .object({
       versionName: z.string(),
-      versionCode: z.number().nullable(),
       bytes: z.number().nullable(),
-      filename: z.string(),
     })
     .nullable(),
   errors: z.object({ apkmirror: z.string().nullable(), apkpure: z.string().nullable() }),

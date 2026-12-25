@@ -372,14 +372,6 @@ const make = Effect.gen(function* () {
     });
   }
 
-  function findActivityFile(...values: Parameters<ActivitiesRepository['findActivityFile']>) {
-    return repositories.activitiesRepository.findActivityFile(...values);
-  }
-
-  function insertActivityFile(...values: Parameters<ActivitiesRepository['insertActivityFile']>) {
-    return repositories.activitiesRepository.insertActivityFile(...values);
-  }
-
   function findOwnedActivityFile(...values: Parameters<ActivitiesRepository['findOwnedActivityFile']>) {
     return repositories.activitiesRepository.findOwnedActivityFile(...values);
   }
@@ -410,37 +402,6 @@ const make = Effect.gen(function* () {
 
   function insertActivityMedia(...values: Parameters<ActivitiesRepository['insertActivityMedia']>) {
     return repositories.activitiesRepository.insertActivityMedia(...values);
-  }
-
-  function findActivityMedia(...values: Parameters<ActivitiesRepository['findActivityMedia']>) {
-    return repositories.activitiesRepository.findActivityMedia(...values);
-  }
-
-  function photos(player: number, activity: bigint) {
-    const folder = folderOf(activity, player);
-
-    if (folder === null) {
-      return [];
-    }
-    const paths = [];
-
-    for (const row of Schema.decodeUnknownSync(
-      Schema.Array(Schema.Struct({ id: Schema.Finite, state: Schema.String })),
-    )(repositories.activitiesRepository.listActivityImage(player, activity))) {
-      if (row.state === 'ready') {
-        paths.push(imagePath(folder, row.id));
-      }
-    }
-
-    for (const row of Schema.decodeUnknownSync(
-      Schema.Array(Schema.Struct({ id: Schema.Finite, content_type: Schema.String, state: Schema.String })),
-    )(repositories.activitiesRepository.listActivityMedia(player, activity))) {
-      if (row.state === 'ready') {
-        paths.push(videoPath(folder, row.id, row.content_type));
-      }
-    }
-
-    return paths.filter((path) => repositories.filesRepository.existsSync(path));
   }
 
   function companion(activity: Activity, details = false) {
@@ -599,16 +560,8 @@ const make = Effect.gen(function* () {
     return FitService.activityChart(...args);
   }
 
-  function chartNow(bytes: Uint8Array) {
-    return FitService.chart(bytes);
-  }
-
   function savePowerCurve(id: number, bytes: Uint8Array) {
     Effect.runSync(fitService.savePowerCurve(id, bytes));
-  }
-
-  function updateStreaks(id: number, activity: Activity) {
-    Effect.runSync(streakService.updateStreaks(id, activity));
   }
 
   function rebuildPowerCurves(player: number) {
@@ -855,9 +808,6 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => receiveMedia(id, token, read));
     }),
-    finalized: Effect.fn('ActivitiesService.finalized')(function* (activity: Activity) {
-      return finalized(activity);
-    }),
     saveInTurn: Effect.fn('ActivitiesService.saveInTurn')(function* (
       activity: Activity,
       finish: boolean,
@@ -865,10 +815,6 @@ const make = Effect.gen(function* () {
     ) {
       return yield* Effect.promise(() => saveInTurn(activity, finish, validate));
     }),
-    save: Effect.fn('ActivitiesService.save')(function* (activity: Activity, finish: boolean) {
-      return save(activity, finish);
-    }),
-
     finalize: Effect.fn('ActivitiesService.finalize')(function* (activity: Activity) {
       return finalize(activity);
     }),
@@ -882,28 +828,12 @@ const make = Effect.gen(function* () {
       return deleteActivity(id, player);
     }),
 
-    visible: Effect.fn('ActivitiesService.visible')(function* (activity: Activity, viewer: number) {
-      return visible(activity, viewer);
-    }),
-
     fitnessVisible: Effect.fn('ActivitiesService.fitnessVisible')(function* (activity: Activity, viewer: number) {
       return fitnessVisible(activity, viewer);
     }),
 
     forViewer: Effect.fn('ActivitiesService.forViewer')(function* (activity: Activity, viewer: number) {
       return forViewer(activity, viewer);
-    }),
-
-    findActivityFile: Effect.fn('ActivitiesService.findActivityFile')(function* (
-      ...values: Parameters<ActivitiesRepository['findActivityFile']>
-    ) {
-      return findActivityFile(...values);
-    }),
-
-    insertActivityFile: Effect.fn('ActivitiesService.insertActivityFile')(function* (
-      ...values: Parameters<ActivitiesRepository['insertActivityFile']>
-    ) {
-      return insertActivityFile(...values);
     }),
 
     findOwnedActivityFile: Effect.fn('ActivitiesService.findOwnedActivityFile')(function* (
@@ -919,16 +849,6 @@ const make = Effect.gen(function* () {
       ...values: Parameters<ActivitiesRepository['insertActivityMedia']>
     ) {
       return insertActivityMedia(...values);
-    }),
-
-    findActivityMedia: Effect.fn('ActivitiesService.findActivityMedia')(function* (
-      ...values: Parameters<ActivitiesRepository['findActivityMedia']>
-    ) {
-      return findActivityMedia(...values);
-    }),
-
-    photos: Effect.fn('ActivitiesService.photos')(function* (player: number, activity: bigint) {
-      return photos(player, activity);
     }),
 
     companion: Effect.fn('ActivitiesService.companion')(function* (activity: Activity, details: boolean = false) {
@@ -975,17 +895,10 @@ const make = Effect.gen(function* () {
       return activityChart(...args);
     }),
 
-    chart: Effect.fn('ActivitiesService.chart')(function* (bytes: Uint8Array) {
-      return yield* Effect.promise(() => chartNow(bytes));
-    }),
-
     savePowerCurve: Effect.fn('ActivitiesService.savePowerCurve')(function* (id: number, bytes: Uint8Array) {
       return savePowerCurve(id, bytes);
     }),
 
-    updateStreaks: Effect.fn('ActivitiesService.updateStreaks')(function* (id: number, activity: Activity) {
-      return updateStreaks(id, activity);
-    }),
     rebuildPowerCurves: Effect.fn('ActivitiesService.rebuildPowerCurves')(function* (player: number) {
       return rebuildPowerCurves(player);
     }),
@@ -995,10 +908,6 @@ const make = Effect.gen(function* () {
 
     chartPath: Effect.fn('ActivitiesService.chartPath')(function* (activity: IntegerInput) {
       return chartPath(activity);
-    }),
-
-    exportPath: Effect.fn('ActivitiesService.exportPath')(function* (activity: IntegerInput) {
-      return exportPath(activity);
     }),
 
     folder: Effect.fn('ActivitiesService.folder')(function* (activity: IntegerInput) {
@@ -1017,6 +926,4 @@ export class ActivitiesService extends Context.Service<ActivitiesService, Effect
   static readonly fitnessVisible = fitnessVisible;
 
   static readonly forViewer = forViewer;
-
-  static readonly withoutFit = withoutFit;
 }

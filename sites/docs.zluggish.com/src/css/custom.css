@@ -19,10 +19,6 @@
   --ifm-color-primary: var(--zl-rust);
   --ifm-color-primary-dark: #a23d07;
   --ifm-color-primary-darker: #993a07;
-  --ifm-color-primary-darkest: #7e3006;
-  --ifm-color-primary-light: #c64b09;
-  --ifm-color-primary-lighter: #cf4e09;
-  --ifm-color-primary-lightest: #ea580a;
 
   --ifm-background-color: var(--zl-paper);
   --ifm-background-surface-color: var(--zl-paper);
@@ -30,7 +26,6 @@
   --ifm-heading-color: var(--zl-slate);
   --ifm-color-emphasis-300: var(--zl-rule);
   --ifm-toc-border-color: var(--zl-rule);
-  --ifm-hr-border-color: var(--zl-rule);
   --ifm-table-border-color: var(--zl-rule);
   --ifm-table-head-background: var(--zl-tarmac);
   --ifm-table-stripe-background: transparent;
@@ -63,10 +58,6 @@ html[data-theme='dark'] {
   --ifm-color-primary: #ff8a4c;
   --ifm-color-primary-dark: #ff742b;
   --ifm-color-primary-darker: #ff6a1a;
-  --ifm-color-primary-darkest: #e85000;
-  --ifm-color-primary-light: #ffa06d;
-  --ifm-color-primary-lighter: #ffaa7e;
-  --ifm-color-primary-lightest: #ffcbaf;
 
   --ifm-background-color: var(--zl-slate);
   --ifm-background-surface-color: var(--zl-slate);

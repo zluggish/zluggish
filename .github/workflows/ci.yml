@@ -22,7 +22,6 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      runtime: ${{ github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' }}
       container: ${{ github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.container == 'true' }}
     steps:
       - uses: actions/checkout@v7

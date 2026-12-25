@@ -1,20 +1,11 @@
 # Generated, vendored, and large data files are maintained by their sources.
-cdn/
-data/
 storage/
 build/
 .docusaurus/
 .cloudflare/
 dist/
-*.egg-info/
-.venv/
 assets/
 server/src/protocol/generated/
-server/node_modules/
-server/dist/
-server/pnpm-lock.yaml
 
 node_modules/
-web/node_modules/
-web/dist/
 pnpm-lock.yaml

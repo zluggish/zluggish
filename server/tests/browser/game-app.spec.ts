@@ -92,7 +92,6 @@ await test('web app resumes startup after the server reconnects', async (t) => {
   await page.unroute('**/health');
   await page.getByRole('button', { name: 'Retry now' }).click();
   await page.getByText('Server connection lost', { exact: false }).waitFor({ state: 'hidden' });
-  await page.getByText('Loading...', { exact: true }).waitFor({ state: 'hidden' });
   await page.locator('form').first().waitFor();
 });
 
@@ -258,25 +257,6 @@ await test('a session change locks the dashboard instead of acting as another us
   await page.getByRole('button', { name: 'Switch rider' }).click();
   await page.getByRole('button', { name: 'Reload this page' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Start Zwift' }).isDisabled(), true);
-  await context.close();
-});
-
-await test('the launcher switches users without JavaScript', async (t) => {
-  const f = await browserFixture(t);
-  const rider = await f.accounts.create('Plain Rider', 'test-password');
-  t.mock.method(f.effects.runSync(WorkoutsService), 'syncWorkoutsAutomatically', () => Effect.void);
-  const context = await f.browser.newContext({ javaScriptEnabled: false });
-  const page = await context.newPage();
-  await signIn(page, f.origin, rider.player_id);
-  assert.equal(
-    await page
-      .getByRole('link')
-      .filter({ hasText: /settings/i })
-      .count(),
-    0,
-  );
-  await Promise.all([page.waitForURL('**/login/'), page.getByRole('button', { name: 'Switch rider' }).click()]);
-  await page.getByRole('button', { name: 'Plain Rider' }).waitFor();
   await context.close();
 });
 

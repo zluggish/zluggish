@@ -239,10 +239,6 @@
     transform: translateY(2px);
     box-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
   }
-  a.choice:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 3px;
-  }
 
   .device {
     grid-area: device;

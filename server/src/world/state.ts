@@ -44,8 +44,6 @@ export class Relay {
 
   udpRead = 0;
 
-  udpWrite = 0;
-
   private history: RelayHistory = { tcp: [], udp: [] };
 
   private checkpoint: ((history: RelayHistory) => void) | undefined;
@@ -87,7 +85,6 @@ export class Relay {
     this.save();
     this.udpConnection = connection;
     this.udpRead = sequence + 1;
-    this.udpWrite = entry[2];
   }
 
   acceptTcp(connection: number, hello: boolean, sequence = hello ? 0 : this.tcpRead) {
@@ -118,7 +115,6 @@ export class Relay {
     }
     const sequence = entry[2]++;
     this.save();
-    this.udpWrite = entry[2];
     return sequence;
   }
 

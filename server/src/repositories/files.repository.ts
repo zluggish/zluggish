@@ -1,7 +1,5 @@
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
-import type { DescMessage } from '@bufbuild/protobuf';
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import {
   closeSync,
   createReadStream,
@@ -129,20 +127,8 @@ async function publishAsync(path: string, data: string | Uint8Array, replace: bo
 }
 
 export class AssetFiles {
-  readData<Schema extends DescMessage>(schema: Schema, path: string) {
-    return existsSync(path) ? fromBinary(schema, readFileSync(path)) : create(schema);
-  }
-
-  saveData<Schema extends DescMessage>(schema: Schema, path: string, value: ReturnType<typeof create<Schema>>) {
-    this.writeDurable(path, toBinary(schema, value), true);
-  }
-
   write(path: string, data: Uint8Array) {
     this.writeDurable(path, data, true);
-  }
-
-  read(path: string) {
-    return existsSync(path) ? readFileSync(path) : null;
   }
 
   remove(path: string) {

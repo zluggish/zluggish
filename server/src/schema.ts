@@ -84,19 +84,6 @@ export function fieldErrors(error: Schema.SchemaError) {
 
 export const Url = Schema.String.check(satisfies((value: string) => URL.canParse(value), t('schema_url_invalid')));
 
-export const Email = Schema.String.check(
-  Schema.isPattern(/^(?!\.)(?!.*\.\.)([\w'+.-]*[\w+-])@([\da-z][\da-z-]*\.)+[a-z]{2,}$/i, {
-    expected: t('schema_email_label'),
-  }),
-);
-
-export const Lowercase = Schema.String.pipe(
-  Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.transform((value: string) => value.toLowerCase()),
-    encode: SchemaGetter.passthrough(),
-  }),
-);
-
 export const NumberFromInput = Schema.Union([Schema.Finite, Schema.NumberFromString.check(Schema.isFinite())]);
 
 export const IsoDateTime = Schema.String.check(

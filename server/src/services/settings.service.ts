@@ -50,10 +50,6 @@ const make = Effect.gen(function* () {
   const uploadsService = yield* UploadsService;
 
   return {
-    revision: Effect.fn('SettingsService.revision')(function* (id: number) {
-      return repositories.settingsRepository.revision(id);
-    }),
-
     read: Effect.fn('SettingsService.read')(function* (...args: Parameters<SettingsStore['read']>) {
       return repositories.settingsRepository.read(...args);
     }),
@@ -61,30 +57,6 @@ const make = Effect.gen(function* () {
     save: Effect.fn('SettingsService.save')(function* (...args: Parameters<SettingsStore['save']>) {
       repositories.settingsRepository.save(...args);
       yield* uploadsService.revoke(args[0]);
-    }),
-
-    import: Effect.fn('SettingsService.import')(function* (...args: Parameters<SettingsStore['import']>) {
-      return repositories.settingsRepository.import(...args);
-    }),
-
-    world: Effect.fn('SettingsService.world')(function* (...args: Parameters<SettingsStore['world']>) {
-      return repositories.settingsRepository.world(...args);
-    }),
-
-    worldIds: Effect.fn('SettingsService.worldIds')(function* (...args: Parameters<SettingsStore['worldIds']>) {
-      return repositories.settingsRepository.worldIds(...args);
-    }),
-
-    saveWorld: Effect.fn('SettingsService.saveWorld')(function* (...args: Parameters<SettingsStore['saveWorld']>) {
-      return repositories.settingsRepository.saveWorld(...args);
-    }),
-
-    resetWorld: Effect.fn('SettingsService.resetWorld')(function* (...args: Parameters<SettingsStore['resetWorld']>) {
-      return repositories.settingsRepository.resetWorld(...args);
-    }),
-
-    close: Effect.fn('SettingsService.close')(function* (...args: Parameters<SettingsStore['close']>) {
-      return repositories.settingsRepository.close(...args);
     }),
 
     resolveRiderSettings: Effect.fn('resolveRiderSettings')(function* (

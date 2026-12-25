@@ -102,7 +102,5 @@ export class StreakService extends Context.Service<StreakService, Effect.Success
 
   static readonly fromProfile = fromProfile;
 
-  static readonly period = period;
-
   static readonly advancedStreak = advancedStreak;
 }

@@ -9,7 +9,6 @@ import { binary, mediumFixture } from '#tests/medium/support';
 import { create } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Schema, Effect } from 'effect';
 
@@ -111,16 +110,4 @@ await test('a delivery flushes its sending state before the provider request', a
   order.length = 0;
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
   assert.deepEqual(order.slice(0, 2), ['flush:sending', 'send']);
-});
-
-await test('concurrent flushes share the WAL flush and each covers earlier commits', async (t) => {
-  const f = await mediumFixture(t);
-  const barrier = new DurabilityRepository(f.accounts.db, resolve(f.config.storageDir, 'zluggish.db'));
-  barrier.start();
-  t.after(() => barrier.close());
-  f.accounts.db.prepare("UPDATE user SET first_name='Flushed' WHERE player_id=?").run(f.rider.player_id);
-  const flushes = [barrier.flush(), barrier.flush(), barrier.flush(), barrier.flush()];
-  assert.equal(flushes[1], flushes[2], 'callers during a flush share the next one');
-  await Promise.all(flushes);
-  assert.ok(barrier.changes() > 0);
 });

@@ -52,7 +52,6 @@ for (const [outcome, response, state] of [
   ['a rejection', () => Promise.resolve(new Response(null, { status: 400 })), 'failed'],
   ['a server error after the request', () => Promise.resolve(new Response(null, { status: 503 })), 'ambiguous'],
   ['remote acceptance with a lost response', reset, 'ambiguous'],
-  ['a connection reset', reset, 'ambiguous'],
   ['a timeout', () => Promise.reject(new DOMException('The operation timed out', 'TimeoutError')), 'ambiguous'],
 ] as const) {
   await test(`a delivery with ${outcome} becomes ${state} and never sends twice on its own`, async (t) => {

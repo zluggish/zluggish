@@ -114,7 +114,6 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
   assert.equal(feed.pef[0]?.invitedTotalCount, 3);
 });
 
-{
   await test('F06/F09/F10 meetups persist invitations, reset notifications, broadcast signup and summarize race time', async (t) => {
     const f = await mediumFixture(t);
     const outsider = await f.accounts.create('Outsider Rider', 'test-password');
@@ -239,9 +238,7 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
       });
     }
   });
-}
 
-{
   await test('segment records flow through personal summaries, quarterly queries and public leaderboards', async (t) => {
     const f = await mediumFixture(t);
 
@@ -297,9 +294,7 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
       );
     }
   });
-}
 
-{
   await test('F05 imported route badges backfill once, preserving real completions and rider isolation', async (t) => {
     const f = await mediumFixture(t);
 
@@ -354,4 +349,3 @@ await test('meetup rescheduling reconciles expired, retained, removed and newly 
 
     assert.deepEqual(other.response.stats, []);
   });
-}

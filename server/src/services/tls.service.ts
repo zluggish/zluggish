@@ -30,7 +30,6 @@ export interface TlsStatus {
   readonly certificate: CertificateStatus | null;
   readonly serverAddress: string;
   readonly zwiftHostNames: ReadonlyArray<string>;
-  readonly lifetimeYears: number;
 }
 
 export const zwiftHostNames: ReadonlyArray<string> = [
@@ -112,7 +111,6 @@ const make = Effect.gen(function* () {
       },
       serverAddress: config.server.advertisedIp,
       zwiftHostNames,
-      lifetimeYears: config.tls.lifetimeYears,
     };
   }
 

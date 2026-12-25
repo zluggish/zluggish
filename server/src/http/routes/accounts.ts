@@ -432,10 +432,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       if (signedIn) {
         const user = signedIn;
 
-        if (!accounts.identity(accounts.identityOf(user))) {
-          throw new HTTPException(401);
-        }
-
         if (sessions.browsers.get(c.get('browserId')) !== session) {
           throw new HTTPException(401);
         }

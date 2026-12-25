@@ -26,9 +26,6 @@ export default defineConfig([
       importX.flatConfigs.recommended,
       importX.flatConfigs.typescript,
       {
-        ignores: ['eslint.config.mjs'],
-      },
-      {
         files: ['server/src/**/*.{ts,tsx}', 'server/tests/**/*.ts'],
         settings: {
           'import-x/resolver-next': [
@@ -56,9 +53,6 @@ export default defineConfig([
         rules: {
           // Effect.fn and Effect.gen bodies are generators even when a step has nothing to yield.
           'require-yield': 'off',
-          '@typescript-eslint/interface-name-prefix': 'off',
-          '@typescript-eslint/explicit-function-return-type': 'off',
-          '@typescript-eslint/explicit-module-boundary-types': 'off',
           '@typescript-eslint/no-explicit-any': 'off',
           // Oxlint's type-aware backend infers unannotated Effect.fn parameter defaults as any.
           '@typescript-eslint/no-inferrable-types': ['error', { ignoreParameters: true }],
@@ -76,7 +70,6 @@ export default defineConfig([
           'unicorn/no-unreadable-for-of-expression': 'off',
           'unicorn/no-break-in-nested-loop': 'off',
           'unicorn/no-top-level-assignment-in-function': 'off',
-          'unicorn/prefer-uint8array-base64': 'off',
           'unicorn/max-nested-calls': 'off',
           'unicorn/no-declarations-before-early-exit': 'off',
           'unicorn/prefer-smaller-scope': 'off',
@@ -100,9 +93,7 @@ export default defineConfig([
           '@typescript-eslint/await-thenable': 'error',
           '@typescript-eslint/no-misused-promises': 'error',
           '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
-          'require-await': 'off',
           '@typescript-eslint/require-await': 'error',
-          curly: 2,
           'object-shorthand': ['error', 'always'],
           eqeqeq: 'error',
           'import-x/no-named-as-default': 'off',
@@ -162,9 +153,6 @@ export default defineConfig([
     languageOptions: { parser: typescriptEslint.parser, globals: { ...globals.browser, ...globals.node } },
     rules: {
       ...typescriptEslint.configs.recommended[2].rules,
-      'no-undef': 'off',
-      'unicorn/consistent-boolean-name': 'off',
-      'unicorn/prefer-simple-condition-first': 'off',
       'import-x/no-unresolved': ['error', { ignore: ['^vite/modulepreload-polyfill$'] }],
     },
   },

@@ -1,4 +1,3 @@
-import { t } from '#src/i18n/index';
 import type { ResolvedConfig } from '#src/config/index';
 import type { PlayerProfile } from '#src/protocol/generated/profile_pb';
 import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
@@ -243,10 +242,6 @@ export class Peloton {
 
       if (index < 0) {
         index = 0;
-      }
-
-      if (this.pacer.recording.length === 0) {
-        throw new Error(t('empty_pacer_route'));
       }
 
       const a = this.at(index);

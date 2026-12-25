@@ -100,11 +100,6 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
   }
 
   app.get('/health', (c) => c.json({ name: 'zluggish', version: packageVersion(), status: 'ok' }));
-  app.get('/', (c) =>
-    c.html(
-      '<!doctype html><title>Zluggish development server</title><h1>Zluggish</h1><p>The TypeScript server is under development. Client compatibility is awaiting manual verification.</p>',
-    ),
-  );
   app.get('/api/game_info/version', (c) => c.json({ version: metadata.gameInfoHash }));
   app.get('/api/game_info', (c) => c.body(metadata.gameInfo, 200, { 'Content-Type': 'application/json' }));
 

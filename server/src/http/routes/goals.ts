@@ -49,7 +49,6 @@ export function goalRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         throw new HTTPException(401);
       }
       const id = BigInt(c.req.param('goalId'));
-      yield* goalsService.requireOwned(user.player_id, id);
 
       if (c.req.method === 'DELETE') {
         yield* goalsService.delete(user.player_id, id);

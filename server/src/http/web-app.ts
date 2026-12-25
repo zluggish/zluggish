@@ -1083,7 +1083,6 @@ export function createWebApp(runtime: HttpRuntime) {
           allowed: yield* (yield* ZwiftUpdatesService).allowed(),
           available: runtime.config.proxy.mode !== 'disabled',
         },
-        readOnly: true,
       });
     }),
   );

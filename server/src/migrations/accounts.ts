@@ -131,13 +131,8 @@ export function migrateAccounts(storage: string, soloPlayer?: number) {
           `rider-${new CryptoRepository().randomBytes(12).toString('hex')}@local.invalid`,
           profile.firstName,
           profile.lastName,
-          users.length > 0 ? 0 : 1,
         );
       }
-    }
-
-    if (!db.prepare('SELECT 1 FROM user WHERE is_admin=1').get()) {
-      db.prepare('UPDATE user SET is_admin=1 WHERE player_id=(SELECT MIN(player_id) FROM user)').run();
     }
 
     db.prepare('INSERT OR IGNORE INTO account_state VALUES (1, ?)').run(

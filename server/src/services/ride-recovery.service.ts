@@ -168,13 +168,6 @@ const make = Effect.gen(function* () {
     checkpoint: Effect.fn('RideRecoveryService.checkpoint')(function* () {
       return yield* Effect.promise(() => checkpoint());
     }),
-    resume: Effect.fn('RideRecoveryService.resume')(function* (id: bigint) {
-      return yield* Effect.promise(() => resume(id));
-    }),
-
-    discard: Effect.fn('RideRecoveryService.discard')(function* (id: bigint) {
-      return discard(id);
-    }),
     close: Effect.fn('RideRecoveryService.close')(function* () {
       return yield* Effect.promise(() => close());
     }),

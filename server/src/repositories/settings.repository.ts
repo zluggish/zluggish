@@ -5,7 +5,6 @@ import type { Overrides, Preference } from '#src/dtos/settings.dto';
 import { ApplicationError } from '#src/errors';
 import { sql } from 'kysely';
 import { ConfigError } from '#src/config/index';
-import { riderSettingsSchema } from '#src/config/schema';
 import { query, SqliteExecutor } from '#src/db/query';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -268,8 +267,6 @@ export class SettingsStore {
     }
   }
 }
-
-export const defaultRiderSettings = Schema.decodeUnknownSync(riderSettingsSchema)({});
 
 export class RiderRepository {
   checkRider(storage: string, playerId: number) {

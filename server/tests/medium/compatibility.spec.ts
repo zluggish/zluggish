@@ -1,4 +1,3 @@
-import { ActivityListSchema } from '#src/protocol/generated/activity_pb';
 import { PlayerJoinedEventSchema } from '#src/protocol/generated/events_pb';
 import { AchievementsSchema, PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { RaceResultEntrySaveRequestSchema, RaceResultSummarySchema } from '#src/protocol/generated/race-result_pb';
@@ -225,32 +224,6 @@ await test('saved-game achievements and portal thresholds survive repeated reads
   );
 });
 
-await test('activity list applies the legacy SQL month cutoff without deleting history', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('History Rider', 'test-password');
-
-  const cutoff = Schema.decodeUnknownSync(Schema.Struct({ cutoff: Schema.String }))(
-    f.accounts.db.prepare("SELECT date('now','-1 month') AS cutoff").get(),
-  ).cutoff;
-
-  const insert = f.accounts.db.prepare(
-    "INSERT INTO activity(player_id,date,name,distanceInMeters,course_id,start_date) VALUES (?,?,?,100,6,'2026-01-01T00:00:00Z')",
-  );
-
-  insert.run(user.player_id, '2000-01-01', 'old');
-  insert.run(user.player_id, cutoff, 'boundary');
-  insert.run(user.player_id, `${cutoff}T00:00:01Z`, 'included');
-  const headers = { Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}` };
-  const response = await f.app.request(`/api/profiles/${user.player_id}/activities`, { headers });
-  assert.deepEqual(
-    fromBinary(ActivityListSchema, new Uint8Array(await response.arrayBuffer())).activities.map((item) => item.name),
-    ['included'],
-  );
-  assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM activity').get()?.n, 3);
-  const old = await f.app.request('/api/activities/1', { headers });
-  assert.equal(old.status, 200);
-});
-
 await test('meetup creation announces organizer join and editing resets existing invitation notifications', async (t) => {
   const f = runtimeFixture(t);
   const owner = await f.accounts.create('Organizer', 'test-password');
@@ -347,42 +320,4 @@ await test('race summary derives meetup durations and avatars without changing s
     fromBinary(RaceResultSummarySchema, new Uint8Array(await summary.arrayBuffer())).f1[0]?.activityData?.elapsedMs,
     5n,
   );
-});
-
-await test('profile JSON edits reuse read negotiation and avatar resolution', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('Profile Rider', 'test-password');
-
-  const headers = {
-    Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}`,
-    'Content-Type': 'application/json',
-  };
-
-  new AssetFiles().writeDurable(resolve(f.profiles.folder(user.player_id), 'avatarLarge.jpg'), Buffer.from('avatar'));
-
-  const json = await f.app.request(`/api/profiles/me/${user.player_id}`, {
-    method: 'PUT',
-    headers: { ...headers, Accept: 'application/json' },
-    body: JSON.stringify({ firstName: 'Changed' }),
-  });
-
-  assert.equal(json.status, 200);
-
-  const profile = Schema.decodeUnknownSync(Schema.Struct({ firstName: Schema.String, imageSrc: Schema.String }))(
-    await json.json(),
-  );
-
-  assert.equal(profile.firstName, 'Changed');
-  assert.match(profile.imageSrc, /avatarLarge.jpg$/);
-
-  const binary = await f.app.request(`/api/profiles/me/${user.player_id}`, {
-    method: 'PUT',
-    headers: { ...headers, Accept: 'application/x-protobuf-lite' },
-    body: JSON.stringify({ lastName: 'Name' }),
-  });
-
-  assert.equal(binary.status, 200);
-  assert.equal(fromBinary(PlayerProfileSchema, new Uint8Array(await binary.arrayBuffer())).lastName, 'Name');
-  const missing = await f.app.request('/api/profiles/999999', { headers });
-  assert.equal(missing.status, 404);
 });

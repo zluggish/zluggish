@@ -371,7 +371,6 @@
       if (response.status === 401 && user) {
         user = null;
         avatar = undefined;
-        avatar = undefined;
         go('/sign-in');
         await api(ignored, '/api/setup');
         throw new Error(t('session_expired_notice'));
@@ -2097,7 +2096,6 @@
         <Install
           {api}
           {path}
-          {navigate}
           confirm={(confirmation) => {
             pending = confirmation;
           }}

@@ -18,7 +18,6 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Schema } from 'effect';
 
-{
   await test('activity create, feeds, details, update, images, signed media and owner-only delete', async (t) => {
     const f = await mediumFixture(t);
     const base = `/api/profiles/${f.rider.player_id}/activities`;
@@ -105,9 +104,7 @@ import { Schema } from 'effect';
     const response8 = await f.request(`/api/activities/${id}`);
     assert.equal(response8.status, 404);
   });
-}
 
-{
   await test('F08 goals mirror progress through JSON, protobuf and mobile; update/delete enforce ownership', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 12, 12) });
     const f = await mediumFixture(t);
@@ -199,7 +196,6 @@ import { Schema } from 'effect';
     const other = await decode(await f.request('/api/fitness/metrics-and-goals', {}, f.other), FitnessSchema);
     assert.equal(other.goals?.cycling?.distance, 100_000);
   });
-}
 
 await test('F11 activity startup list excludes old dates without losing detail, feed or another rider history', async (t) => {
   const f = await mediumFixture(t);

@@ -166,17 +166,7 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       ),
     );
   });
-  app.get('/api/tcp-config', (c) =>
-    c.body(
-      toBinary(
-        TcpConfigSchema,
-        create(TcpConfigSchema, {
-          nodes: [{ ip: runtime.config.server.advertisedIp, port: runtime.config.network.tcp.port }],
-        }),
-      ),
-    ),
-  );
-  app.get('/relay/tcp-config', (c) =>
+  app.on('GET', ['/api/tcp-config', '/relay/tcp-config'], (c) =>
     c.body(
       toBinary(
         TcpConfigSchema,
@@ -361,8 +351,6 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         continue;
       }
       const target = player(state);
-      target.ridePower = state.power;
-      target.speed = state.speed;
 
       if (pacer) {
         targets.pacerGroups.push(target);

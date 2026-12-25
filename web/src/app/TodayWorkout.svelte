@@ -38,7 +38,6 @@
   });
 
   type Segment = z.infer<typeof segmentSchema>;
-  type Summary = z.infer<typeof summarySchema>;
   type Workout = z.infer<typeof workoutSchema>;
 
   const response = z.object({

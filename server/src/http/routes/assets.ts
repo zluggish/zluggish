@@ -96,7 +96,5 @@ export function assetRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   app.get('/app/MacUpdate/*', redirectToCdn);
   app.get('/static/web/launcher/app/*', redirectToCdn);
 
-  serve('/style', resolve(runtime.assets, 'cdn/style'));
-  serve('/static', resolve(runtime.assets, 'cdn/static'));
   serve('/mochi', resolve(runtime.config.storageDir, 'mochi'));
 }

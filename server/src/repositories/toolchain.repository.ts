@@ -454,7 +454,6 @@ export class ToolchainRepository {
       },
     });
 
-    // SAFETY: fetch returns a WHATWG byte stream; Node and DOM stream declarations differ in their BYOB overloads.
     await pipeline(Readable.from(response.body), count, createWriteStream(target, { mode: 0o644 }), {
       signal,
     });

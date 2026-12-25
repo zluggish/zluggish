@@ -955,10 +955,6 @@ const make = Effect.gen(function* () {
       return checkSetupKey(key);
     }),
 
-    passwordTask: Effect.fn('ManagementService.passwordTask')(function* <T>(work: () => Promise<T>) {
-      return yield* Effect.promise(() => passwordTask(work));
-    }),
-
     setup: Effect.fn('ManagementService.setup')(function* (raw: unknown, live: () => boolean = () => true) {
       return yield* Effect.promise(() => setup(raw, live));
     }),
@@ -1009,10 +1005,6 @@ const make = Effect.gen(function* () {
     avatarPath: Effect.fn('ManagementService.avatarPath')(function* (player: number) {
       return avatarPath(player);
     }),
-    avatarVersion: Effect.fn('ManagementService.avatarVersion')(function* (player: number) {
-      return avatarVersion(player);
-    }),
-
     saveAvatar: Effect.fn('ManagementService.saveAvatar')(function* (id: string, image: Uint8Array, player?: number) {
       return saveAvatar(id, image, player);
     }),

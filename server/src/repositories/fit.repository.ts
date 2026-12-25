@@ -46,10 +46,6 @@ export class FitRepository {
 
   constructor(readonly limit = 32) {}
 
-  get queued() {
-    return this.pending.size;
-  }
-
   async chart(bytes: Uint8Array): Promise<ActivityChart> {
     return decodeOwned(chartSchema)(await this.run('chart', bytes));
   }

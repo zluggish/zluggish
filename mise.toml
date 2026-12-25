@@ -14,7 +14,6 @@ run = 'pnpm build'
 
 [tasks.test]
 description = 'Run server, including its admin CLI tests'
-depends = ['build']
 dir = "{{config_root}}/server"
 run = 'pnpm test'
 
@@ -30,7 +29,6 @@ run = 'pnpm lint:fix'
 
 [tasks.typecheck]
 description = 'Typecheck server, CLI, and web sources'
-depends = ['build']
 dir = "{{config_root}}/server"
 run = ['pnpm typecheck', 'pnpm check:web']
 

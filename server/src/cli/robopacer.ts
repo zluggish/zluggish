@@ -666,18 +666,11 @@ async function createPacers(values: Values, context: RobopacerContext) {
     );
 
     if (values.compare) {
-      try {
         reportComparison(
           output,
           values.compare,
           compareWithRecording(polyline, ghost, duration, fromBinary(GhostSchema, readFileSync(values.compare))),
         );
-      } catch (error) {
-        if (error instanceof RoutePacerError) {
-          throw new ConfigError(error.message);
-        }
-        throw error;
-      }
     }
 
     if (dryRun) {

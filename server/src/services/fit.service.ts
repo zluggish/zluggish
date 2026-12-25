@@ -5,10 +5,6 @@ import type { PowerBests } from '#src/repositories/fit-decoder.repository';
 import { fitWorkers } from '#src/repositories/fit.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 
-function decodeFit(bytes: Uint8Array) {
-  return metrics.time(Metric.FitProcessing, () => new FitDecoder().decode(bytes));
-}
-
 function activityChart(bytes: Uint8Array) {
   return metrics.time(Metric.FitProcessing, () => new FitDecoder().chart(bytes));
 }
@@ -60,8 +56,6 @@ const make = Effect.gen(function* () {
 
 export class FitService extends Context.Service<FitService, Effect.Success<typeof make>>()('zluggish/FitService') {
   static readonly layer = Layer.effect(FitService, make);
-
-  static readonly decodeFit = decodeFit;
 
   static readonly activityChart = activityChart;
 

@@ -6,7 +6,6 @@
   "engines": {
     "node": ">=26.13 <27"
   },
-  "packageManager": "pnpm@12.18.0",
   "exports": {
     "./config": {
       "types": "./dist/src/config/index.d.ts",
@@ -17,8 +16,6 @@
     "build": "tsc -p tsconfig.json && pnpm build:web",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm test:unit && pnpm test:medium",
-    "dev": "node --watch --conditions=development --import tsx --import ./scripts/register-svelte.mjs src/main.ts",
-    "start": "node dist/src/main.js",
     "format": "prettier --config .prettierrc --ignore-path ../.prettierignore --check ..",
     "format:fix": "prettier --config .prettierrc --ignore-path ../.prettierignore --write ..",
     "lint": "pnpm lint:oxlint && pnpm lint:eslint && pnpm lint:style-comments",
@@ -32,7 +29,6 @@
     "lint:eslint": "cd .. && node server/node_modules/eslint/bin/eslint.js --config server/eslint.config.mjs \"server/src/**/*.{ts,tsx}\" \"server/tests/**/*.ts\" \"web/**/*.{ts,svelte}\" \"server/scripts/**/*.{ts,mjs}\" \"scripts/**/*.mjs\" \"sites/*/*.ts\" \"sites/scripts/*.mjs\" --max-warnings 0 --suppressions-location server/eslint-suppressions.json",
     "cli": "node --conditions=development --import tsx src/cli/bin.ts",
     "build:web": "pnpm --dir ../web build",
-    "dev:web": "pnpm --dir ../web exec vite build --mode game --watch",
     "check:web": "pnpm --dir ../web check",
     "test:browser": "pnpm build && node --test dist/tests/browser/*.spec.js",
     "screenshots": "pnpm build:web && node --conditions=development --import tsx --import ./scripts/register-svelte.mjs scripts/screenshots.ts",

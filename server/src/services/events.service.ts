@@ -120,10 +120,6 @@ const make = Effect.gen(function* () {
     repositories.eventsRepository.updatePrivateEvent(JSON.stringify(event), event.id);
   }
 
-  const save = Effect.fn('EventsService.save')(function* (event: Meetup) {
-    saveEvent(event);
-  });
-
   const broadcast = Effect.fn('EventsService.broadcast')(function* (event: Meetup) {
     const payload = toBinary(
       EventSchema,
@@ -408,7 +404,6 @@ const make = Effect.gen(function* () {
     profile,
     read,
     all,
-    save,
     broadcast,
     notify,
     announceSignup,

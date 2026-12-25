@@ -181,10 +181,6 @@ button.primary:active {
   box-shadow: 0 1px 0 var(--orange-deep);
 }
 
-fieldset > button:first-child {
-  margin-top: 0;
-}
-
 form > p[aria-live]:empty {
   margin: 0;
 }

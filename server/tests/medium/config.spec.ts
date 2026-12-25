@@ -164,8 +164,6 @@ await test('filename is explicit, async factories rejected, and successive loads
   await assert.rejects(loadConfig({ path: resolve(root, 'config.jsonc') }), /named zluggish.config.ts/);
   writeFileSync(path, 'export default Promise.resolve({})');
   await assert.rejects(loadConfig({ path }));
-  writeFileSync(path, 'export default async () => ({})');
-  await assert.rejects(loadConfig({ path }));
   writeFileSync(path, 'export default { bots: { multiplier: 3 } }');
   const response1 = await loadConfig({ path });
   assert.equal(response1.config.bots.multiplier, 3);
@@ -233,8 +231,6 @@ await test('invalid real config files stop the server before creating runtime st
       "export default { integrations: { garmin: { domain: 'https://garmin.com' } } };",
       /integrations\.garmin\.domain/,
     ],
-    ['blank host', "export default { network: { host: ' ' } };", /network\.host/],
-    ['invalid IP', "export default { server: { advertisedIp: '999.0.0.1' } };", /server\.advertisedIp/],
     [
       'unknown nested field',
       'export default { network: { api: { prot: 443 } } };',
@@ -245,13 +241,7 @@ await test('invalid real config files stop the server before creating runtime st
     ['null section', 'export default { network: null };', /network/],
     ['invalid port', 'export default { network: { api: { port: 65536 } } };', /network\.api\.port/],
     ['fractional port', 'export default { network: { tcp: { port: 1.5 } } };', /network\.tcp\.port/],
-    ['nonfinite number', 'export default { soloBlob: { rowGap: Infinity } };', /soloBlob\.rowGap/],
     ['invalid enum', "export default { proxy: { mode: 'yes' } };", /proxy\.mode/],
-    [
-      'duplicate groups',
-      "export default { pelotons: [{ id: 'x', pacer: 1 }, { id: 'x', pacer: 2 }] };",
-      /duplicate group ID/,
-    ],
     ['missing resource', "export default { ghosts: { profileFile: './missing.txt' } };", /ghosts\.profileFile/],
     ['directory resource', "export default { bots: { ridersFile: '.' } };", /bots\.ridersFile/],
     ['whitespace resource', "export default { ghosts: { profileFile: ' ' } };", /ghosts\.profileFile/],

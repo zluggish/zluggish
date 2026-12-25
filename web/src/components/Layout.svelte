@@ -452,47 +452,6 @@
   }
   @media (max-width: 500px) {
     .bar,
-    .version:hover {
-      color: var(--text);
-    }
-    .about {
-      width: min(23rem, calc(100vw - 2rem));
-      box-sizing: border-box;
-      padding: 0;
-      border: 1px solid var(--line);
-      border-radius: 1rem;
-      background: #1a2432;
-      color: var(--text);
-      box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
-    }
-    .about::backdrop {
-      background: rgb(8 12 18 / 0.6);
-    }
-    .about-content {
-      padding: 1.5rem;
-    }
-    .about h2 {
-      margin: 0 3rem 1.5rem 0;
-      font-size: 1.15rem;
-    }
-    .about-close {
-      position: absolute;
-      top: 0.75rem;
-      right: 0.75rem;
-      margin: 0;
-    }
-    .about dl {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 0.75rem 1rem;
-      margin-bottom: 1.5rem;
-    }
-    .about dt {
-      color: var(--muted);
-    }
-    .about dd {
-      margin: 0;
-    }
     main {
       padding-inline: 1rem;
     }

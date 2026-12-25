@@ -2,8 +2,6 @@ import { z } from 'zod';
 
 const categorySchema = z.enum(['HC', '1', '2', '3', '4']);
 
-export type ClimbCategory = z.infer<typeof categorySchema>;
-
 export const climbSchema = z.object({
   road: z.string(),
   name: z.string(),

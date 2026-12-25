@@ -71,8 +71,6 @@ export default defineConfig({
     api: {
       host: null,
       port: 443,
-      // Serve HTTPS with the certificate from tls below. false serves plain HTTP, for development only.
-      useCert: true,
     },
   },
 

@@ -167,7 +167,6 @@ export function openDatabase(storage: string): DatabaseSync {
       db = new DatabaseSync(path, { timeout: 5000 });
     }
 
-    db.exec(completionSchemaSQL);
     configureConnection(db);
 
     for (const migration of migrations) {

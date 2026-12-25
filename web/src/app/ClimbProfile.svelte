@@ -81,22 +81,6 @@
 {/if}
 
 <style>
-  .profile {
-    --band-flat: #2d8a4e;
-    --band-easy: #c9a020;
-    --band-steady: #d47020;
-    --band-steep: #c03030;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .profile {
-      --band-flat: #4caf50;
-      --band-easy: #ffd54f;
-      --band-steady: #ff9800;
-      --band-steep: #f44336;
-    }
-  }
-
   .profile svg {
     display: block;
     width: 100%;

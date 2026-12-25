@@ -889,10 +889,6 @@ const make = Effect.gen(function* () {
     start: Effect.fn('UploadsService.start')(function* () {
       return startNow();
     }),
-    drain: Effect.fn('UploadsService.drain')(function* () {
-      return yield* Effect.promise(() => drain());
-    }),
-
     strava: Effect.fn('UploadsService.strava')(function* (player: number, activity: Activity) {
       return yield* Effect.promise(() => strava(player, activity));
     }),

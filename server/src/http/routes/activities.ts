@@ -43,11 +43,6 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
         );
 
-        if (
-          !runtime.effects.runSync(AccountsService).identity(runtime.effects.runSync(AccountsService).identityOf(user))
-        ) {
-          throw new HTTPException(401);
-        }
         activity.playerId = id;
 
         if (!activity.date) {
@@ -155,9 +150,6 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         user.player_id,
       );
 
-      if (!(yield* activitiesService.visible(activity, user.player_id))) {
-        throw new HTTPException(404);
-      }
       const fitness = yield* activitiesService.fitnessVisible(activity, user.player_id);
       const data = yield* activitiesService.companion(activity, fitness);
 

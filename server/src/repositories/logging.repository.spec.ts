@@ -1,4 +1,4 @@
-import { decodeConfigInput, validateConfig } from '#src/config/index';
+import { validateConfig } from '#src/config/index';
 import { BuildLog } from '#src/repositories/build-log.repository';
 import { LoggingRepository } from '#src/repositories/logging.repository';
 import { ToolchainProcessError } from '#src/repositories/toolchain.repository';
@@ -44,11 +44,6 @@ await test('levels, aliases and independent loggers', () => {
     log.critical('test.critical', 'Critical');
     assert.equal(output.length, level === 'NOTSET' ? 4 : level === 'ERROR' ? 2 : level === 'CRITICAL' ? 1 : 3);
   }
-});
-
-await test('logging configuration has no format selector', () => {
-  assert.equal('format' in validateConfig({}).logging, false);
-  assert.throws(() => decodeConfigInput({ logging: { format: 'json' } }), /format/);
 });
 
 await test('safe serialization and sink failure containment', () => {

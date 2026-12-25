@@ -316,10 +316,6 @@
     transform: translateY(2px);
     box-shadow: 0 1px 0 var(--orange-deep);
   }
-  a.setup:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 3px;
-  }
   .featured-detail {
     margin: 0.75rem 0 0;
     color: var(--muted);

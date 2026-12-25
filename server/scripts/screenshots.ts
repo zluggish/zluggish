@@ -7,9 +7,7 @@ import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { createWebApp } from '#src/http/web-app';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
-import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { User } from '#src/repositories/accounts.repository';
-import { worldTime } from '#src/world/state';
 import { runtimeFixture } from '#tests/support/runtime';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Encoder, Profile } from '@garmin/fitsdk';
@@ -43,10 +41,6 @@ type Rider = { name: string; username: string; ftp: number; avatar?: [string, st
 
 const riders: Rider[] = [
   { name: 'Maja Lindqvist', username: 'maja@example.com', ftp: 248, avatar: ['#ffb38a', '#e2560c', '#3a1d5c'] },
-  { name: 'Tomás Herrera', username: 'tomas@example.com', ftp: 290, avatar: ['#a8e6cf', '#2a9d8f', '#1d3557'] },
-  { name: 'Aiko Tanaka', username: 'aiko@example.com', ftp: 205 },
-  { name: 'Sam Okafor', username: 'sam@example.com', ftp: 270, avatar: ['#ffe29a', '#f4a261', '#264653'] },
-  { name: 'Lena Fischer', username: 'lena@example.com', ftp: 220 },
 ];
 
 const worlds = {
@@ -325,21 +319,7 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
   await seedActivities(f, maja, riders[0]!);
   connect(f, maja.player_id);
 
-  const tomas = BigInt(users[1]!.player_id);
-  f.world.online.set(tomas, create(PlayerStateSchema, { id: tomas, worldTime: worldTime() + 3_600_000n }));
-  f.accounts.db.prepare('UPDATE user SET enabled = 0 WHERE player_id = ?').run(users[4]!.player_id);
-
-  const game = await listen(t, f.app.fetch);
   const web = await listen(t, createWebApp(f).fetch);
-
-  const launcher = await browser.newPage({ viewport: { width: 800, height: 460 }, deviceScaleFactor: 2 });
-  await launcher.goto(`${game}/login/`);
-  await shot(launcher, 'launcher-riders');
-  await launcher.getByRole('button', { name: 'Maja Lindqvist' }).click();
-  await launcher.getByLabel('Password', { exact: true }).fill(password);
-  await launcher.getByRole('button', { name: 'Sign in' }).click();
-  await launcher.waitForURL('**/user/**');
-  await shot(launcher, 'launcher-dashboard');
 
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
@@ -352,16 +332,9 @@ await test('capture README screenshots', { timeout: 120_000 }, async (t) => {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor();
-  await page.getByLabel('Birthday').fill('1991-04-23');
-  await page.getByRole('button', { name: 'Save profile' }).click();
-  await page.getByRole('status').waitFor();
-
   for (const [route, name] of [
-    ['/', 'profile'],
     ['/activities', 'activities'],
     ['/integrations', 'integrations'],
-    ['/settings', 'settings'],
-    ['/manage', 'users'],
   ] as const) {
     await page.goto(`${web}${route}`);
     await page.waitForLoadState('networkidle');

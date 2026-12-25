@@ -1705,7 +1705,6 @@ export class ApkRepository {
     });
 
     try {
-      // SAFETY: Hono hands over a WHATWG byte stream; Node and DOM stream declarations differ in their BYOB overloads.
       await pipeline(Readable.from(body), count, createWriteStream(path, { flags: 'wx', mode: 0o600 }));
     } catch (error) {
       await rm(path, { force: true });

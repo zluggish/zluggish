@@ -130,11 +130,6 @@
     "reason": "SQL, XML, or external protocol identifier."
   },
   {
-    "file": "server/src/repositories/events.repository.ts",
-    "value": "BEGIN IMMEDIATE",
-    "reason": "SQL, XML, or external protocol identifier."
-  },
-  {
     "file": "server/src/repositories/settings.repository.ts",
     "value": "BEGIN IMMEDIATE",
     "reason": "SQL, XML, or external protocol identifier."

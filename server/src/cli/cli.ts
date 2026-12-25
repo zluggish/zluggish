@@ -147,10 +147,6 @@ export async function run(argv: Array<string>, output: (message: string) => void
           }
           const password = readFileSync(passwordFile, 'utf8').replace(/\r?\n$/, '');
 
-          if (password === '') {
-            throw new ConfigError(t('cli_password_empty'));
-          }
-
           await accounts.changePassword(playerId, password, values.admin ?? false);
           output(values.admin ? t('cli_admin_password_set_notice') : t('cli_password_set_notice'));
         } finally {
@@ -284,7 +280,6 @@ export async function run(argv: Array<string>, output: (message: string) => void
                 path: loaded.path,
                 storageDir: loaded.config.storageDir,
                 network: loaded.config.network,
-                accounts: loaded.config.accounts,
                 bots: {
                   enabled: loaded.config.bots.enabled,
                   multiplier: loaded.config.bots.multiplier,

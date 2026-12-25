@@ -61,16 +61,4 @@ export class EventsRepository {
       query.selectFrom('notification').select('json').where('id', '=', integer(id)).where('player_id', '=', player),
     );
   }
-
-  begin() {
-    this.db.exec('BEGIN IMMEDIATE');
-  }
-
-  commit() {
-    this.db.exec('COMMIT');
-  }
-
-  rollback() {
-    this.db.exec('ROLLBACK');
-  }
 }

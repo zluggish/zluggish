@@ -14,7 +14,6 @@ const payloadSchema = Schema.Record(Schema.String, Schema.Union([Schema.Finite, 
 const jobSchema = Schema.Struct({
   id: Schema.Finite,
   type: Schema.Enum(JobType),
-  payload_version: Schema.Finite,
   payload: Schema.String,
   state: Schema.String,
   attempts: Schema.Finite,
@@ -29,7 +28,6 @@ const jobSchema = Schema.Struct({
 export type Claim = {
   id: number;
   type: JobType;
-  payloadVersion: number;
   payload: JobPayload;
   attempts: number;
   token: string;
@@ -159,7 +157,6 @@ export class JobsRepository {
       return {
         id: job.id,
         type: job.type,
-        payloadVersion: job.payload_version,
         payload: Schema.decodeUnknownSync(payloadSchema)(JSON.parse(job.payload)),
         attempts: job.attempts,
         token,

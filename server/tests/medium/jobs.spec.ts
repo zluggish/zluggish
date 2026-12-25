@@ -145,7 +145,7 @@ await test('an old handler after lease expiry and a new claim cannot commit or p
 await test('a delivery lease expiry does not authorize a second send', async (t) => {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
-  const id = await completed(f);
+  await completed(f);
   const repository = f.accounts.repositories.jobsRepository;
   const gate = Promise.withResolvers<Response>();
   const sent = Promise.withResolvers<void>();
@@ -184,7 +184,6 @@ await test('a delivery lease expiry does not authorize a second send', async (t)
   await sending;
   assert.equal(f.effects.runSync(UploadsService.use((service) => service.status(f.rider.player_id)))[0]?.state, 'sent');
   assert.equal(sends.mock.callCount(), 1);
-  assert.equal(id > 0, true);
 });
 
 await test('a job that exceeds its time limit is stopped, retried, then failed after its attempts', async (t) => {

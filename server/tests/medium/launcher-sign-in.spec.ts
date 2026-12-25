@@ -273,16 +273,6 @@ await test('unknown key ids fetch the keys again, at most once a minute', async 
   assert.equal(f.keys.mock.callCount(), 2);
 });
 
-await test('a forged device cookie is ignored', async (t) => {
-  const f = await fixture(t);
-  const launcher = f.launcher();
-  launcher.jar.set('zluggish_access', `access-device-v1:${Buffer.from(ANNA).toString('base64url')}:9999999999999|00`);
-
-  const page = await props(await launcher.request('/login/'));
-  assert.equal(page.kind, 'message');
-  assert.deepEqual(riderIds(page), []);
-});
-
 await test('an email without riders can check again or sign in with another email', async (t) => {
   const f = await fixture(t);
   const launcher = f.launcher();

@@ -7,8 +7,6 @@ import { get } from 'node:https';
 
 assert.equal(spawnSync('python3', ['--version']).error?.code, 'ENOENT');
 
-assert.equal(existsSync('legacy'), false);
-
 const help = spawnSync('zluggish', ['--help'], { encoding: 'utf8' });
 assert.equal(help.status, 0, help.stderr);
 assert.match(help.stdout, /Usage: zluggish/);

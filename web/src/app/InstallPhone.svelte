@@ -6,7 +6,6 @@
   import Fingerprint from '../components/Fingerprint.svelte';
   import type { Api } from '../lib/api';
   import { megabytes } from './companion';
-  import { detect } from './device';
   import { tlsStatus } from './tls';
   import type { TlsStatus } from './tls';
   import { zwiftAndroidStatus } from './zwift-android';
@@ -37,7 +36,6 @@
 
   let zwift = $state<ZwiftAndroidStatus | null>(null);
   let zwiftFailure = $state('');
-  const onAndroid = detect() === 'android';
 
   const data = '/data/data/com.zwift.zwiftgame/dataES';
 

@@ -95,9 +95,6 @@ const make = Effect.gen(function* () {
           }
 
           if (result.state === 'mfa_required') {
-            if (garminAttempts.size > 100) {
-              throw new Error(t('too_many_pending_authorizations'));
-            }
             attempt = { ...attempt, status: 'mfa', state: result.mfaState };
             garminAttempts.set(key, attempt);
 

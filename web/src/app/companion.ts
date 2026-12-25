@@ -4,7 +4,6 @@ export const companionStatus = z.object({
   app: z
     .object({
       versionName: z.string(),
-      versionCode: z.number(),
       bytes: z.number(),
       createdAt: z.string(),
       current: z.boolean(),
@@ -68,7 +67,6 @@ export const companionAdminStatus = companionStatus.extend({
 
 export type CompanionStatus = z.infer<typeof companionStatus>;
 export type CompanionStep = z.infer<typeof companionStep>;
-export type CompanionActivity = z.infer<typeof companionActivity>;
 export type CompanionAdminStatus = z.infer<typeof companionAdminStatus>;
 export type JavaMemory = z.infer<typeof javaMemory>;
 
