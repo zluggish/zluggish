@@ -15,7 +15,7 @@ import type { Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { decodeId } from '#src/schema';
 
 export const avatarUrl = Effect.fn('profiles.avatarUrl')(function* (id: number) {
   const profiles = yield* ProfilesService;
@@ -37,9 +37,7 @@ export function profileRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const profilesService = yield* ProfilesService;
 
-      const id = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-        c.req.param('id'),
-      );
+      const id = decodeId(c.req.param('id'));
 
       const path = resolve(yield* profilesService.folder(id), 'avatarLarge.jpg');
 
@@ -84,9 +82,7 @@ export function profileRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const viewer = authenticated(c);
 
-      const id = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-        c.req.param('id'),
-      );
+      const id = decodeId(c.req.param('id'));
 
       if (
         !runtime.effects.runSync(AccountsService).get(id) &&

@@ -101,7 +101,8 @@ nav a:hover {
   text-decoration-color: var(--orange);
 }
 
-form {
+form,
+.panel {
   background: var(--glass);
   border-radius: 12px;
   padding: 1.25rem;
@@ -165,20 +166,65 @@ button:hover {
   background: rgb(255 255 255 / 0.12);
 }
 
-button.primary {
+button.primary,
+a.primary {
   border: 0;
   padding: 0.65rem 1.4rem;
   background: var(--orange);
   box-shadow: 0 3px 0 var(--orange-deep);
 }
 
-button.primary:hover {
+button.primary:hover,
+a.primary:hover {
   background: #f06a1e;
 }
 
-button.primary:active {
+button.primary:active,
+a.primary:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--orange-deep);
+}
+
+a.primary {
+  display: inline-block;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+button.danger {
+  border-color: rgb(255 179 166 / 0.75);
+  color: var(--alarm);
+}
+
+button.danger:hover:not(:disabled) {
+  background: rgb(255 90 70 / 0.14);
+}
+
+button.link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-transform: none;
+  letter-spacing: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+button.link:hover {
+  background: none;
+  color: var(--orange);
+}
+
+button.link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
 }
 
 form > p[aria-live]:empty {
@@ -211,10 +257,36 @@ form > .error {
   display: none !important;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.narrow {
+  max-width: 34rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 .notice {
   background: var(--glass);
   border-radius: 10px;
   padding: 0.6rem 0.9rem;
+}
+
+.notice.failed {
+  border-left: 3px solid #ff6b57;
+  color: var(--alarm);
 }
 
 .notice.warning {
@@ -446,8 +518,9 @@ form > .error {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    scroll-behavior: auto !important;
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

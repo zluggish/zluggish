@@ -1,9 +1,7 @@
-import { createWebApp } from '#src/http/web-app';
 import { createCdn } from '#src/node/network/cdn';
-import { ManagementService } from '#src/services/management.service';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { responseStatus } from '#tests/support/html';
 import { runtimeFixture } from '#tests/support/runtime';
-import { Effect } from 'effect';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { IncomingMessage } from 'node:http';
@@ -14,23 +12,11 @@ import { test } from 'node:test';
 
 await test('the admin update control gates version checks and downloads on both CDN entry points', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f);
 
   const rider = await f.accounts.create('Second Rider', 'test-password', 'rider');
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner)));
-  const regular = Effect.runSync(service.sessions.create(f.accounts.identityOf(rider)));
-  const web = createWebApp(f);
+  const admin = mediumWeb(f, owner);
+  const regular = mediumWeb(f, rider);
   const cdn = createCdn(f);
   const root = '/gameassets/Zwift_Updates_Root/';
   const version = `${root}Zwift_ver_cur.xml`;
@@ -66,22 +52,11 @@ await test('the admin update control gates version checks and downloads on both 
     syncBuiltinESMExports();
   });
 
-  const patch = (allowed: boolean, session = admin, csrf = session.session.csrf) =>
-    web.request('/api/manage/server/zwift-updates', {
-      method: 'PATCH',
-      headers: {
-        Cookie: `zluggish_web_session=${session.id}`,
-        Origin: 'http://localhost',
-        'X-CSRF-Token': csrf,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ allowed }),
-    });
+  const patch = (allowed: boolean, web = admin, csrf = web.session.csrf) =>
+    web.request('/api/manage/server/zwift-updates', 'PATCH', { allowed }, csrf);
 
-  const state = async (app = web) => {
-    const response = await app.request('/api/manage/settings', {
-      headers: { Cookie: `zluggish_web_session=${admin.id}` },
-    });
+  const state = async (web = admin) => {
+    const response = await web.request('/api/manage/settings');
 
     assert.equal(response.status, 200);
 
@@ -118,7 +93,7 @@ await test('the admin update control gates version checks and downloads on both 
   assert.equal(await responseStatus(patch(true, regular)), 403);
   assert.equal(await responseStatus(patch(true, admin, 'incorrect')), 403);
   assert.equal(await responseStatus(patch(true)), 200);
-  assert.deepEqual(await state(createWebApp(f)), { allowed: true, available: true });
+  assert.deepEqual(await state(mediumWeb(f, owner)), { allowed: true, available: true });
   const enabledCdn = createCdn(f);
   const officialVersion = await enabledCdn.request(version);
   assert.equal(await officialVersion.text(), 'from Zwift');
@@ -137,7 +112,7 @@ await test('the admin update control gates version checks and downloads on both 
   }
 
   const disabled = { ...f, config: { ...f.config, proxy: { mode: 'disabled' as const } } };
-  assert.deepEqual(await state(createWebApp(disabled)), { allowed: true, available: false });
+  assert.deepEqual(await state(mediumWeb(disabled, owner)), { allowed: true, available: false });
   assert.equal(await responseStatus(createCdn(disabled).request(manifest)), 404);
   assert.equal(await responseStatus(patch(false)), 200);
   assert.equal(await responseStatus(enabledCdn.request(manifest)), 404);

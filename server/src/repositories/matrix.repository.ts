@@ -147,7 +147,7 @@ export class MatrixRepository {
       const response = await fetch(`${homeserver}/_matrix/client/v3${path}`, {
         method,
         headers: {
-          ...(token && { Authorization: t('matrix_bearer', { value1: token }) }),
+          ...(token && { Authorization: `Bearer ${token}` }),
           ...(body !== undefined && { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? null : JSON.stringify(body),

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { stamp } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import type { Api } from '../lib/api';
   import { onMount } from 'svelte';
   import { megabytes } from './companion';
@@ -35,8 +37,6 @@
       : [],
   );
 
-  const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-
   async function check() {
     checking = true;
     failure = '';
@@ -44,7 +44,7 @@
     try {
       status = await api(appReleasesStatus, '/api/manage/app-releases/check', 'POST', {});
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
     } finally {
       checking = false;
     }
@@ -54,7 +54,7 @@
     try {
       status = await api(appReleasesStatus, '/api/manage/app-releases');
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
     }
   });
 </script>
@@ -98,11 +98,11 @@
     <span
       >{status.checkedAt
         ? release.download || release.mirrorOnly
-          ? t('release_checked', { value1: when(status.checkedAt) })
-          : t('release_up_to_date', { value1: when(status.checkedAt) })
+          ? t('release_checked', { value1: stamp(status.checkedAt) })
+          : t('release_up_to_date', { value1: stamp(status.checkedAt) })
         : t('release_never_checked')}</span
     >
-    <button type="button" class="check" disabled={checking} onclick={() => void check()}
+    <button type="button" class="link" disabled={checking} onclick={() => void check()}
       >{checking ? t('release_checking') : t('release_check_now')}</button
     >
   </p>
@@ -179,28 +179,6 @@
     margin: 0 0 1.25rem;
     color: var(--muted);
     font-size: 0.875rem;
-  }
-  button.check {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-size: 0.875rem;
-    text-transform: none;
-    letter-spacing: 0;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-  }
-  button.check:hover {
-    background: none;
-    color: var(--orange);
-  }
-  button.check:disabled {
-    color: var(--muted);
-    text-decoration: none;
-    cursor: default;
   }
   .source-error {
     margin: -0.75rem 0 1.25rem;

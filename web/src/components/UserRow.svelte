@@ -1,6 +1,7 @@
 <script lang="ts">
   import Avatar from './Avatar.svelte';
   import { t } from '../lib/i18n/index';
+  import { duration } from '../lib/format';
 
   let {
     initials,
@@ -16,12 +17,8 @@
     workout?: { name: string; minutes: number } | null | undefined;
   } = $props();
 
-  function minutes(m: number) {
-    return m < 60 ? t('min', { value1: m }) : t('h_min', { value1: Math.floor(m / 60), value2: m % 60 });
-  }
-
   const badge = $derived(
-    workout ? t('workout_today_badge', { value1: `${workout.name} · ${minutes(workout.minutes)}` }) : '',
+    workout ? t('workout_today_badge', { value1: `${workout.name} · ${duration(workout.minutes)}` }) : '',
   );
 </script>
 

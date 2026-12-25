@@ -12,11 +12,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Schema } from 'effect';
 
-const decodeRow = Schema.decodeUnknownSync(Schema.Struct({ value: Schema.String }));
-
 const decodeJsonRecord = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
-
-const decodeRecord = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
 
 type Json = typeof Schema.Json.Type;
 
@@ -130,7 +126,7 @@ export class SettingsStore {
       return { ...cached };
     }
     const row = this.executor.get(query.selectFrom('rider_settings').select('value').where('player_id', '=', playerId));
-    const overrides = row ? decodeOverrides(JSON.parse(decodeRow(row).value)) : {};
+    const overrides = row ? decodeOverrides(JSON.parse(row.value)) : {};
 
     if (!this.db.isTransaction) {
       this.riders.set(playerId, overrides);
@@ -210,7 +206,7 @@ export class SettingsStore {
     }
 
     const row = this.executor.get(query.selectFrom('world_settings').select('value').where('id', '=', id));
-    const value = row ? decodeJsonRecord(decodeRow(row).value) : {};
+    const value = row ? decodeJsonRecord(row.value) : {};
 
     if (!this.db.isTransaction) {
       this.worlds.set(id, value);
@@ -220,9 +216,7 @@ export class SettingsStore {
   }
 
   worldIds() {
-    return this.executor
-      .all(query.selectFrom('world_settings').select('id').orderBy('id'))
-      .map((row) => Schema.decodeUnknownSync(Schema.String)(row.id));
+    return this.executor.all(query.selectFrom('world_settings').select('id').orderBy('id')).map((row) => row.id);
   }
 
   saveWorld(id: string, value: Record<string, Json>, expected?: number) {
@@ -232,8 +226,7 @@ export class SettingsStore {
         message: t('settings_settings_conflict'),
       });
     }
-    const checked = decodeRecord(value);
-    const serialized = JSON.stringify(checked);
+    const serialized = JSON.stringify(value);
     this.executor.run(
       query
         .insertInto('world_settings')
@@ -248,7 +241,7 @@ export class SettingsStore {
     if (this.db.isTransaction) {
       this.worlds.delete(id);
     } else {
-      this.worlds.set(id, structuredClone(checked));
+      this.worlds.set(id, structuredClone(value));
     }
   }
 

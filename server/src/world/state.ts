@@ -12,6 +12,17 @@ export function worldTime() {
   return BigInt(Date.now() - WORLD_TIME_EPOCH_MS);
 }
 
+export function attributeEnvelope(lifetime = 60_000n) {
+  const worldTimeBorn = worldTime();
+
+  return {
+    serverRealm: 1n,
+    worldTimeBorn,
+    worldTimeExpire: worldTimeBorn + lifetime,
+    timestamp: BigInt(Date.now()) * 1000n,
+  };
+}
+
 export function course(state: PlayerState) {
   return (state.f19 & 0xff_00_00) >>> 16;
 }

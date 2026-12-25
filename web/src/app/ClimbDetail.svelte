@@ -20,27 +20,13 @@
       <dt>{t('climb_average_grade')}</dt>
       <dd>{climb.avgGradePct.toFixed(1)}%</dd>
     {/if}
-    {#if climb.maxGradePct !== null}
-      <dt>{t('climb_max_grade')}</dt>
-      <dd>{climb.maxGradePct.toFixed(1)}%</dd>
-    {/if}
     <dt>{t('category')}</dt>
     <dd>{climb.category ?? t('none')}</dd>
-    {#if climb.elevationLowM !== null}
-      <dt>{t('lowest')}</dt>
-      <dd>{t('m', { value1: climb.elevationLowM })}</dd>
-    {/if}
-    {#if climb.elevationHighM !== null}
-      <dt>{t('highest')}</dt>
-      <dd>{t('m', { value1: climb.elevationHighM })}</dd>
-    {/if}
   </dl>
 
   <ClimbProfile points={climb.profile} label={t('climb_elevation_profile', { value1: climb.name })} />
 
-  <p class="source" class:imported={climb.profileSource === 'imported'}>
-    {climb.profileSource === 'imported' ? t('climb_profile_imported') : t('climb_profile_estimated')}
-  </p>
+  <p class="source">{t('climb_profile_estimated')}</p>
 </div>
 
 <style>
@@ -68,8 +54,5 @@
     margin: 0.5rem 0 0;
     font-size: 0.8125rem;
     color: var(--muted);
-  }
-  .source.imported {
-    color: #6a9955;
   }
 </style>

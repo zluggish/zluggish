@@ -3,7 +3,7 @@ import { isIntervalsAthleteId } from '#src/dtos/intervals.dto';
 import { uuid, storedEntrySchema } from '#src/dtos/workout.dto';
 import type { StoredEntry } from '#src/dtos/workout.dto';
 import { RuntimeContext } from '#src/context';
-import { summarizeWorkout } from '#src/world/workout-summary';
+import { summarizeWorkout, ZONE_LIMITS } from '#src/world/workout-summary';
 import type { WorkoutSummary } from '#src/world/workout-summary';
 import { UnreadableCredentialsError } from '#src/errors';
 import { SettingsService } from '#src/services/settings.service';
@@ -39,7 +39,10 @@ const positive = (value: unknown) => (typeof value === 'number' && Number.isFini
 function trainingSettings(ftp: unknown, zones: unknown) {
   const limits = Array.isArray(zones) ? zones.flatMap((zone: unknown) => positive(zone) ?? []) : [];
 
-  return { ftp: positive(ftp), power_zones: limits.length >= 6 ? limits.slice(0, 6) : null };
+  const lowest = limits.slice(0, 6);
+  const ascending = lowest.every((limit, index) => limit > (lowest[index - 1] ?? 0));
+
+  return { ftp: positive(ftp), power_zones: lowest.length === 6 && ascending ? lowest : null };
 }
 
 function trainingLoad(entry: StoredEntry) {
@@ -127,7 +130,7 @@ function workoutDetails(content: string) {
         }
         add(repeat * number(step['@_OnDuration']), number(step['@_OnPower'], -1));
         add(repeat * number(step['@_OffDuration']), number(step['@_OffPower'], -1));
-      } else if ([t('warmup'), t('cooldown'), t('ramp')].includes(tag)) {
+      } else if (/^(?:Warmup|Cooldown|Ramp)$/.test(tag)) {
         add(number(step['@_Duration']), number(step['@_PowerLow'], -1), number(step['@_PowerHigh'], -1));
       } else {
         const low = number(step['@_PowerLow'], -1);
@@ -229,7 +232,7 @@ const make = Effect.gen(function* () {
       : { collection: false, entries: [Schema.decodeUnknownSync(storedEntrySchema)(raw)], settings };
   }
 
-  function dropEvent(id: number, eventId: string | number) {
+  const dropEvent = Effect.fn('WorkoutsService.removeEvent')(function* (id: number, eventId: string | number) {
     const { entries, settings } = storedOf(id);
 
     const removed = entries.filter((entry) => String(entry.event_id) === String(eventId));
@@ -257,9 +260,9 @@ const make = Effect.gen(function* () {
       }),
       true,
     );
-  }
+  });
 
-  function scheduled(id: number, now = new Date()) {
+  const scheduled = Effect.fn('WorkoutsService.list')(function* (id: number, now: Date = new Date()) {
     if (providerOf(id) !== 'intervals-icu') {
       return [];
     }
@@ -352,18 +355,16 @@ const make = Effect.gen(function* () {
         },
       };
     });
-  }
+  });
 
   function fileOf(id: string) {
     return Schema.is(uuid)(id) ? resolve(runtime.config.storageDir, 'tp-workouts/intervalsicu', `${id}.zwo`) : null;
   }
 
-  function todayOf(id: number, now = new Date()) {
+  const todayOf = Effect.fn('WorkoutsService.today')(function* (id: number, now: Date = new Date()) {
     const day = localDay(now);
     const { entries, settings: storedSettings } = storedOf(id);
-    const zoneLimits = storedSettings?.power_zones
-      ? storedSettings.power_zones.map((zone) => zone / 100)
-      : [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
+    const zoneLimits = storedSettings?.power_zones?.map((zone) => zone / 100) ?? ZONE_LIMITS;
     const seen = new Set<string>();
     const workouts: Array<{
       id: string;
@@ -451,7 +452,7 @@ const make = Effect.gen(function* () {
       workouts,
       otherDays: [...otherDays].sort(),
     };
-  }
+  });
 
   async function syncNow(id: number, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -492,7 +493,7 @@ const make = Effect.gen(function* () {
     }
 
     const headers = {
-      Authorization: t('basic', { value1: Buffer.from(`API_KEY:${key}`).toString('base64') }),
+      Authorization: `Basic ${Buffer.from(`API_KEY:${key}`).toString('base64')}`,
     };
 
     const base = `https://intervals.icu/api/v1/athlete/${athlete}`;
@@ -744,15 +745,9 @@ const make = Effect.gen(function* () {
     stored: Effect.fn('WorkoutsService.stored')(function* (id: number) {
       return storedOf(id);
     }),
-    removeEvent: Effect.fn('WorkoutsService.removeEvent')(function* (id: number, eventId: string | number) {
-      dropEvent(id, eventId);
-    }),
-    list: Effect.fn('WorkoutsService.list')(function* (id: number, now: Date = new Date()) {
-      return scheduled(id, now);
-    }),
-    today: Effect.fn('WorkoutsService.today')(function* (id: number, now: Date = new Date()) {
-      return todayOf(id, now);
-    }),
+    removeEvent: dropEvent,
+    list: scheduled,
+    today: todayOf,
     file: Effect.fn('WorkoutsService.file')(function* (id: string) {
       return fileOf(id);
     }),

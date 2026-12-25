@@ -1,4 +1,3 @@
-import { ManagementService } from '#src/services/management.service';
 import { TlsService } from '#src/services/tls.service';
 import { ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { ApkRepository } from '#src/repositories/apk.repository';
@@ -10,7 +9,7 @@ import {
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { ZwiftAndroidService, zwiftAndroidChunkSize } from '#src/services/zwift-android.service';
 import type { ZwiftAndroidAdminStatus } from '#src/services/zwift-android.service';
-import { mediumWeb } from '#tests/medium/support';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { binaryManifest, zip } from '#tests/support/apk';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
@@ -53,17 +52,7 @@ async function finished(admin: ReturnType<typeof mediumWeb>) {
 await test('an administrator uploads a Zwift APKM in chunks and follows the build', async (t) => {
   const fixture = runtimeFixture(t);
   await fixture.effects.runPromise(fixture.effects.runSync(TlsService).start());
-  const management = fixture.effects.runSync(ManagementService);
-  const owner = await fixture.effects.runPromise(
-    management.setup({
-      mode: 'new',
-      key: fixture.effects.runSync(management.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(fixture);
   const rider = await fixture.accounts.create('Android Rider', 'test-password', 'rider');
   const admin = mediumWeb(fixture, owner);
   const web = mediumWeb(fixture, rider);
@@ -249,17 +238,7 @@ await test('a certificate rotated during a build or an upload rebuilds the app o
 await test('the server builds a Zwift download only when Zwift signed every APK in it', async (t) => {
   const fixture = runtimeFixture(t);
   await fixture.effects.runPromise(fixture.effects.runSync(TlsService).start());
-  const management = fixture.effects.runSync(ManagementService);
-  const owner = await fixture.effects.runPromise(
-    management.setup({
-      mode: 'new',
-      key: fixture.effects.runSync(management.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(fixture);
   const admin = mediumWeb(fixture, owner);
 
   const certificates = new CertificateRepository();
@@ -331,17 +310,7 @@ await test('the server builds a Zwift download only when Zwift signed every APK 
 await test('an Android upload chunk that finishes after its administrator is disabled is not kept', async (t) => {
   const fixture = runtimeFixture(t);
   await fixture.effects.runPromise(fixture.effects.runSync(TlsService).start());
-  const management = fixture.effects.runSync(ManagementService);
-  const owner = await fixture.effects.runPromise(
-    management.setup({
-      mode: 'new',
-      key: fixture.effects.runSync(management.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(fixture);
   const second = await fixture.accounts.create('Second Admin', 'test-password', 'second');
   fixture.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
   const admin = mediumWeb(fixture, owner);

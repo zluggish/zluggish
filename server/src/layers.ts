@@ -18,7 +18,6 @@ import { FitService } from '#src/services/fit.service';
 import { AchievementService } from '#src/services/achievement.service';
 import { MessageService } from '#src/services/message.service';
 import { EventCatalogService } from '#src/services/event-catalog.service';
-import { ProfileJsonService } from '#src/services/profile-json.service';
 import { WorkoutsService } from '#src/services/workout.service';
 import { JobsService } from '#src/services/jobs.service';
 import { ImportsService } from '#src/services/profile-import.service';
@@ -55,7 +54,6 @@ const foundationLayer = Layer.mergeAll(
   AchievementService.layer,
   MessageService.layer,
   EventCatalogService.layer,
-  ProfileJsonService.layer,
   FilesService.layer,
   DocumentsService.layer,
   TlsService.layer,

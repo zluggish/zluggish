@@ -5,8 +5,7 @@ import { validateConfig } from '#src/config/index';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { RetentionService } from '#src/services/retention.service';
-import { activityFolderOf, binary, mediumFixture } from '#tests/medium/support';
-import { create } from '@bufbuild/protobuf';
+import { activityFolderOf, binary, completedActivity, mediumFixture } from '#tests/medium/support';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -29,25 +28,7 @@ async function storage(t: TestContext) {
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Kept',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
+  const id = await completedActivity(f);
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
 
   const root = f.config.storageDir;

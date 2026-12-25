@@ -39,6 +39,12 @@
   {role}
   aria-labelledby={labelledby}
   aria-describedby={describedby}
+  onkeydown={(event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (!busy) oncancel();
+    }
+  }}
   oncancel={(event) => {
     if (busy) event.preventDefault();
   }}
@@ -83,11 +89,6 @@
     from {
       opacity: 0;
       transform: translateY(6px);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    dialog {
-      animation: none;
     }
   }
 </style>

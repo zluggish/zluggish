@@ -5,8 +5,6 @@ import { Effect, Schema } from 'effect';
 import { FilesService } from '#src/services/files.service';
 import { climbCategory, straightProfile } from '#src/world/climb-category';
 import type { ClimbCategory } from '#src/world/climb-category';
-import { parseClimbProfiles } from '#src/world/climb-profile';
-import type { ClimbProfile } from '#src/world/climb-profile';
 
 const climbSegments = Schema.Record(
   Schema.String,
@@ -42,51 +40,18 @@ export const readClimbs = Effect.fn('climbs.read')(function* (runtime: HttpRunti
   );
 });
 
-export const readClimbProfiles = Effect.fn('climbs.profiles')(function* (runtime: HttpRuntime) {
-  const files = yield* FilesService;
-
-  const text = yield* files
-    .readText(resolve(runtime.assets, 'data/climb_profiles.txt'))
-    .pipe(Effect.orElseSucceed(() => ''));
-
-  return parseClimbProfiles(text);
-});
-
 export type ClimbDetails = {
   category: ClimbCategory | null;
   avgGradePct: number | null;
-  maxGradePct: number | null;
-  elevationLowM: number | null;
-  elevationHighM: number | null;
   profile: ReadonlyArray<readonly [number, number]>;
-  profileSource: 'imported' | 'estimated';
 };
 
-export function climbDetails(
-  facts: { distanceKm: number | null; elevationM: number | null },
-  profile: ClimbProfile | undefined,
-): ClimbDetails {
-  if (profile) {
-    return {
-      category: profile.category ?? climbCategory(profile.distanceM, profile.avgGradePct),
-      avgGradePct: profile.avgGradePct,
-      maxGradePct: profile.maxGradePct,
-      elevationLowM: profile.elevationLowM,
-      elevationHighM: profile.elevationHighM,
-      profile: profile.points,
-      profileSource: 'imported',
-    };
-  }
-
+export function climbDetails(facts: { distanceKm: number | null; elevationM: number | null }): ClimbDetails {
   if (facts.distanceKm === null || facts.elevationM === null) {
     return {
       category: null,
       avgGradePct: null,
-      maxGradePct: null,
-      elevationLowM: null,
-      elevationHighM: null,
       profile: [],
-      profileSource: 'estimated',
     };
   }
 
@@ -96,10 +61,6 @@ export function climbDetails(
   return {
     category: climbCategory(distanceM, avg),
     avgGradePct: Math.round(avg * 10) / 10,
-    maxGradePct: null,
-    elevationLowM: null,
-    elevationHighM: null,
     profile: straightProfile(distanceM, facts.elevationM),
-    profileSource: 'estimated',
   };
 }

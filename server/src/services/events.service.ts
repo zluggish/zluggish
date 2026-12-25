@@ -9,8 +9,7 @@ import { ApplicationError } from '#src/errors';
 import { EventSchema, PlayerJoinedEventSchema, PlayerLeftEventSchema } from '#src/protocol/generated/events_pb';
 import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { User } from '#src/repositories/accounts.repository';
-import { EventCatalogService } from '#src/services/event-catalog.service';
-import { worldTime } from '#src/world/state';
+import { attributeEnvelope } from '#src/world/state';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { transaction } from '#src/db/transaction';
 import { Context, Effect, Layer, Schema } from 'effect';
@@ -18,7 +17,6 @@ import { Context, Effect, Layer, Schema } from 'effect';
 const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
   const repositories = context.accounts.repositories;
-  const eventCatalogService = yield* EventCatalogService;
 
   const notifications = Effect.fn('EventsService.notifications')(function* (player: number, now = Date.now()) {
     return repositories.eventsRepository.notificationsForPlayer(player).flatMap((row) => {
@@ -114,13 +112,10 @@ const make = Effect.gen(function* () {
     for (const id of recipients) {
       context.world.enqueue(
         create(WorldAttributeSchema, {
-          serverRealm: 1n,
+          ...attributeEnvelope(),
           waType: WA_TYPE.WAT_INV_W,
           payload,
-          worldTimeBorn: worldTime(),
-          worldTimeExpire: worldTime() + 60_000n,
           waF12: 1n,
-          timestamp: BigInt(Date.now()) * 1000n,
           relId: BigInt(id),
         }),
         [BigInt(id)],
@@ -186,29 +181,14 @@ const make = Effect.gen(function* () {
 
     context.world.enqueue(
       create(WorldAttributeSchema, {
-        serverRealm: 1n,
+        ...attributeEnvelope(),
         waType: joining ? WA_TYPE.WAT_JOIN_E : WA_TYPE.WAT_LEFT_E,
         payload,
-        worldTimeBorn: worldTime(),
-        worldTimeExpire: worldTime() + 60_000n,
         waF12: 1n,
-        timestamp: BigInt(Date.now()) * 1000n,
         relId: BigInt(playerId),
       }),
       [...new Set([...context.world.online.keys(), BigInt(playerId)])],
     );
-  });
-
-  const eventsAt = Effect.fn('EventsService.eventsAt')(function* (
-    ...args: Parameters<EventCatalogService['Service']['eventsAt']>
-  ) {
-    return yield* eventCatalogService.eventsAt(...args);
-  });
-
-  const eventJSON = Effect.fn('EventsService.eventJSON')(function* (
-    ...args: Parameters<typeof EventCatalogService.eventJSON>
-  ) {
-    return EventCatalogService.eventJSON(...args);
   });
 
   const createMeetup = Effect.fn('EventsService.createMeetup')(function* (user: User, input: MeetupInput) {
@@ -370,8 +350,6 @@ const make = Effect.gen(function* () {
     read,
     all,
     announceSignup,
-    eventsAt,
-    eventJSON,
     createMeetup,
     deleteMeetup,
     updateMeetup,

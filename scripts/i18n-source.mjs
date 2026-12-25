@@ -73,7 +73,7 @@ export function candidates(source, file) {
           ts.isCallExpression(p) &&
           /^(field|checkbox|form|model)$/.test(p.expression.getText(ast)) &&
           p.arguments.indexOf(n) === { field: 1, checkbox: 1, form: 3, model: 2 }[p.expression.getText(ast)];
-        if (/^(?:sameSite|method|type|encoding|algorithm)$/.test(property)) return;
+        if (/^(?:sameSite|method|type|encoding|algorithm|[Aa]uthorization)$/.test(property)) return;
         if (!(human || uiLabel || callLabel) || !value.trim()) {
           if (ts.isTemplateExpression(n)) n.templateSpans.forEach((span) => walk(span.expression));
           return;

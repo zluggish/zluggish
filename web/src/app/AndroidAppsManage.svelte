@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { stamp } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { Api } from '../lib/api';
@@ -45,15 +47,13 @@
     return choice.app ? t('release_tile_update', { value1: version }) : t('release_tile_ready', { value1: version });
   };
 
-  const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-
   async function releaseAction(work: () => Promise<AppReleasesStatus>) {
     releaseFailure = '';
 
     try {
       releases = await work();
     } catch (error) {
-      releaseFailure = error instanceof Error ? error.message : t('request_error');
+      releaseFailure = errorText(error);
     }
   }
 
@@ -81,8 +81,6 @@
         ? t('version_value', { value1: choice.app.versionName })
         : t('version_needs_rebuild', { value1: choice.app.versionName }));
 
-  const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-
   onMount(async () => {
     const [android, phone, found] = await Promise.allSettled([
       api(zwiftAndroidStatus, '/api/install/android'),
@@ -93,7 +91,7 @@
     if (found.status === 'fulfilled') {
       releases = found.value;
     } else {
-      releaseFailure = reason(found.reason, t('request_error'));
+      releaseFailure = errorText(found.reason);
     }
 
     zwift = {
@@ -102,7 +100,7 @@
       name: t('zwift_for_android'),
       device: 'tablet',
       app: android.status === 'fulfilled' ? android.value.app : null,
-      failure: android.status === 'rejected' ? reason(android.reason, t('phone_setup_load_error')) : '',
+      failure: android.status === 'rejected' ? errorText(android.reason) : '',
     };
     companion = {
       to: '/manage/companion',
@@ -110,7 +108,7 @@
       name: t('companion_for_android'),
       device: 'phone',
       app: phone.status === 'fulfilled' ? phone.value.app : null,
-      failure: phone.status === 'rejected' ? reason(phone.reason, t('apps_companion_load_error')) : '',
+      failure: phone.status === 'rejected' ? errorText(phone.reason) : '',
     };
   });
 </script>
@@ -175,10 +173,10 @@
         <p class="checked">
           <span
             >{releases.checkedAt
-              ? t('release_last_checked', { value1: when(releases.checkedAt) })
+              ? t('release_last_checked', { value1: stamp(releases.checkedAt) })
               : t('release_never_checked')}</span
           >
-          <button type="button" class="check" disabled={checking} onclick={() => void check()}
+          <button type="button" class="link" disabled={checking} onclick={() => void check()}
             >{checking ? t('release_checking') : t('release_check_now')}</button
           >
         </p>
@@ -190,13 +188,7 @@
 
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .lead {
     margin: 0 0 1.25rem;
@@ -356,41 +348,10 @@
     color: var(--muted);
     font-size: 0.875rem;
   }
-  button.check {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-size: 0.875rem;
-    text-transform: none;
-    letter-spacing: 0;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-  }
-  button.check:hover {
-    background: none;
-    color: var(--orange);
-  }
-  button.check:disabled {
-    color: var(--muted);
-    text-decoration: none;
-    cursor: default;
-  }
   .release-failure {
     margin: 0.75rem 0 0;
     color: var(--alarm);
     font-size: 0.875rem;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   @media (prefers-reduced-motion: reduce) {

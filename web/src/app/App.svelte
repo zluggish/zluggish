@@ -2,6 +2,8 @@
   import CopyButton from '../components/CopyButton.svelte';
   import { randomUUID } from '../lib/uuid';
   import { t } from '../lib/i18n/index';
+  import { stamp } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { onMount, tick } from 'svelte';
   import { requestJson, ConnectionError, connection } from '../lib/connection';
   import { get } from 'svelte/store';
@@ -43,6 +45,7 @@
     deletionFootprint,
     eventsResponse,
     outcomeResponse,
+    preferences,
     profileResponse,
     savedWorldSettingResponse,
     serverLogsResponse,
@@ -57,8 +60,10 @@
     zwiftUpdatesResponse,
   } from './schemas';
   import type {
+    Confirmation,
     DeletionFootprint,
     ManagedEvent,
+    Preferences,
     SetupUser,
     User,
     UserSettings,
@@ -67,14 +72,7 @@
   } from './schemas';
   import type { TlsStatus } from './tls';
 
-  type Pending = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    scope?: string;
-    confirm: () => Promise<void>;
-  };
+  type Pending = Confirmation & { scope?: string };
 
   class RequestError extends Error {
     status: number;
@@ -142,13 +140,15 @@
   let settings = $state<UserSettings | null>(null);
   let regenerating = $state(false);
   let rebuild = $state(true);
-  let ghosts = $state(false);
-  let stravaMethod = $state('paid');
-  let garminPhotos = $state(false);
-  let garminDevice = $state(false);
-  let intervalsUpload = $state(true);
-  let kondisUpload = $state(true);
-  let bridgeFolder = $state('');
+  let prefs = $state<Preferences>({
+    ghosts: false,
+    stravaMethod: 'paid',
+    garminPhotos: false,
+    garminDevice: false,
+    intervalsUpload: true,
+    kondisUpload: true,
+    bridgeFolder: '',
+  });
 
   let search = $state('');
   let page = $state(0);
@@ -324,7 +324,6 @@
   const title = $derived(choosing ? t('choose_your_password') : (pageTitle ?? t('profile')));
 
   const time = (value: number) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const stamp = (value: number) => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const stale = (value: number | null | undefined) => !value || Date.now() - value > 30 * 86_400_000;
   const errors = (scope: string, field: string) => (errorScope === scope ? (fieldErrors[field] ?? []) : []);
 
@@ -427,12 +426,7 @@
       await work();
     } catch (error) {
       failed = true;
-      message =
-        suppressConnectionError && error instanceof ConnectionError
-          ? ''
-          : error instanceof Error
-            ? error.message
-            : t('request_failed');
+      message = suppressConnectionError && error instanceof ConnectionError ? '' : errorText(error);
     } finally {
       busy = false;
       await loadDestination();
@@ -550,33 +544,10 @@
       backupOperation = randomUUID();
       backupMessage = result.state === 'done' ? t('backup_success', { value1: result.name }) : t('backup_failure');
     } catch (error) {
-      backupMessage = error instanceof Error ? error.message : t('backup_request_failed');
+      backupMessage = errorText(error);
     } finally {
       backingUp = false;
     }
-  }
-
-  function preferences(body: UserSettings) {
-    return {
-      ghosts: Boolean(body.overrides['ghosts.enabled'] ?? body.defaults.ghosts.enabled),
-      stravaMethod: String(body.overrides['uploads.strava.method'] ?? body.defaults.uploads.strava.method),
-      garminPhotos: Boolean(
-        body.overrides['uploads.garmin.photos.enabled'] ?? body.defaults.uploads.garmin.photos.enabled,
-      ),
-      garminDevice: Boolean(
-        body.overrides['uploads.garmin.device.enabled'] ?? body.defaults.uploads.garmin.device.enabled,
-      ),
-      intervalsUpload: Boolean(body.overrides['uploads.intervals.enabled'] ?? body.defaults.uploads.intervals.enabled),
-      kondisUpload: Boolean(body.overrides['uploads.kondis.enabled'] ?? body.defaults.uploads.kondis.enabled),
-      bridgeFolder: String(
-        body.overrides['workouts.trainingpeaks.bridgeFolder'] ?? body.defaults.workouts.trainingpeaks.bridgeFolder,
-      ),
-    };
-  }
-
-  function applySettings(body: UserSettings) {
-    ({ ghosts, stravaMethod, garminPhotos, garminDevice, intervalsUpload, kondisUpload, bridgeFolder } =
-      preferences(body));
   }
 
   async function saveSettings() {
@@ -591,11 +562,11 @@
       try {
         await saveSettings();
       } catch (error) {
-        ghosts = !ghosts;
+        prefs.ghosts = !prefs.ghosts;
         throw error;
       }
 
-      done(ghosts ? t('ghosts_turned_on') : t('ghosts_turned_off'));
+      done(prefs.ghosts ? t('ghosts_turned_on') : t('ghosts_turned_off'));
     }, 'settings');
   }
 
@@ -670,7 +641,7 @@
   async function loadSettings() {
     const loaded = await api(userSettingsSchema, '/api/me/settings');
     settings = loaded;
-    applySettings(loaded);
+    prefs = preferences(loaded);
   }
 
   function select() {
@@ -720,13 +691,13 @@
       operation,
       overrides: {
         ...current.overrides,
-        'ghosts.enabled': ghosts,
-        'uploads.strava.method': stravaMethod,
-        'uploads.garmin.photos.enabled': garminPhotos,
-        'uploads.garmin.device.enabled': garminDevice,
-        'uploads.intervals.enabled': intervalsUpload,
-        'uploads.kondis.enabled': kondisUpload,
-        'workouts.trainingpeaks.bridgeFolder': bridgeFolder,
+        'ghosts.enabled': prefs.ghosts,
+        'uploads.strava.method': prefs.stravaMethod,
+        'uploads.garmin.photos.enabled': prefs.garminPhotos,
+        'uploads.garmin.device.enabled': prefs.garminDevice,
+        'uploads.intervals.enabled': prefs.intervalsUpload,
+        'uploads.kondis.enabled': prefs.kondisUpload,
+        'workouts.trainingpeaks.bridgeFolder': prefs.bridgeFolder,
       },
     };
   }
@@ -1233,7 +1204,7 @@
         {message}
       </p>{/if}
 
-    {#if loading}<span class="loading-status" role="status">{t('loading')}</span>
+    {#if loading}<span class="visually-hidden" role="status">{t('loading')}</span>
     {:else if !user}
       {#if path === '/setup' && complete}
         <section class="panel narrow">
@@ -2064,7 +2035,7 @@
           <section class="panel narrow ghosts" aria-labelledby="ghosts-title">
             <h2 id="ghosts-title">{t('ghosts')}</h2>
             <label class="check"
-              ><input type="checkbox" bind:checked={ghosts} disabled={busy} onchange={saveGhosts} />
+              ><input type="checkbox" bind:checked={prefs.ghosts} disabled={busy} onchange={saveGhosts} />
               {t('ride_with_ghosts')}</label
             >
             <p class="muted">
@@ -2087,17 +2058,7 @@
         {/if}
       {:else if path === '/integrations'}
         {#if settings}
-          <Connections
-            {api}
-            bind:stravaMethod
-            bind:garminPhotos
-            bind:garminDevice
-            bind:intervalsUpload
-            bind:kondisUpload
-            bind:bridgeFolder
-            saved={preferences(settings)}
-            save={saveSettings}
-          />
+          <Connections {api} bind:prefs saved={preferences(settings)} save={saveSettings} />
         {/if}
       {:else}
         <form
@@ -2356,13 +2317,6 @@
     padding: 1.5rem;
     text-align: center;
   }
-  .loading-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
   .me {
     display: flex;
     align-items: center;
@@ -2441,14 +2395,6 @@
     text-decoration-color: #ff6b57;
   }
 
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
   .password-needed {
     outline: 2px solid var(--orange);
   }
@@ -2524,9 +2470,6 @@
   .chip.pending {
     border-color: rgb(226 86 12 / 0.8);
   }
-  .narrow {
-    max-width: 34rem;
-  }
 
   .photo {
     display: flex;
@@ -2584,15 +2527,6 @@
       align-items: flex-start;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .change {
-      transition: none;
-    }
-    .code span,
-    .recency .live::before {
-      animation: none;
-    }
-  }
   .inset {
     background: none;
     padding: 1rem 0 0;
@@ -2610,16 +2544,6 @@
   .lead {
     margin-top: 0;
   }
-  .muted {
-    color: var(--muted);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-  }
   .empty {
     color: var(--muted);
     padding: 1rem 0;
@@ -2632,13 +2556,6 @@
   }
   .actions button {
     margin: 0.75rem 0 0;
-  }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
   }
 
   .accepted {

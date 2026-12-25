@@ -129,8 +129,11 @@ export function createGameApp(metadata: PublicMetadata, runtime: Runtime) {
             .variants) {
             known.set(variant.name, variant);
           }
-        } catch {
-          log.warn('config.variants_invalid', 'Ignoring invalid variants override', { playerId: user.player_id });
+        } catch (error) {
+          log.warn('config.variants_invalid', 'Ignoring invalid variants override', {
+            playerId: user.player_id,
+            error: error instanceof Error ? error : String(error),
+          });
         }
       }
     }

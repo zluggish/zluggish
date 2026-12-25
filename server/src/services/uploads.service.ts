@@ -193,20 +193,7 @@ const make = Effect.gen(function* () {
     return providers;
   }
 
-  function status(player: number) {
-    return repositories.uploadsRepository.status(player).map((row) =>
-      Schema.decodeUnknownSync(
-        Schema.Struct({
-          activity_id: Schema.Finite,
-          provider: Schema.String,
-          state: Schema.String,
-          last_error: Schema.NullOr(Schema.String),
-        }),
-      )(row),
-    );
-  }
-
-  function forActivity(player: number, activity: number) {
+  const forActivity = Effect.fn('UploadsService.forActivity')(function* (player: number, activity: number) {
     if (repositories.activitiesRepository.fit(activity)?.player !== player) {
       throw new ApplicationError({ status: 404, message: t('activity_not_found') });
     }
@@ -217,7 +204,7 @@ const make = Effect.gen(function* () {
 
       return { provider, state: delivery?.state ?? null, error: delivery?.last_error ?? null, ...(url && { url }) };
     });
-  }
+  });
 
   function remoteUrl(player: number, provider: UploadProvider, delivery: Delivery) {
     if (
@@ -308,7 +295,7 @@ const make = Effect.gen(function* () {
     return drain();
   }
 
-  function disconnect(player: number, file: RemovableCredentialFile) {
+  const disconnect = Effect.fn('UploadsService.disconnect')(function* (player: number, file: RemovableCredentialFile) {
     immediate(repositories.db, () => {
       repositories.riderDocuments.remove(player, file);
 
@@ -317,7 +304,7 @@ const make = Effect.gen(function* () {
       }
       revoke(player);
     });
-  }
+  });
 
   function revoke(player: number) {
     const allowed: Array<string> = configured(player);
@@ -331,7 +318,7 @@ const make = Effect.gen(function* () {
     });
   }
 
-  function startNow() {
+  const startNow = Effect.fn('UploadsService.start')(function* () {
     const interrupted = repositories.uploadsRepository.interrupted();
     const paused = repositories.systemFlagsRepository.get(SystemFlag.UploadPause);
 
@@ -347,7 +334,7 @@ const make = Effect.gen(function* () {
         count: interrupted,
       });
     }
-  }
+  });
 
   async function drain() {
     await Effect.runPromise(jobs.drain());
@@ -655,7 +642,7 @@ const make = Effect.gen(function* () {
       await fetch(`https://intervals.icu/api/v1/athlete/${athlete}/activities?${query}`, {
         method: 'POST',
         headers: {
-          Authorization: t('basic', { value1: Buffer.from(`API_KEY:${key}`).toString('base64') }),
+          Authorization: `Basic ${Buffer.from(`API_KEY:${key}`).toString('base64')}`,
         },
         body: form,
         signal: AbortSignal.timeout(30_000),
@@ -850,11 +837,9 @@ const make = Effect.gen(function* () {
     }),
 
     status: Effect.fn('UploadsService.status')(function* (player: number) {
-      return status(player);
+      return repositories.uploadsRepository.status(player);
     }),
-    forActivity: Effect.fn('UploadsService.forActivity')(function* (player: number, activity: number) {
-      return forActivity(player, activity);
-    }),
+    forActivity,
     request: Effect.fn('UploadsService.request')(function* (
       player: number,
       activity: number,
@@ -866,15 +851,11 @@ const make = Effect.gen(function* () {
     retry: Effect.fn('UploadsService.retry')(function* (player: number, ambiguous: boolean = false) {
       return yield* Effect.promise(() => retry(player, ambiguous));
     }),
-    disconnect: Effect.fn('UploadsService.disconnect')(function* (player: number, file: RemovableCredentialFile) {
-      return disconnect(player, file);
-    }),
+    disconnect,
     revoke: Effect.fn('UploadsService.revoke')(function* (player: number) {
       return revoke(player);
     }),
-    start: Effect.fn('UploadsService.start')(function* () {
-      return startNow();
-    }),
+    start: startNow,
 
     kondisCheck: Effect.fn('UploadsService.kondisCheck')(function* (player: number) {
       return yield* Effect.promise(() => kondisCheck(player));

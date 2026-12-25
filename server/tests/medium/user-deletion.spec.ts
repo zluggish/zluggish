@@ -3,10 +3,9 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { RaceResultEntrySaveRequestSchema, RaceResultSummarySchema } from '#src/protocol/generated/race-result_pb';
 import { ActivitiesService } from '#src/services/activities.service';
 import { JobsService } from '#src/services/jobs.service';
-import { ManagementService } from '#src/services/management.service';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { worldTime } from '#src/world/state';
-import { createWebApp } from '#src/http/web-app';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -14,22 +13,9 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
-async function administrator(t: TestContext) {
+async function leavingRider(t: TestContext) {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
-
+  const { service, owner, opened } = await administrator(f);
   const rider = await f.effects.runPromise(
     service.create(
       opened.id,
@@ -46,7 +32,7 @@ function count(f: ReturnType<typeof runtimeFixture>, table: string, column = 'pl
 }
 
 await test('deleting a user removes the account, its rows and folder, and retires the player ID', async (t) => {
-  const { f, service, session, rider } = await administrator(t);
+  const { f, service, session, rider } = await leavingRider(t);
   const db = f.accounts.db;
   const id = rider.player_id;
 
@@ -119,7 +105,7 @@ await test('deleting a user removes the account, its rows and folder, and retire
 });
 
 await test('deleting a user is refused for yourself, a wrong name, a stale revision or a rider in the game', async (t) => {
-  const { f, service, owner, session, rider } = await administrator(t);
+  const { f, service, owner, session, rider } = await leavingRider(t);
   const attempt = (target: number, values: Partial<{ revision: number; username: string }> = {}) =>
     f.effects.runSync(
       service.remove(session, target, {
@@ -145,44 +131,26 @@ await test('deleting a user is refused for yourself, a wrong name, a stale revis
 });
 
 await test('only administrators reach the delete route', async (t) => {
-  const { f, service, rider } = await administrator(t);
-  const web = createWebApp(f);
-  const other = await f.effects.runPromise(
-    service.create(
-      Effect.runSync(
-        service.sessions.create(f.accounts.identityOf(f.accounts.byUsername('owner')!), Date.now() + 900_000),
-      ).id,
-      { username: 'plain@example.com', first_name: 'Plain', last_name: 'Rider', password: 'test-password' },
-      crypto.randomUUID(),
-    ),
-  );
-  const plain = Effect.runSync(service.sessions.create(f.accounts.identityOf(f.accounts.get(other.player_id)!)));
-  const owner = Effect.runSync(
-    service.sessions.create(f.accounts.identityOf(f.accounts.byUsername('owner')!), Date.now() + 900_000),
-  );
+  const { f, owner, rider } = await leavingRider(t);
+  const plain = await f.accounts.create('Plain Rider', 'test-password');
 
-  const request = (opened: typeof plain) =>
-    web.request(`http://local:8080/api/manage/users/${rider.player_id}`, {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: `zluggish_web_session=${opened.id}`,
-        'X-CSRF-Token': opened.session.csrf,
-        Origin: 'http://local:8080',
-      },
-      body: JSON.stringify({ revision: rider.revision, operation: crypto.randomUUID(), username: rider.username }),
+  const remove = (user: typeof owner) =>
+    mediumWeb(f, user).request(`/api/manage/users/${rider.player_id}`, 'DELETE', {
+      revision: rider.revision,
+      operation: crypto.randomUUID(),
+      username: rider.username,
     });
 
-  const refused = await request(plain);
+  const refused = await remove(plain);
   assert.equal(refused.status, 403);
   assert.ok(f.accounts.get(rider.player_id));
-  const accepted = await request(owner);
+  const accepted = await remove(owner);
   assert.equal(accepted.status, 200);
   assert.equal(f.accounts.get(rider.player_id), null);
 });
 
 await test('deleting a user removes their playback recordings but keeps other riders’', async (t) => {
-  const { f, service, owner, session, rider } = await administrator(t);
+  const { f, service, owner, session, rider } = await leavingRider(t);
   const folder = resolve(f.config.storageDir, 'playbacks');
   mkdirSync(folder, { recursive: true });
   const playback = (player: number) => {
@@ -218,7 +186,7 @@ await test('deleting a user removes their playback recordings but keeps other ri
 });
 
 await test('a race summary leaves out a participant whose account was deleted', async (t) => {
-  const { f, service, owner, session, rider } = await administrator(t);
+  const { f, service, owner, session, rider } = await leavingRider(t);
   const headers = (user: typeof owner) => ({
     Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}`,
   });

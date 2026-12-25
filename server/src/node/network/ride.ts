@@ -3,6 +3,7 @@ import { RideCompletionService } from '#src/services/ride-completion.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { ApplicationError } from '#src/errors';
 import type { Runtime } from '#src/http/runtime';
+import { closeServer } from '#src/node/network/http';
 import type { InitializationVector } from '#src/node/network/packet';
 import { decodePacket, encodePacket, FrameDecoder } from '#src/node/network/packet';
 import type { WorldAttribute } from '#src/protocol/generated/udp-node-msgs_pb';
@@ -430,15 +431,7 @@ export function startRideListeners(runtime: Runtime) {
           socket.destroy();
         }
         await Promise.all([
-          new Promise<void>((resolve, reject) => {
-            tcp.close((error) => {
-              if (error && (!('code' in error) || error.code !== 'ERR_SERVER_NOT_RUNNING')) {
-                reject(error);
-              } else {
-                resolve();
-              }
-            });
-          }),
+          closeServer(tcp),
           new Promise<void>((resolve) => {
             udp.close(resolve);
           }),

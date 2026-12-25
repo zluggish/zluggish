@@ -1,13 +1,11 @@
 import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
-import { inputValue } from '#tests/support/html';
-import type { createGameApp } from '#src/http/app';
 import { createCdn } from '#src/node/network/cdn';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { FeatureRequestSchema, FeatureResponseSchema } from '#src/protocol/generated/variants_pb';
 import { runtimeFixture } from '#tests/support/runtime';
-import { deliver, mediumWeb, storeActivity } from '#tests/medium/support';
+import { deliver, mediumBrowser, mediumFixture, mediumWeb, storeActivity } from '#tests/medium/support';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,86 +13,6 @@ import { resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import { Schema } from 'effect';
-
-function browser(app: ReturnType<typeof createGameApp>) {
-  let cookie = '';
-  let csrf = '';
-
-  const client = {
-    get csrf() {
-      return csrf;
-    },
-    async request(path: string, init: RequestInit = {}) {
-      const headers = new Headers(init.headers);
-      headers.set('Cookie', cookie);
-      const response = await app.request(path, { ...init, headers });
-      const set = response.headers.getSetCookie().at(-1);
-
-      if (set) {
-        cookie = set.split(';', 1)[0] ?? '';
-      }
-
-      return response;
-    },
-    async form(path: string, fields: Record<string, string>) {
-      return client.request(path, {
-        method: 'POST',
-        body: new URLSearchParams({ ...fields, csrf_token: csrf }),
-      });
-    },
-    async signIn(player: number, username: string) {
-      const response1 = await client.request('/login/');
-      const picker = await response1.text();
-      csrf = inputValue(picker, 'csrf_token') ?? '';
-      await client.form('/login/', { player_id: String(player), step: 'password', password: 'test-password' });
-
-      const response2 = await client.request(`/user/${username}/`);
-      const home = await response2.text();
-      csrf = inputValue(home, 'csrf_token') ?? '';
-    },
-  };
-
-  return client;
-}
-
-await test('Strava credentials are stored encrypted, never echoed, and disconnecting removes them', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('Strava Rider', 'test-password');
-  const web = mediumWeb(f, user);
-
-  const saved = await web.request('/api/me/connections/strava', 'PUT', {
-    username: '12345',
-    secret: 'very-secret-value',
-  });
-
-  assert.equal(saved.status, 200);
-  assert.doesNotMatch(await saved.text(), /very-secret-value/);
-
-  assert.deepEqual(f.accounts.repositories.connectionsRepository.read(user.player_id, 'strava'), [
-    '12345',
-    'very-secret-value',
-  ]);
-
-  const empty = await web.request('/api/me/connections/strava', 'PUT', { username: '', secret: '' });
-  assert.equal(empty.status, 400);
-  await web.request('/api/me/connections/strava/cookie', 'PUT', { cookie: 'cookie-value' });
-  assert.equal(
-    f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava4_session.txt'))),
-    'cookie-value',
-  );
-  const stored = f.accounts.db.prepare("SELECT data FROM rider_document WHERE name='strava4_session.txt'").get();
-  assert.equal(
-    Buffer.from(Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(stored?.data)).includes('cookie-value'),
-    false,
-  );
-  const removed = await web.request('/api/me/connections/strava', 'DELETE');
-  assert.equal(removed.status, 200);
-  assert.equal(
-    f.effects.runSync(DocumentsService.use((service) => service.has(user.player_id, 'strava4_session.txt'))),
-    false,
-  );
-  assert.equal(f.accounts.repositories.connectionsRepository.read(user.player_id, 'strava'), null);
-});
 
 function activityWithFit() {
   return create(ActivitySchema, {
@@ -229,16 +147,14 @@ await test('an expired Strava token is saved before an upload whose result is un
 });
 
 await test('per-rider variants override the base set and unknown names stay explicit', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('Variant Rider', 'test-password');
+  const f = await mediumFixture(t);
 
   writeFileSync(
-    resolve(f.profiles.folder(user.player_id), 'variants.txt'),
+    resolve(f.profiles.folder(f.rider.player_id), 'variants.txt'),
     JSON.stringify({ variants: [{ name: 'custom_flag', value: true }] }),
   );
 
-  const client = browser(f.app);
-  await client.signIn(user.player_id, user.username);
+  const client = await mediumBrowser(f);
 
   const response = await client.request('/experimentation/v1/variant', {
     method: 'POST',

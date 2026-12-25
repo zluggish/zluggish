@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n/index';
+  import { clock, duration } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { ignored } from '../lib/api';
   import { z } from 'zod';
   import type { Api } from '../lib/api';
@@ -78,22 +80,6 @@
       .map((line) => line.replace(/^[-*]\s*/, '').trim())
       .filter((line) => line.length > 0);
 
-  const clock = (seconds: number) => {
-    const s = Math.round(seconds);
-
-    return s >= 3600
-      ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
-      : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  };
-
-  const hours = (seconds: number) => {
-    const minutes = Math.round(seconds / 60);
-
-    return minutes < 60
-      ? t('min', { value1: minutes })
-      : t('h_min', { value1: Math.floor(minutes / 60), value2: minutes % 60 });
-  };
-
   const when = (plannedAt: string | null) =>
     plannedAt && Number.isFinite(Date.parse(plannedAt))
       ? new Date(Date.parse(plannedAt)).toLocaleString([], {
@@ -160,10 +146,10 @@
 
   const chartLabel = (workout: Workout) => {
     const zones = workout.summary.zoneSeconds
-      .map((seconds, index) => (seconds > 0 ? `Z${index + 1} ${clock(seconds)}` : ''))
+      .map((seconds, index) => (seconds > 0 ? `Z${index + 1} ${clock(seconds * 1000)}` : ''))
       .filter(Boolean);
 
-    return `${workout.name}, ${hours(workout.summary.durationSeconds)}${zones.length ? `, ${zones.join(', ')}` : ''}`;
+    return `${workout.name}, ${duration(workout.summary.durationSeconds / 60)}${zones.length ? `, ${zones.join(', ')}` : ''}`;
   };
 
   const frame = 600;
@@ -239,7 +225,7 @@
       await api(ignored, '/api/me/workouts/sync', 'POST', { provider: 'intervals' });
       await load();
     } catch (error) {
-      syncFailure = error instanceof Error ? error.message : t('intervals_icu_sync_failed');
+      syncFailure = errorText(error);
     }
 
     syncing = false;
@@ -314,7 +300,7 @@
             </div>
             <div>
               <dt>{t('moving_time')}</dt>
-              <dd class="num">{hours(summary.durationSeconds)}</dd>
+              <dd class="num">{duration(summary.durationSeconds / 60)}</dd>
             </div>
             <div>
               <dt>{t('today_workout_load')}</dt>
@@ -354,7 +340,7 @@
                           ><span style:width="max({share * 100}%, 3px)" style:background={zone.colour}></span></span
                         >
                       </td>
-                      <td class="num">{clock(zone.seconds)}</td>
+                      <td class="num">{clock(zone.seconds * 1000)}</td>
                       <td class="num">{(share * 100).toFixed(1)}%</td>
                     </tr>
                   {/each}
@@ -470,32 +456,8 @@
 {/if}
 
 <style>
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
-  .narrow {
-    max-width: 34rem;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
   .error {
     color: var(--alarm);
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 
   .head {

@@ -8,7 +8,6 @@ import { decodeMeetupInput } from '#src/dtos/meetup.dto';
 import {
   eventRequest,
   worldRequest,
-  editUserRequest,
   ownProfileRequest,
   settingsRequest,
   newUser,
@@ -292,20 +291,6 @@ const make = Effect.gen(function* () {
     return user;
   }
 
-  async function confirm(id: string, password: string) {
-    const user = Effect.runSync(sessions.require(id, true, false));
-    const identity = context.accounts.identityOf(user);
-
-    if (
-      !(await passwordTask(() => context.accounts.verify(user, password))) ||
-      !Effect.runSync(sessions.current(id, identity))
-    ) {
-      throw new ApplicationError({ status: 401, message: t('confirmation_refused') });
-    }
-    Effect.runSync(sessions.require(id, true, false));
-    Effect.runSync(sessions.session(id)).confirmedUntil = Date.now() + 900_000;
-  }
-
   async function changeOwnPassword(id: string, current: string | undefined, password: string) {
     const user = Effect.runSync(sessions.require(id));
     const identity = context.accounts.identityOf(user);
@@ -530,47 +515,6 @@ const make = Effect.gen(function* () {
     return result;
   });
 
-  const edit = Effect.fn('ManagementService.edit')(function* (id: string, player: number, raw: unknown) {
-    const input = Schema.decodeUnknownSync(editUserRequest)(raw);
-
-    return store.transaction(() => {
-      const actor = Effect.runSync(sessions.require(id, true));
-      const target = account(player);
-      const fingerprint = fingerprintNow(input);
-      const prior = replay(actor, input.operation, 'edit', fingerprint);
-
-      if (prior) {
-        return prior.result;
-      }
-
-      if (context.world.active(player)) {
-        throw new ApplicationError({
-          status: 409,
-          message: t('management_active_user_rename_blocked'),
-        });
-      }
-
-      if (target.revision !== input.revision) {
-        throw new ApplicationError({ status: 409, message: t('management_user_conflict') });
-      }
-
-      if (context.accounts.loginNameTaken(input.username, player)) {
-        throw new ApplicationError({ status: 409, message: t('login_name_already_exists') });
-      }
-
-      const profile = context.profiles.get(player);
-      profile.firstName = input.first_name;
-      profile.lastName = input.last_name;
-      profile.email = input.username;
-      context.profiles.save(player, profile);
-      store.update(player, { username: input.username }, false);
-      const result = publicUser(account(player));
-      store.record(actor.player_id, input.operation, 'edit', player, fingerprint, result);
-
-      return result;
-    });
-  });
-
   function ownProfile(id: string, player?: number) {
     const user = subject(id, player);
     const [month, day, year] = context.profiles.get(user.player_id).dob.split('/', 3);
@@ -679,14 +623,13 @@ const make = Effect.gen(function* () {
     id: string,
     player: number,
     raw: unknown,
-    manage: boolean = false,
   ) {
     const input = Schema.decodeUnknownSync(settingsRequest)(raw);
 
     return store.transaction(() => {
-      const actor = Effect.runSync(sessions.require(id, manage));
+      const actor = Effect.runSync(sessions.require(id));
 
-      if ((manage && actor.player_id === player) || (!manage && actor.player_id !== player)) {
+      if (actor.player_id !== player) {
         throw new ApplicationError({ status: 403, message: t('own_settings_only') });
       }
 
@@ -911,9 +854,6 @@ const make = Effect.gen(function* () {
       return yield* Effect.promise(() => signIn(username, password));
     }),
 
-    confirm: Effect.fn('ManagementService.confirm')(function* (id: string, password: string) {
-      return yield* Effect.promise(() => confirm(id, password));
-    }),
     changeOwnPassword: Effect.fn('ManagementService.changeOwnPassword')(function* (
       id: string,
       current: string | undefined,
@@ -938,8 +878,6 @@ const make = Effect.gen(function* () {
     footprint,
 
     remove,
-
-    edit,
 
     ownProfile: Effect.fn('ManagementService.ownProfile')(function* (id: string, player?: number) {
       return ownProfile(id, player);

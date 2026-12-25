@@ -1,12 +1,14 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { day } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { z } from 'zod';
   import type { Api } from '../lib/api';
   import { ignored } from '../lib/api';
-  import { day, megabytes } from './companion';
+  import { megabytes } from './companion';
   import AppFacts from './AppFacts.svelte';
   import { AppBuild } from './app-build.svelte';
   import JobProgress from './JobProgress.svelte';
@@ -30,7 +32,7 @@
 
   const endpoint = '/api/manage/zwift-android';
 
-  const build = new AppBuild(() => api(zwiftAndroidAdminStatus, endpoint), t('phone_setup_load_error'));
+  const build = new AppBuild(() => api(zwiftAndroidAdminStatus, endpoint));
   const admin = $derived(build.admin);
   const upload = $derived(build.upload);
 
@@ -230,7 +232,7 @@
       replacing = false;
     } catch (error) {
       if (!signal.aborted) {
-        uploadError = error instanceof Error ? error.message : t('companion_upload_failed');
+        uploadError = errorText(error);
       }
     } finally {
       const cancel = url;
@@ -418,13 +420,7 @@
 
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .lead {
     margin: 0 0 1.25rem;
@@ -439,9 +435,6 @@
   }
   .notice.failed {
     margin: 0.75rem 0 0;
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-    padding-left: 0.75rem;
   }
   button.close {
     margin-top: 1rem;

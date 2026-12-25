@@ -1,4 +1,4 @@
-import { inside, launcherAssetRoutes } from '#src/http/routes/assets';
+import { contentType, inside, launcherAssetRoutes } from '#src/http/routes/assets';
 import type { Runtime } from '#src/http/runtime';
 import { startHttp } from '#src/node/network/http';
 import { fetchCdn } from '#src/node/network/proxy';
@@ -7,20 +7,10 @@ import { WorkoutsService } from '#src/services/workout.service';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono } from 'hono';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 
 const updateRoot = '/gameassets/Zwift_Updates_Root/';
 const updateVersionFile = /^(Zwift(?:Mac)?|Launcher(?:Mac)?)_ver_cur(?:\.(\d+))?\.xml$/;
-
-const contentTypes = new Map([
-  ['.xml', 'text/xml'],
-  ['.json', 'application/json'],
-  ['.css', 'text/css'],
-  ['.html', 'text/html'],
-  ['.jpg', 'image/jpeg'],
-  ['.png', 'image/png'],
-  ['.zwo', 'application/xml'],
-]);
 
 export function createCdn(runtime: Runtime) {
   const app = new Hono();
@@ -120,7 +110,7 @@ export function createCdn(runtime: Runtime) {
 
     if (existsSync(file) && statSync(file).isFile()) {
       return c.body(readFileSync(file), 200, {
-        'Content-Type': contentTypes.get(extname(file)) ?? 'application/octet-stream',
+        'Content-Type': contentType(file),
       });
     }
 

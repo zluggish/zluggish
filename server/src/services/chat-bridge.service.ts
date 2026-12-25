@@ -39,8 +39,10 @@ const make = Effect.gen(function* () {
       pending++;
       void transport
         .deliver(content, sender)
-        .catch(() => {
-          context.world.lifecycle.log.warn(`${name.toLowerCase()}.delivery_failed`, `${name} delivery failed`);
+        .catch((error: unknown) => {
+          context.world.lifecycle.log.warn(`${name.toLowerCase()}.delivery_failed`, `${name} delivery failed`, {
+            error: error instanceof Error ? error.name : typeof error,
+          });
         })
         .finally(() => {
           pending--;

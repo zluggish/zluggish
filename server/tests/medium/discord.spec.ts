@@ -11,6 +11,7 @@ import { runtimeFixture } from '#tests/support/runtime';
 import { create, fromBinary } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 function discordService(context: RepositoryContext) {
   return Effect.runSync(
@@ -100,7 +101,7 @@ await test('Discord warns at the start when no channel is set', (t) => {
   );
 });
 
-await test('Discord delivery failure releases capacity for the next message', async (t) => {
+await test('Discord delivery failure logs no webhook address and releases capacity for the next message', async (t) => {
   const f = runtimeFixture(t);
   const sent: Array<string> = [];
   let fail = true;
@@ -109,7 +110,9 @@ await test('Discord delivery failure releases capacity for the next message', as
     discordService(f).bridge({
       send: (content) => {
         if (fail) {
-          return Promise.reject(new Error('offline'));
+          return Promise.reject(
+            Object.assign(new TypeError('offline'), { url: 'https://discord.com/api/webhooks/1/webhook-token' }),
+          );
         }
         sent.push(content);
 
@@ -122,15 +125,14 @@ await test('Discord delivery failure releases capacity for the next message', as
 
   const warnings = t.mock.method(console, 'warn', () => {});
   bridge.send('failed');
-  await new Promise<void>((done) => {
-    setImmediate(done);
-  });
+  await setImmediate();
   assert.equal(warnings.mock.callCount(), 1);
+  assert.match(String(warnings.mock.calls[0]?.arguments[0]), /TypeError/);
+  assert.doesNotMatch(String(warnings.mock.calls[0]?.arguments[0]), /webhook-token/);
+  assert.doesNotMatch(f.world.lifecycle.log.recentEntries().join('\n'), /webhook-token/);
   fail = false;
   bridge.send('next');
-  await new Promise<void>((done) => {
-    setImmediate(done);
-  });
+  await setImmediate();
   assert.deepEqual(sent, ['next']);
   await bridge.close();
 });

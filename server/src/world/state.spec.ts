@@ -1,4 +1,13 @@
-import { RELAY_CONNECTION_LIMIT, Relay, RelayLimitError, World, fresh, expired, worldTime } from '#src/world/state';
+import {
+  attributeEnvelope,
+  RELAY_CONNECTION_LIMIT,
+  Relay,
+  RelayLimitError,
+  World,
+  fresh,
+  expired,
+  worldTime,
+} from '#src/world/state';
 import { PlayerStateSchema, ServerToClientSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
@@ -11,6 +20,15 @@ await test('presence and cleanup use different strict protocol-time boundaries',
   assert.equal(fresh(state, 10_100n), false);
   assert.equal(expired(state, 30_100n), false);
   assert.equal(expired(state, 30_101n), true);
+});
+
+await test('world updates carry their birth, expiry and a microsecond timestamp', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const born = worldTime();
+
+  const envelope = { serverRealm: 1n, worldTimeBorn: born, timestamp: 1_800_000_000_000_000n };
+  assert.deepEqual(attributeEnvelope(), { ...envelope, worldTimeExpire: born + 60_000n });
+  assert.deepEqual(attributeEnvelope(9890n), { ...envelope, worldTimeExpire: born + 9890n });
 });
 
 await test('relay connection events preserve implicit sequences and reset only on connection changes', () => {

@@ -3,10 +3,10 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import { ActivitiesService } from '#src/services/activities.service';
 import { WorkoutsService } from '#src/services/workout.service';
 import { JobsService } from '#src/services/jobs.service';
-import { ManagementService } from '#src/services/management.service';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { LoginRequestSchema } from '#src/protocol/generated/login_pb';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
+import { administrator, gatedBody } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -17,19 +17,8 @@ import type { User } from '#src/repositories/accounts.repository';
 
 async function riders(t: TestContext) {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const session = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000)).id;
+  const { service, opened } = await administrator(f);
+  const session = opened.id;
 
   const created = await f.effects.runPromise(
     service.create(
@@ -46,26 +35,7 @@ async function riders(t: TestContext) {
 }
 
 function held(f: ReturnType<typeof runtimeFixture>, path: string, headers: Record<string, string>, body: Uint8Array) {
-  const gate = Promise.withResolvers<void>();
-  const reading = Promise.withResolvers<void>();
-  let pulls = 0;
-
-  const stream = new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        if (pulls++ === 0) {
-          controller.enqueue(body.slice(0, body.length >> 1));
-          reading.resolve();
-
-          return;
-        }
-        await gate.promise;
-        controller.enqueue(body.slice(body.length >> 1));
-        controller.close();
-      },
-    },
-    { highWaterMark: 0 },
-  );
+  const { body: stream, reading, release } = gatedBody(body);
 
   const response = Promise.resolve(
     f.app.request(path, {
@@ -77,8 +47,8 @@ function held(f: ReturnType<typeof runtimeFixture>, path: string, headers: Recor
   );
 
   return {
-    reading: reading.promise,
-    release: () => gate.resolve(),
+    reading,
+    release,
     statusAfter: () => response.then((result) => result.status),
   };
 }

@@ -7,9 +7,8 @@ import {
   skipSignatureCheckVariable,
 } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
-import { ManagementService } from '#src/services/management.service';
 import { TlsService } from '#src/services/tls.service';
-import { mediumWeb } from '#tests/medium/support';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { binaryManifest, contents, zip } from '#tests/support/apk';
 import { responseStatus } from '#tests/support/html';
 import { runtimeFixture } from '#tests/support/runtime';
@@ -68,21 +67,6 @@ async function signedBy(signer: Awaited<ReturnType<typeof apkSigner>>) {
   }
 }
 
-async function administrator(f: ReturnType<typeof runtimeFixture>) {
-  const service = f.effects.runSync(ManagementService);
-
-  return f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-}
-
 const app = Schema.NullOr(Schema.Struct({ versionName: Schema.String, current: Schema.Boolean }));
 const companionStatus = Schema.decodeUnknownSync(Schema.Struct({ app }));
 const companionAdminStatus = Schema.decodeUnknownSync(
@@ -127,7 +111,7 @@ async function settled(
 
 await test('the administrator patches the Companion app and every rider downloads it', async (t) => {
   const f = runtimeFixture(t);
-  const owner = await administrator(f);
+  const { owner } = await administrator(f);
   const rider = await f.accounts.create('Regular Rider', 'test-password', 'rider');
   const admin = mediumWeb(f, owner);
   const web = mediumWeb(f, rider);
@@ -276,7 +260,7 @@ await test('the administrator patches the Companion app and every rider download
 
 await test('the administrator sees new releases and has the server download and patch one', async (t) => {
   const f = runtimeFixture(t);
-  const owner = await administrator(f);
+  const { owner } = await administrator(f);
   const rider = await f.accounts.create('Regular Rider', 'test-password', 'rider');
   const admin = mediumWeb(f, owner);
   const web = mediumWeb(f, rider);
@@ -401,7 +385,8 @@ await test('the administrator sees new releases and has the server download and 
 
 await test('a rotation during the first build updates the app, and a job stopped while signing publishes nothing', async (t) => {
   const f = runtimeFixture(t);
-  const admin = mediumWeb(f, await administrator(f));
+  const { owner } = await administrator(f);
+  const admin = mediumWeb(f, owner);
   const tls = f.effects.runSync(TlsService);
   await f.effects.runPromise(tls.start());
   let gate = Promise.withResolvers<void>();
@@ -443,7 +428,8 @@ await test('a rotation during the first build updates the app, and a job stopped
 
 await test('a Companion upload reserves the job while its body arrives', async (t) => {
   const f = runtimeFixture(t);
-  const admin = mediumWeb(f, await administrator(f));
+  const { owner } = await administrator(f);
+  const admin = mediumWeb(f, owner);
   await f.effects.runPromise(f.effects.runSync(TlsService).start());
 
   const held = admin.hold('/api/manage/companion/app', 'PUT', patched);
@@ -460,7 +446,7 @@ await test('a Companion upload reserves the job while its body arrives', async (
 
 await test('a Companion upload that finishes after its administrator is disabled publishes nothing', async (t) => {
   const f = runtimeFixture(t);
-  const owner = await administrator(f);
+  const { owner } = await administrator(f);
   const second = await f.accounts.create('Second Admin', 'test-password', 'second');
   f.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
   const admin = mediumWeb(f, owner);

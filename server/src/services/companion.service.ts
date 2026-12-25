@@ -5,7 +5,6 @@ import type { ApkUpload } from '#src/repositories/apk.repository';
 import { ApkRepository, originalCompanionPackage, standaloneCompanionPackage } from '#src/repositories/apk.repository';
 import { AppReleaseRepository, releaseSources } from '#src/repositories/app-release.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
-import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import type { JavaMemory, MemoryFailure, ToolchainState } from '#src/repositories/toolchain.repository';
 import { ToolchainProcessError } from '#src/repositories/toolchain.repository';
@@ -113,7 +112,6 @@ const make = Effect.gen(function* () {
   const job = new BuildLog(log, 'companion', 'Zwift Companion');
   const apk = new ApkRepository();
   const releases = new AppReleaseRepository();
-  const crypto = new CryptoRepository();
   const certificates = new CertificateRepository();
   const files = new AssetFiles();
   const folder = resolve(context.config.storageDir, 'companion');
@@ -166,32 +164,13 @@ const make = Effect.gen(function* () {
   const published = () => apk.published(publishedSchema, metaPath, appPath);
 
   function serverCertificate() {
-    const mode = tls.mode();
-    const material = tls.material();
+    const { pem, certificate } = tls.installable({
+      legacy: t('companion_shared_certificate_blocked'),
+      unavailable: t('companion_certificate_unavailable'),
+      unreadable: t('companion_certificate_pem_missing'),
+    });
 
-    if (mode === 'legacy') {
-      throw new ApplicationError({
-        status: 409,
-        message: t('companion_shared_certificate_blocked'),
-      });
-    }
-
-    if (!material) {
-      throw new ApplicationError({
-        status: 409,
-        message: t('companion_certificate_unavailable'),
-      });
-    }
-
-    const pem = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(material.cert)?.[0];
-    if (!pem) {
-      throw new ApplicationError({
-        status: 409,
-        message: t('companion_certificate_pem_missing'),
-      });
-    }
-
-    return { pem: pem + '\n', fingerprint: crypto.certificateFacts(pem).fingerprint256 };
+    return { pem, fingerprint: certificate.fingerprint256 };
   }
 
   async function signer() {

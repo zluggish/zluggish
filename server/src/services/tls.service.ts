@@ -32,6 +32,12 @@ export interface TlsStatus {
   readonly zwiftHostNames: ReadonlyArray<string>;
 }
 
+interface InstallRefusals {
+  readonly legacy: string;
+  readonly unavailable: string;
+  readonly unreadable?: string;
+}
+
 export const zwiftHostNames: ReadonlyArray<string> = [
   'us-or-rly101.zwift.com',
   'secure.zwift.com',
@@ -42,6 +48,8 @@ export const zwiftHostNames: ReadonlyArray<string> = [
 export const legacyCertificateThumbprint = '9FF8BF63AAB8B21B6A45BAEC612A6DB6531CDE88';
 
 const expiryWarningMs = 90 * 86_400_000;
+
+const refusal = (message: string) => new ApplicationError({ status: 409, message });
 
 const make = Effect.gen(function* () {
   const context = yield* RuntimeContext;
@@ -94,24 +102,46 @@ const make = Effect.gen(function* () {
     return { previous, fingerprint: crypto.certificateFacts(created.cert).fingerprint256 };
   }
 
-  function status(): TlsStatus {
-    const current = facts();
+  function describe(pem: string): CertificateStatus {
+    const described = crypto.certificateFacts(pem);
 
+    return {
+      fingerprint256: described.fingerprint256,
+      thumbprint: described.thumbprint,
+      subject: described.subject,
+      notBefore: described.notBefore.toISOString(),
+      notAfter: described.notAfter.toISOString(),
+      hosts: described.hosts,
+      key: described.key,
+    };
+  }
+
+  function status(): TlsStatus {
     return {
       mode: mode(),
       canRotate: source === 'managed',
-      certificate: current && {
-        fingerprint256: current.fingerprint256,
-        thumbprint: current.thumbprint,
-        subject: current.subject,
-        notBefore: current.notBefore.toISOString(),
-        notAfter: current.notAfter.toISOString(),
-        hosts: current.hosts,
-        key: current.key,
-      },
+      certificate: material && describe(material.cert),
       serverAddress: config.server.advertisedIp,
       zwiftHostNames,
     };
+  }
+
+  function installable(refusals: InstallRefusals) {
+    if (legacy) {
+      throw refusal(refusals.legacy);
+    }
+
+    if (!material) {
+      throw refusal(refusals.unavailable);
+    }
+
+    const certificate = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(material.cert)?.[0];
+
+    if (!certificate) {
+      throw refusal(refusals.unreadable ?? refusals.unavailable);
+    }
+
+    return { pem: certificate + '\n', certificate: describe(certificate) };
   }
 
   function warnLegacy() {
@@ -144,6 +174,7 @@ const make = Effect.gen(function* () {
   return {
     material: () => material,
     mode,
+    installable,
     status: Effect.fn('TlsService.status')(function* () {
       return status();
     }),

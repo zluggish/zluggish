@@ -1,3 +1,4 @@
+import { hasCode } from '#src/errors';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 import {
@@ -168,7 +169,7 @@ export class AssetFiles {
     try {
       return await readFile(path);
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         return null;
       }
       throw error;
@@ -196,7 +197,7 @@ export class AssetFiles {
         identity: `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`,
       };
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         return null;
       }
       throw error;
@@ -226,7 +227,7 @@ export class AssetFiles {
     try {
       return await readdir(folder, { withFileTypes: true });
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         return [];
       }
       throw error;

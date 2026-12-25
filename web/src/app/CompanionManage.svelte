@@ -1,12 +1,13 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { day } from '../lib/format';
   import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { z } from 'zod';
   import type { Api } from '../lib/api';
   import type { CompanionAdminStatus, CompanionStep } from './companion';
-  import { companionAdminStatus, day, megabytes } from './companion';
+  import { companionAdminStatus, megabytes } from './companion';
   import JavaMemory from './JavaMemory.svelte';
   import AppFacts from './AppFacts.svelte';
   import { AppBuild } from './app-build.svelte';
@@ -25,7 +26,7 @@
     csrf: () => string;
   } = $props();
 
-  const build = new AppBuild(() => api(companionAdminStatus, '/api/manage/companion'), t('apps_companion_load_error'));
+  const build = new AppBuild(() => api(companionAdminStatus, '/api/manage/companion'));
   const admin = $derived(build.admin);
   const upload = $derived(build.upload);
 
@@ -389,13 +390,7 @@
 
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .lead {
     margin: 0 0 1.25rem;
@@ -407,11 +402,6 @@
     margin: 0.4rem 0 0;
     color: var(--muted);
     font-size: 0.875rem;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-    padding-left: 0.75rem;
   }
 
   .file {

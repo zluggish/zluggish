@@ -14,7 +14,7 @@ import { DocumentsService } from '#src/services/documents.service';
 import type { Context, Hono } from 'hono';
 import { resolve } from 'node:path';
 import { Cause, Effect, Schema } from 'effect';
-import { NumberFromInput, Strict, withDefault } from '#src/schema';
+import { decodeId, Strict, withDefault } from '#src/schema';
 import { UploadProvider } from '#src/enum';
 import { ApplicationError, UnreadableCredentialsError } from '#src/errors';
 import type { HttpRuntime } from '#src/http/runtime';
@@ -403,16 +403,12 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       return c.json({ jobs: yield* uploadsService.status(yield* playerOf(c)) });
     }),
   );
-  const activityId = NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0));
   appRoutes.get('/api/me/activities/:id/uploads', (c) =>
     Effect.gen(function* () {
       const uploadsService = yield* UploadsService;
 
       return c.json({
-        uploads: yield* uploadsService.forActivity(
-          yield* playerOf(c),
-          Schema.decodeUnknownSync(activityId)(c.req.param('id')),
-        ),
+        uploads: yield* uploadsService.forActivity(yield* playerOf(c), decodeId(c.req.param('id'))),
       });
     }),
   );
@@ -421,7 +417,7 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       const uploadsService = yield* UploadsService;
 
       const player = yield* playerOf(c);
-      const id = Schema.decodeUnknownSync(activityId)(c.req.param('id'));
+      const id = decodeId(c.req.param('id'));
 
       const input = Schema.decodeUnknownSync(
         Strict({ provider: Schema.Enum(UploadProvider), again: Schema.Boolean.pipe(withDefault(false)) }),

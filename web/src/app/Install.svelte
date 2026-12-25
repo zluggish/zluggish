@@ -1,22 +1,17 @@
 <script lang="ts">
   import Command from '../components/Command.svelte';
   import { t } from '../lib/i18n/index';
+  import { longDay } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
   import Fingerprint from '../components/Fingerprint.svelte';
   import { tlsStatus } from './tls';
   import type { TlsStatus } from './tls';
   import type { Api } from '../lib/api';
+  import type { Confirmation } from './schemas';
   import { detect } from './device';
   import type { Computer } from './device';
-
-  type Confirmation = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    confirm: () => Promise<void>;
-  };
 
   let {
     api,
@@ -94,14 +89,12 @@
     return `sh ~/Downloads/${file}`;
   });
 
-  const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
-
   onMount(async () => {
     try {
       status = await api(tlsStatus, '/api/tls');
       address = status.serverAddress;
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('desktop_setup_certificate_load_error');
+      failure = errorText(error);
     }
   });
 </script>
@@ -135,7 +128,7 @@
       <Fingerprint label={t('thumbprint_sha_1')} value={status.certificate.thumbprint} />
       <Fingerprint label={t('fingerprint_sha_256')} value={status.certificate.fingerprint256} />
     </div>
-    <p class="hint">{t('valid_until', { value1: day(status.certificate.notAfter) })}</p>
+    <p class="hint">{t('valid_until', { value1: longDay(status.certificate.notAfter) })}</p>
 
     {#if target}
       <h2>{t('hosts_file')}</h2>
@@ -152,7 +145,7 @@
           {#if addressError}
             <button class="primary" type="button" disabled>{t('download_setup_script')}</button>
           {:else}
-            <a class="download" href={script} download>{t('download_setup_script')}</a>
+            <a class="primary" href={script} download>{t('download_setup_script')}</a>
           {/if}
           <button
             class="advanced-toggle"
@@ -235,13 +228,7 @@
 
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .hint {
     color: var(--muted);
@@ -252,10 +239,6 @@
   }
   .hint.failed {
     color: var(--alarm);
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
   }
 
   label.check {
@@ -269,25 +252,6 @@
     border-color: #ff6b57;
   }
 
-  a.download {
-    display: inline-block;
-    padding: 0.65rem 1.4rem;
-    border-radius: 10px;
-    background: var(--orange);
-    box-shadow: 0 3px 0 var(--orange-deep);
-    font-weight: 800;
-    font-size: 0.875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    text-decoration: none;
-  }
-  a.download:hover {
-    background: #f06a1e;
-  }
-  a.download:active {
-    transform: translateY(2px);
-    box-shadow: 0 1px 0 var(--orange-deep);
-  }
   .setup-actions {
     display: flex;
     flex-wrap: wrap;

@@ -70,9 +70,6 @@ export type CompanionStep = z.infer<typeof companionStep>;
 export type CompanionAdminStatus = z.infer<typeof companionAdminStatus>;
 export type JavaMemory = z.infer<typeof javaMemory>;
 
-export const day = (iso: string) =>
-  new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-
 export function megabytes(bytes: number) {
   return bytes >= 1_000_000_000
     ? `${Math.round(bytes / 100_000_000) / 10} GB`

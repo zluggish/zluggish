@@ -7,8 +7,7 @@
     "path": "/api/push/fcm/:type/:token",
     "body": "",
     "mode": "text",
-    "status": 500,
-    "authenticated": false
+    "status": 500
   },
   {
     "methods": [
@@ -17,8 +16,7 @@
     "path": "/api/push/fcm/:type/:token/enables",
     "body": "",
     "mode": "text",
-    "status": 500,
-    "authenticated": false
+    "status": 500
   },
   {
     "methods": [
@@ -30,8 +28,7 @@
       "result": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -40,8 +37,7 @@
     "path": "/api/campaign/profile/campaigns",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -50,8 +46,7 @@
     "path": "/api/announcements/active",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -60,8 +55,7 @@
     "path": "/api/recommendation/profile",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -70,8 +64,7 @@
     "path": "/api/recommendations/recommendation",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -80,8 +73,7 @@
     "path": "/api/subscription/plan",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -90,8 +82,7 @@
     "path": "/api/quest/quests/all-quests",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -100,8 +91,7 @@
     "path": "/api/quest/quests/my-quests",
     "body": [],
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -112,8 +102,7 @@
       "activity": null
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -126,8 +115,7 @@
       "url": "https://secure.zwift.com/auth/"
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -139,8 +127,7 @@
       "version": "1.267.0"
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -151,8 +138,7 @@
       "baseUrl": "https://us-or-rly101.zwift.com/relay"
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -164,8 +150,7 @@
       "results": []
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -177,8 +162,7 @@
       "results": []
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -190,8 +174,7 @@
       "results": []
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -203,8 +186,7 @@
       "results": []
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -217,8 +199,7 @@
       "results": []
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -227,8 +208,7 @@
     "path": "/api/clubs/club/list/my-clubs.proto",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -237,8 +217,7 @@
     "path": "/api/campaign/proto/campaigns",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -247,8 +226,7 @@
     "path": "/api/campaign/proto/campaigns/completed",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -257,8 +235,7 @@
     "path": "/api/campaign/public/proto/campaigns/active",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -268,8 +245,7 @@
     "path": "/api/player-playbacks/player/settings",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -278,8 +254,7 @@
     "path": "/api/scoring/current",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -288,8 +263,7 @@
     "path": "/api/game-asset-patching-service/manifest",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -298,8 +272,7 @@
     "path": "/api/workout/progress",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -308,8 +281,7 @@
     "path": "/api/power-curve/power-profile/proto",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -318,8 +290,7 @@
     "path": "/api/coach/public/plan-settings",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -328,8 +299,7 @@
     "path": "/api/membership/profiles/me/feature-gate-access",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -338,8 +308,7 @@
     "path": "/api/analytics/event",
     "body": "",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -348,8 +317,7 @@
     "path": "/api/events/subgroups/register/:ev_sg_id",
     "body": "{\"registered\":true}",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -358,8 +326,7 @@
     "path": "/api/events/subgroups/invited_ride_sweepers/:ev_sg_id",
     "body": "[]",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -368,8 +335,7 @@
     "path": "/api/events/subgroups/invited_ride_leaders/:ev_sg_id",
     "body": "[]",
     "mode": "text",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -378,8 +344,7 @@
     "path": "/relay/race/event_starting_line/:event_id",
     "body": "",
     "mode": "text",
-    "status": 204,
-    "authenticated": false
+    "status": 204
   },
   {
     "methods": [
@@ -401,8 +366,7 @@
       "structuredEventsUrl": "https://us-or-rly101.zwift.com/api/actions-service/structured-events/batch"
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -413,8 +377,7 @@
       "success": true
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -425,8 +388,7 @@
       "success": true
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -437,8 +399,7 @@
       "success": true
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -451,8 +412,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -465,8 +425,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -479,8 +438,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -493,8 +451,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -507,8 +464,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -521,8 +477,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -535,8 +490,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -549,8 +503,7 @@
       "sandbox": false
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -561,8 +514,7 @@
       "status": "active"
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -573,8 +525,7 @@
       "entitled": true
     },
     "mode": "json",
-    "status": 200,
-    "authenticated": false
+    "status": 200
   },
   {
     "methods": [
@@ -583,7 +534,6 @@
     "path": "/api/achievement/category/:category_id",
     "body": "",
     "mode": "text",
-    "status": 404,
-    "authenticated": false
+    "status": 404
   }
 ]

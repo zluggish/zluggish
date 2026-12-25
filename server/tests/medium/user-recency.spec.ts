@@ -1,6 +1,5 @@
 import { Schema } from 'effect';
-import { ManagementService } from '#src/services/management.service';
-import { anonymousPost, mediumWeb } from '#tests/medium/support';
+import { administrator, anonymousPost, mediumWeb } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -20,18 +19,7 @@ const listed = Schema.Struct({
 
 await test('the user list shows when each user last signed in and last rode', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'Owen',
-      last_name: 'Owner',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f, { first_name: 'Owen', last_name: 'Owner' });
   const rider = await f.accounts.create('Olle Berg', 'test-password', 'olle');
   const admin = mediumWeb(f, owner);
 

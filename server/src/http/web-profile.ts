@@ -12,7 +12,6 @@ import { effectRoutes } from '#src/http/effect';
 import { SettingsService } from '#src/services/settings.service';
 import { Effect, Schema } from 'effect';
 import { Strict, withDefault } from '#src/schema';
-import { DownloadFile } from '#src/enum';
 import type { Hono, Context } from 'hono';
 import { ApplicationError } from '#src/errors';
 import { importFilenameSchema } from '#src/dtos/profile-import.dto';
@@ -98,7 +97,7 @@ export function webProfileRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       const { user } = context(c);
 
       return c.json({
-        filenames: yield* Effect.filter(Object.values(DownloadFile), (name) =>
+        filenames: yield* Effect.filter(Object.values(importFilenameSchema.enums), (name) =>
           documentsService.has(user.player_id, name),
         ),
       });
@@ -109,7 +108,7 @@ export function webProfileRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       const documentsService = yield* DocumentsService;
 
       const { user } = context(c);
-      const filename = Schema.decodeUnknownSync(Schema.Enum(DownloadFile))(c.req.param('filename'));
+      const filename = Schema.decodeUnknownSync(importFilenameSchema)(c.req.param('filename'));
       const data = yield* documentsService.get(user.player_id, filename);
 
       if (!data) {

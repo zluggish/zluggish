@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 const tokens: Tokens = {
   oauth1: { oauth_token: 'test', oauth_token_secret: 'secret', domain: 'garmin.com' },
@@ -127,18 +128,14 @@ await test('the job runner finishes admitted work at close and admits nothing af
   );
   f.accounts.repositories.jobsRepository.enqueue('retention', {});
   f.effects.runSync(jobs.start());
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+  await setImmediate();
   assert.equal(runs, 1);
   const closing = f.effects.runPromise(jobs.close());
   f.accounts.repositories.jobsRepository.enqueue('retention', {});
   gate.resolve();
   await closing;
   f.effects.runSync(jobs.start());
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+  await setImmediate();
   assert.equal(runs, 1);
   assert.deepEqual(
     f.accounts.repositories.jobsRepository.list('retention').map((job) => job.state),
@@ -194,9 +191,8 @@ await test('browser continuation requires the same session and current identity 
   const f = await mediumFixture(t);
   const opened = f.sessions.open();
   const identity = f.accounts.identityOf(f.rider);
-  f.sessions.transition(opened.session, { type: 'login', identity });
-  f.sessions.transition(opened.session, { type: 'clear-selection' });
-  assert.equal(opened.session.selected, false);
+  f.sessions.select(opened.session, identity);
+  assert.equal(opened.session.selected, true);
   assert.equal(opened.session.identity, identity);
   assert.equal(f.sessions.current(opened.id, opened.session, identity), true);
   await f.accounts.changePassword(f.rider.player_id, 'changed');

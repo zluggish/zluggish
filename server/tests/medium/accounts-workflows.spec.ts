@@ -1,5 +1,4 @@
-import { ManagementService } from '#src/services/management.service';
-import { responseStatus, inputValue, launcherProps } from '#tests/support/html';
+import { inputValue, launcherProps, responseStatus, responseText } from '#tests/support/html';
 import { createGameApp } from '#src/http/app';
 import { migrateAccounts } from '#src/migrations/accounts';
 import { LoginRequestSchema, LoginResponseSchema } from '#src/protocol/generated/login_pb';
@@ -11,7 +10,7 @@ import { AssetFiles } from '#src/repositories/files.repository';
 import { ImportsService } from '#src/services/profile-import.service';
 import { ANONYMOUS_SESSIONS_PER_PEER } from '#src/services/browser-session.service';
 import { worldTime } from '#src/world/state';
-import { mediumBrowser, mediumFixture } from '#tests/medium/support';
+import { administrator, launcherBrowser, mediumBrowser, mediumFixture } from '#tests/medium/support';
 import { pythonFixtures } from '#tests/support/python';
 import { runtimeFixture } from '#tests/support/runtime';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
@@ -21,52 +20,9 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Schema } from 'effect';
 
-function browser(app: ReturnType<typeof createGameApp>) {
-  const jar = new Map<string, string>();
-  let csrf = '';
-
-  const client = {
-    jar,
-    async request(path: string, init: RequestInit = {}) {
-      const headers = new Headers(init.headers);
-      headers.set('Cookie', Array.from(jar, ([name, value]) => `${name}=${value}`).join('; '));
-      const response = await app.request(path, { ...init, headers });
-
-      for (const set of response.headers.getSetCookie()) {
-        const pair = set.split(';', 1)[0] ?? '';
-        const name = pair.slice(0, pair.indexOf('='));
-        const value = pair.slice(pair.indexOf('=') + 1);
-
-        if (value && !/max-age=0/i.test(set)) {
-          jar.set(name, value);
-        } else {
-          jar.delete(name);
-        }
-      }
-
-      return response;
-    },
-    async form(path: string, fields: Record<string, string>) {
-      return client.request(path, {
-        method: 'POST',
-        body: new URLSearchParams({ ...fields, csrf_token: csrf }),
-      });
-    },
-    async picker() {
-      const response = await client.request('/login/');
-      const text = await response.text();
-      csrf = inputValue(text, 'csrf_token') ?? '';
-
-      return text;
-    },
-  };
-
-  return client;
-}
-
 await test('empty game app directs the operator to web setup and cannot register riders', async (t) => {
   const f = runtimeFixture(t);
-  const client = browser(f.app);
+  const client = launcherBrowser(f.app);
   const picker = await client.request('/login/');
   assert.equal(picker.status, 200);
   assert.match(await picker.text(), /No users are available\. Ask the administrator to create a user in the web app\./);
@@ -88,18 +44,8 @@ await test('empty game app directs the operator to web setup and cannot register
   }
 
   assert.equal(await responseStatus(client.request('/api/users', { method: 'POST' })), 403);
-  const service = f.effects.runSync(ManagementService);
-  await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'alex',
-      first_name: 'Alex',
-      last_name: 'Rider',
-      password: 'owner-password',
-    }),
-  );
-  await client.picker();
+  await administrator(f, { username: 'alex', first_name: 'Alex', password: 'owner-password' });
+  await client.request('/login/');
   const login = await client.form('/login/', { player_id: '1', step: 'password', password: 'owner-password' });
   assert.equal(login.status, 302);
   assert.equal(await responseStatus(client.request('/api/profiles/me')), 200);
@@ -110,8 +56,8 @@ await test('choosing a rider asks for the password unless this computer remember
   const rider = await f.accounts.create('Alex Rider', 'first');
   const remembered = `zluggish_remember_${rider.player_id}`;
   const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
-  const client = browser(f.app);
-  const picker = await client.picker();
+  const client = launcherBrowser(f.app);
+  const picker = await responseText(client.request('/login/'));
   assert.equal(inputValue(picker, 'password'), undefined);
 
   const step = await client.form('/login/', { player_id: String(rider.player_id) });
@@ -150,7 +96,7 @@ await test('choosing a rider asks for the password unless this computer remember
   assert.equal(forgotten.status, 302);
   assert.equal(client.jar.has(remembered), false);
 
-  await client.picker();
+  await client.request('/login/');
 
   const right = await client.form('/login/', {
     player_id: String(rider.player_id),
@@ -163,7 +109,7 @@ await test('choosing a rider asks for the password unless this computer remember
   assert.ok(client.jar.get(remembered));
   assert.ok(!client.jar.get(remembered)?.includes('first'));
 
-  await client.picker();
+  await client.request('/login/');
   const again = await client.form('/login/', { player_id: String(rider.player_id) });
   assert.equal(again.status, 302);
 
@@ -174,7 +120,7 @@ await test('choosing a rider asks for the password unless this computer remember
   assert.equal(f.sessions.remembered(`${f.accounts.identityOf(rider)}|forged`, rider.player_id), null);
 
   await f.accounts.changePassword(rider.player_id, 'changed');
-  await client.picker();
+  await client.request('/login/');
   const revoked = await client.form('/login/', { player_id: String(rider.player_id) });
   assert.equal(revoked.status, 200);
   assert.match(await revoked.text(), /name="password"/);
@@ -185,8 +131,8 @@ await test('choosing a rider without a password fails on the rider list', async 
   const rider = await f.accounts.create('Legacy Rider', 'test-password');
   f.accounts.db.prepare('UPDATE user SET pass_hash=NULL WHERE player_id=?').run(rider.player_id);
   const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
-  const client = browser(f.app);
-  await client.picker();
+  const client = launcherBrowser(f.app);
+  await client.request('/login/');
 
   const chosen = await client.form('/login/', { player_id: String(rider.player_id) });
   const html = await chosen.text();
@@ -249,14 +195,14 @@ await test('distinct riders launch and refresh independently; password change re
   const f = runtimeFixture(t);
   const a = await f.accounts.create('Alex Rider', 'first');
   const b = await f.accounts.create('Alex Rider', 'test-password');
-  const one = browser(f.app);
-  const two = browser(f.app);
+  const one = launcherBrowser(f.app);
+  const two = launcherBrowser(f.app);
 
   for (const [client, user, password] of [
     [one, a, 'first'],
     [two, b, 'test-password'],
-  ] satisfies Array<[ReturnType<typeof browser>, typeof a, string]>) {
-    await client.picker();
+  ] satisfies Array<[ReturnType<typeof launcherBrowser>, typeof a, string]>) {
+    await client.request('/login/');
 
     const response5 = await client.form('/login/', {
       player_id: String(user.player_id),
@@ -305,7 +251,7 @@ await test('folder collisions, failed duplicate username and unsafe names preser
   assert.equal(user.player_id, 8);
   await assert.rejects(f.accounts.create('Duplicate', 'test-password', user.username));
   assert.equal(existsSync(resolve(f.accounts.storage, '9')), false);
-  const html = await browser(f.app).picker();
+  const html = await responseText(launcherBrowser(f.app).request('/login/'));
   assert.match(html, /&lt;script(?:&gt;|>)/);
   assert.ok(!html.includes('<script>evil'));
 });
@@ -321,8 +267,8 @@ await test('active riders cannot launch twice or replace their profile', async (
       worldTime: worldTime(),
     }),
   );
-  const client = browser(f.app);
-  await client.picker();
+  const client = launcherBrowser(f.app);
+  await client.request('/login/');
   await client.form('/login/', { player_id: String(user.player_id), step: 'password', password: 'test-password' });
   const response7 = await client.request('/ride');
   assert.equal(response7.status, 409);
@@ -517,8 +463,8 @@ await test('anonymous API, asset, token and unknown-path traffic does not alloca
 
 await test('a full session store still lets the game sign in, refresh and log out', async (t) => {
   const f = await mediumFixture(t);
-  const launcher = browser(f.app);
-  await launcher.picker();
+  const launcher = launcherBrowser(f.app);
+  await launcher.request('/login/');
   const launcherSession = launcher.jar.get('zluggish_session');
   assert.ok(launcherSession);
 
@@ -625,8 +571,8 @@ await test('anonymous session buckets group IPv6 peers by /64 network', async (t
 await test('session capacity preserves pending sign-ins and authenticated browsers', async (t) => {
   const f = await mediumFixture(t);
   const signedIn = await mediumBrowser(f);
-  const pending = browser(f.app);
-  await pending.picker();
+  const pending = launcherBrowser(f.app);
+  await pending.request('/login/');
   const anonymous = f.sessions.open();
 
   while (f.sessions.browsers.size < 10_000) {
@@ -667,7 +613,7 @@ await test('session expiry is bounded, refreshes last use and checks requested s
     f.sessions.open();
   }
   const last = f.sessions.open();
-  f.sessions.transition(last.session, { type: 'login', identity: f.accounts.identityOf(f.rider) });
+  f.sessions.select(last.session, f.accounts.identityOf(f.rider));
   t.mock.timers.setTime(2000);
   assert.equal(f.sessions.open(refreshed.id).session, refreshed.session);
   t.mock.timers.setTime(1000 + 86_400_000);

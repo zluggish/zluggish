@@ -18,7 +18,13 @@ const types = new Map([
   ['.js', 'text/javascript'],
   ['.woff2', 'font/woff2'],
   ['.html', 'text/html; charset=utf-8'],
+  ['.xml', 'text/xml'],
+  ['.zwo', 'application/xml'],
 ]);
+
+export function contentType(path: string) {
+  return types.get(extname(path)) ?? 'application/octet-stream';
+}
 
 export function inside(root: string, path: string) {
   let target: string;
@@ -51,7 +57,7 @@ export function launcherAssetRoutes<E extends Env>(app: Hono<E>, runtime: Runtim
       }
 
       return yield* fileResponse(c, file, {
-        'Content-Type': types.get(extname(file)) ?? 'application/octet-stream',
+        'Content-Type': contentType(file),
         'Cache-Control': 'public, max-age=31536000, immutable',
       });
     }),
@@ -84,7 +90,7 @@ export function assetRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           return c.notFound();
         }
 
-        return yield* fileResponse(c, file, { 'Content-Type': types.get(extname(file)) ?? 'application/octet-stream' });
+        return yield* fileResponse(c, file, { 'Content-Type': contentType(file) });
       }),
     );
 

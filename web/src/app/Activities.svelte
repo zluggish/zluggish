@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { duration, hms, km } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { plainClick } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import ActivityChart, { chartSchema } from './ActivityChart.svelte';
@@ -163,25 +165,6 @@
 
     return groups;
   });
-
-  const km = (m: number) =>
-    t('km', {
-      value1: (m / 1000).toLocaleString([], { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    });
-
-  const clock = (ms: number) => {
-    const s = Math.round(ms / 1000);
-
-    return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  };
-
-  const hours = (ms: number) => {
-    const minutes = Math.round(ms / 60_000);
-
-    return minutes < 60
-      ? t('min', { value1: minutes })
-      : t('h_min', { value1: Math.floor(minutes / 60), value2: minutes % 60 });
-  };
 
   const speed = (a: Summary) =>
     a.avgSpeed > 0 ? a.avgSpeed : a.movingTimeInMs > 0 ? a.distanceInMeters / (a.movingTimeInMs / 1000) : 0;
@@ -348,7 +331,7 @@
         failures.push(
           t('provider_failure', {
             value1: services[provider],
-            value2: error instanceof Error ? error.message : t('activities_upload_start_error'),
+            value2: errorText(error),
           }),
         );
       }
@@ -372,7 +355,7 @@
       listFailure = '';
     } catch (error) {
       if (version === requestVersion) {
-        listFailure = error instanceof Error ? error.message : t('activities_list_load_error');
+        listFailure = errorText(error);
       }
     }
   }
@@ -396,7 +379,7 @@
         return;
       }
       detail = null;
-      failure = error instanceof Error ? error.message : t('activities_detail_load_error');
+      failure = errorText(error);
     }
   }
 
@@ -480,7 +463,7 @@
       await api(ignored, `/api/me/activities/${a.id}`, 'DELETE');
     } catch (error) {
       deleting = false;
-      deleteFailure = error instanceof Error && error.message ? error.message : t('activity_delete_error');
+      deleteFailure = errorText(error);
 
       return;
     }
@@ -701,8 +684,8 @@
             <h2 id="month-{month.key}">{month.label}</h2>
             <p class="totals">
               {month.activities.length}
-              {month.activities.length === 1 ? 'activity' : 'activities'}, {km(month.distance)}, {hours(
-                month.time,
+              {month.activities.length === 1 ? 'activity' : 'activities'}, {km(month.distance)}, {duration(
+                month.time / 60_000,
               )}{#if page > 0 || hasMore}
                 {t('page_scope_hint')}{/if}
             </p>
@@ -737,7 +720,7 @@
                   </span>
                   <span class="how">
                     <strong>{km(a.distanceInMeters)}</strong>
-                    <small>{clock(a.movingTimeInMs)}</small>
+                    <small>{hms(a.movingTimeInMs)}</small>
                   </span>
                 </a>
               </li>
@@ -801,7 +784,7 @@
             </div>
             <div>
               <dt>{t('moving_time')}</dt>
-              <dd>{clock(detail.movingTimeInMs)}</dd>
+              <dd>{hms(detail.movingTimeInMs)}</dd>
             </div>
             <div>
               <dt>{t('elevation_gain')}</dt>
@@ -839,7 +822,7 @@
           <div class="inset">
             <h3>{t('fit_file')}</h3>
             {#if detail.fit}
-              <a class="button primary" href="/api/me/activities/{detail.id}/fit" download>{t('download_fit_file')}</a>
+              <a class="primary" href="/api/me/activities/{detail.id}/fit" download>{t('download_fit_file')}</a>
             {:else}
               <p class="muted">{t('activities_detail_missing_fit')}</p>
             {/if}
@@ -947,41 +930,16 @@
     .bar::after {
       width: 100%;
       opacity: 0.6;
-      animation: none;
-    }
-    .question {
-      animation: none;
     }
   }
 
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
   .panel:focus {
     outline: none;
-  }
-  .narrow {
-    max-width: 34rem;
   }
   .plain {
     list-style: none;
     margin: 0;
     padding: 0;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
   }
 
   .pagination {
@@ -1181,25 +1139,6 @@
   .inset p {
     margin: 0 0 0.75rem;
   }
-  a.button {
-    display: inline-block;
-    padding: 0.65rem 1.4rem;
-    border-radius: 10px;
-    background: var(--orange);
-    box-shadow: 0 3px 0 var(--orange-deep);
-    font-size: 0.875rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    text-decoration: none;
-  }
-  a.button:hover {
-    background: #f06a1e;
-  }
-  a.button:active {
-    transform: translateY(2px);
-    box-shadow: 0 1px 0 var(--orange-deep);
-  }
 
   .images {
     display: grid;
@@ -1302,13 +1241,6 @@
   .choices button {
     margin: 0;
   }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
-  }
   .upload .toggle[aria-expanded='true'] {
     border-color: var(--line);
   }
@@ -1389,15 +1321,6 @@
   .chooser .note {
     margin: 0.75rem 0 0;
     font-size: 0.8125rem;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
 
   @media (max-width: 500px) {

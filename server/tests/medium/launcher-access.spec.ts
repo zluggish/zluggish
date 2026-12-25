@@ -1,7 +1,7 @@
 import { AccessGroupsService } from '#src/services/access-groups.service';
 import { ACCESS_PUBLIC_URL, ACCESS_WEB } from '#tests/support/access';
-import { mediumFixture } from '#tests/medium/support';
-import { inputValue, launcherProps, responseText, riderIds } from '#tests/support/html';
+import { launcherBrowser, mediumFixture } from '#tests/medium/support';
+import { launcherProps, responseText, riderIds } from '#tests/support/html';
 import { t as translate } from '#src/i18n/index';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
@@ -24,39 +24,16 @@ async function fixture(t: TestContext, access = true) {
   f.effects.runSync(service.addRider(group, f.rider.player_id));
 
   const launcher = (email: string | null = ANNA, token = email === null ? null : service.deviceToken(email)) => {
-    let cookie = '';
-    let csrf = '';
+    const { jar, request, form } = launcherBrowser(f.app);
 
-    const headers = (init: HeadersInit = {}) => {
-      const result = new Headers(init);
-      result.set('Cookie', [cookie, token === null ? '' : `zluggish_access=${token}`].filter(Boolean).join('; '));
-
-      return result;
-    };
-
-    const request = async (path: string, init: RequestInit = {}) => {
-      const response = await f.app.request(path, { ...init, headers: headers(init.headers) });
-      cookie = response.headers.getSetCookie().at(-1)?.split(';', 1)[0] ?? cookie;
-      csrf = inputValue(await response.clone().text(), 'csrf_token') ?? csrf;
-
-      return response;
-    };
+    if (token !== null) {
+      jar.set('zluggish_access', token);
+    }
 
     const choose = (player: number, fields: Record<string, string> = {}, init: RequestInit = {}) =>
-      request('/login/', {
-        ...init,
-        method: 'POST',
-        body: new URLSearchParams({ csrf_token: csrf, player_id: String(player), ...fields }),
-      });
+      form('/login/', { player_id: String(player), ...fields }, init);
 
-    return {
-      request,
-      choose,
-      setCookie: (value: string) => {
-        cookie = value;
-      },
-      cookie: () => cookie,
-    };
+    return { jar, request, choose };
   };
 
   return { ...f, service, group, launcher, lines };
@@ -142,7 +119,7 @@ await test('choosing a rider outside the groups answers like an unknown rider on
   assert.deepEqual(outsidePage, launcherProps(unknown));
   assert.equal(outsidePage.message, translate('accounts_user_not_found'));
 
-  launcher.setCookie(`${launcher.cookie()}; zluggish_remember_${f.other.player_id}=${f.sessions.remember(f.other)}`);
+  launcher.jar.set(`zluggish_remember_${f.other.player_id}`, f.sessions.remember(f.other));
   const remembered = await launcher.choose(f.other.player_id);
   assert.equal(remembered.status, 200);
   assert.equal(launcherProps(await remembered.text()).message, translate('accounts_user_not_found'));
@@ -157,7 +134,7 @@ await test('an unidentified POST gets 401 and signs nobody in', async (t) => {
   const identified = f.launcher();
   await identified.request('/login/');
   const anonymous = f.launcher(null);
-  anonymous.setCookie(identified.cookie());
+  anonymous.jar.set('zluggish_session', identified.jar.get('zluggish_session') ?? '');
 
   const response = await anonymous.choose(
     f.rider.player_id,

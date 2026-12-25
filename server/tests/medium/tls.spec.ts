@@ -5,10 +5,9 @@ import { CertificateRepository } from '#src/repositories/certificate.repository'
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { openRuntime } from '#src/runtime';
 import { legacyDatabase } from '#tests/support/legacy';
-import { ManagementService } from '#src/services/management.service';
 import { TlsService, legacyCertificateThumbprint, zwiftHostNames } from '#src/services/tls.service';
 import { createWebApp } from '#src/http/web-app';
-import { mediumWeb } from '#tests/medium/support';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import { responseJson, responseText, responseStatus } from '#tests/support/html';
 import assert from 'node:assert/strict';
@@ -17,21 +16,6 @@ import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-
-async function administrator(f: ReturnType<typeof runtimeFixture>) {
-  const service = f.effects.runSync(ManagementService);
-
-  return f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-}
 
 await test('a server without riders generates its own certificate on first start', async (t) => {
   const f = runtimeFixture(t);
@@ -104,7 +88,7 @@ await test('an explicitly supplied shared certificate still warns and cannot be 
   );
   assert.match(await responseText(f.app.request('/login/')), /shared Zwift certificate, whose private key is public/);
 
-  const owner = await administrator(f);
+  const { owner } = await administrator(f);
   const web = mediumWeb(f, owner);
   const status = await responseJson(web.request('/api/tls'));
   assert.equal(status.mode, 'legacy');
@@ -120,9 +104,35 @@ await test('an explicitly supplied shared certificate still warns and cannot be 
   assert.doesNotMatch(await responseText(f.app.request('/login/')), /shared Zwift certificate/);
 });
 
+await test('a certificate with an unusual PEM label gets a separate answer for each client', async (t) => {
+  const material = await new CertificateRepository().create({ serverId: '0123456789ab', years: 5, now: new Date() });
+  const cert = material.cert.replaceAll(' CERTIFICATE-----', ' X509 CERTIFICATE-----');
+  t.mock.method(CertificateRepository.prototype, 'read', () => ({ ...material, cert }));
+
+  const f = runtimeFixture(t);
+  const { owner } = await administrator(f);
+  const web = mediumWeb(f, owner);
+
+  for (const [response, message] of [
+    [web.request('/api/tls/certificate'), 'This server has no certificate to install.'],
+    [
+      web.request('/api/manage/companion/app', 'PUT', Buffer.from('apk')),
+      'The server certificate contains no PEM certificate.',
+    ],
+    [
+      web.request('/api/manage/zwift-android/uploads', 'POST', { name: 'zwift.apkm', size: 1 }),
+      'The server certificate is not ready. Restart the server and try again.',
+    ],
+  ] as const) {
+    const refused = await response;
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { message });
+  }
+});
+
 await test('riders download the certificate and setup scripts, and only administrators rotate it', async (t) => {
   const f = runtimeFixture(t);
-  const owner = await administrator(f);
+  const { owner } = await administrator(f);
   const rider = await f.accounts.create('Regular Rider', 'test-password', 'rider');
   const admin = mediumWeb(f, owner);
   const web = mediumWeb(f, rider);

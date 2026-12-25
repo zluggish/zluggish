@@ -1,11 +1,8 @@
-import { ActivitySchema } from '#src/protocol/generated/activity_pb';
-import { ActivitiesService } from '#src/services/activities.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { JobsService } from '#src/services/jobs.service';
 import { kondisPolling, UploadsService } from '#src/services/uploads.service';
-import { binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import { completedActivity, mediumFixture, mediumWeb } from '#tests/medium/support';
 import { responseStatus } from '#tests/support/html';
-import { create } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { TestContext } from 'node:test';
@@ -21,31 +18,6 @@ const base = 'https://kondis.example/app';
 type Fixture = Awaited<ReturnType<typeof mediumFixture>>;
 
 type Call = { url: string; method: string; headers: Headers; body: unknown };
-
-async function completed(f: Fixture, name = 'Watopia loop') {
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name,
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
-
-  return id;
-}
 
 function connect(f: Fixture) {
   f.effects.runSync(ConnectionsService.use((service) => service.save(f.rider.player_id, 'kondis', [base, key])));
@@ -115,7 +87,7 @@ await test('kondis: a new upload sends the FIT with a stable external id and lin
   connect(f);
   const { calls } = kondis(t, [queued], [upload('processing'), upload('parsed', { activityId: 'act-9' })]);
 
-  const id = await completed(f);
+  const id = await completedActivity(f, { name: 'Watopia loop' });
   await drain(f);
 
   const sent = calls[0]!;
@@ -156,7 +128,7 @@ for (const status of ['parsed', 'duplicate']) {
     connect(f);
     const { calls } = kondis(t, [upload(status, { activityId: 'act-9', queued: false })], []);
 
-    const id = await completed(f);
+    const id = await completedActivity(f);
     await drain(f);
     await f.effects.runPromise(UploadsService.use((service) => service.request(f.rider.player_id, id, 'kondis', true)));
 
@@ -173,7 +145,7 @@ await test('kondis: a long activity name is cut to 200 characters', async (t) =>
   const f = await mediumFixture(t);
   connect(f);
   const { calls } = kondis(t, [upload('parsed', { activityId: 'act-9' })], []);
-  await completed(f, ` ${'x'.repeat(250)}`);
+  await completedActivity(f, { name: ` ${'x'.repeat(250)}` });
   await drain(f);
 
   const last = calls.at(-1)?.body;
@@ -193,7 +165,7 @@ for (const [status, authenticate, code] of [
     const headers: Record<string, string> = authenticate ? { 'WWW-Authenticate': authenticate } : {};
     const { calls } = kondis(t, [() => Promise.resolve(Response.json({ error: 'no' }, { status, headers }))], []);
 
-    const id = await completed(f);
+    const id = await completedActivity(f);
     await drain(f);
 
     assert.equal(delivery(f, id)?.state, 'failed');
@@ -217,7 +189,7 @@ for (const [outcome, answer] of [
     connect(f);
     const { calls, fetch } = kondis(t, [answer, upload('parsed', { activityId: 'act-9', queued: false })], []);
 
-    const id = await completed(f);
+    const id = await completedActivity(f);
     await drain(f);
     await drain(f);
 
@@ -238,7 +210,7 @@ await test('kondis: an upload still processing after the last poll is sent with 
   connect(f);
   const { calls } = kondis(t, [queued], [upload('queued')]);
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   await drain(f);
 
   assert.equal(calls.length, 3);
@@ -256,7 +228,7 @@ await test('kondis: an unreachable status lookup still counts as sent', async (t
   connect(f);
   kondis(t, [queued], [() => Promise.resolve(new Response(null, { status: 502 }))]);
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   await drain(f);
 
   assert.equal(delivery(f, id)?.state, 'sent');
@@ -273,7 +245,7 @@ await test('kondis: a failed status fails the delivery, and each retry after it 
     [upload('failed', { error: 'The FIT file\nhas no records' }), upload('parsed', { activityId: 'act-9' })],
   );
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   await drain(f);
 
   assert.equal(delivery(f, id)?.state, 'failed');
@@ -310,7 +282,7 @@ await test('kondis: uploading again after a recovered failure keeps the external
     [],
   );
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   await drain(f);
   await f.effects.runPromise(UploadsService.use((service) => service.retry(f.rider.player_id)));
   assert.equal(delivery(f, id)?.state, 'sent');
@@ -328,7 +300,7 @@ await test('kondis: turning uploads off leaves activities alone', async (t) => {
   const { fetch } = kondis(t, [queued], []);
   f.accounts.repositories.settingsRepository.save(f.rider.player_id, { 'uploads.kondis.enabled': false });
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   await drain(f);
 
   assert.equal(fetch.mock.callCount(), 0);

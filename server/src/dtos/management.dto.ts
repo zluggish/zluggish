@@ -63,14 +63,6 @@ export const deleteUserRequest = Strict({
   username: Schema.String,
 });
 
-export const editUserRequest = Strict({
-  revision: Schema.Int.check(Schema.isGreaterThan(0)),
-  operation: Schema.String.check(Schema.isUUID()),
-  username: loginName,
-  first_name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(50)),
-  last_name: Schema.Trim.check(Schema.isMaxLength(50)),
-});
-
 export const ownProfileRequest = Strict({
   revision: Schema.Int.check(Schema.isGreaterThan(0)),
   operation: Schema.String.check(Schema.isUUID()),

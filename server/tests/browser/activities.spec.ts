@@ -112,6 +112,13 @@ await test('the workout chart selects the segment under the pointer and steps wi
   }
 });
 
+await test('distances and times are shown in kilometres and hours', async (t) => {
+  const page = await activitiesPage(t, 1300);
+  await page.getByText('3 activities, 3.0 km, 3 h 0 min').waitFor();
+  assert.equal(await page.locator('.headline dd').nth(1).innerText(), '1:00:00');
+  assert.equal(await page.locator('.workout .stats dd').nth(1).innerText(), '1 h 0 min');
+});
+
 await test('Back returns from a ride to the list on a narrow screen', async (t) => {
   const page = await activitiesPage(t, 390);
   await page.getByRole('link', { name: 'All activities' }).click();

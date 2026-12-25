@@ -1,4 +1,3 @@
-import { ActivitiesService } from '#src/services/activities.service';
 import { JobsService } from '#src/services/jobs.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
@@ -7,7 +6,14 @@ import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { UploadProvider } from '#src/enum';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
 import { UploadsService } from '#src/services/uploads.service';
-import { activityFolderOf, binary, deliver, mediumFixture, storeActivity } from '#tests/medium/support';
+import {
+  activityFolderOf,
+  completedActivity,
+  connectGarmin,
+  deliver,
+  mediumFixture,
+  storeActivity,
+} from '#tests/medium/support';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Garmin, GarminAuthError, GarminConnectionError, GarminHttpError } from 'garminconnect-js';
 import assert from 'node:assert/strict';
@@ -19,30 +25,6 @@ import { Schema } from 'effect';
 const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
 type Fixture = Awaited<ReturnType<typeof mediumFixture>>;
-
-async function completed(f: Awaited<ReturnType<typeof mediumFixture>>) {
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Delivered',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
-
-  return id;
-}
 
 const reset = () =>
   Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }));
@@ -57,7 +39,7 @@ for (const [outcome, response, state] of [
   await test(`a delivery with ${outcome} becomes ${state} and never sends twice on its own`, async (t) => {
     const f = await mediumFixture(t);
     f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
-    await completed(f);
+    await completedActivity(f);
     const sends = t.mock.method(globalThis, 'fetch', response);
     await f.effects.runPromise(JobsService.use((service) => service.drain()));
     assert.equal(
@@ -72,7 +54,7 @@ for (const [outcome, response, state] of [
 await test('a stop during each delivery state never sends a delivery twice', async (t) => {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
-  const id = await completed(f);
+  const id = await completedActivity(f);
   const sends = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
 
   f.accounts.db.prepare("UPDATE activity_upload SET state='sending', attempt='lost' WHERE activity_id=?").run(id);
@@ -103,7 +85,7 @@ await test('a stop during each delivery state never sends a delivery twice', asy
 await test('a rider uploads a finished activity on request, and uploads it again only when confirmed', async (t) => {
   const f = await mediumFixture(t);
   const player = f.rider.player_id;
-  const id = await completed(f);
+  const id = await completedActivity(f);
   const sends = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
   const uploads = f.effects.runSync(UploadsService);
 
@@ -135,7 +117,7 @@ await test('a rider uploads a finished activity on request, and uploads it again
 await test('finished activities without completion records upload, while unfinished activities stay blocked', async (t) => {
   const f = await mediumFixture(t);
   const player = f.rider.player_id;
-  const id = await completed(f);
+  const id = await completedActivity(f);
   f.accounts.db.prepare('DELETE FROM activity_completion WHERE activity_id=?').run(id);
   f.accounts.db.prepare('UPDATE activity SET end_date=? WHERE id=?').run(new Date().toISOString(), id);
   f.effects.runSync(DocumentsService.use((service) => service.put(player, 'runalyze_token.txt', 'token')));
@@ -167,7 +149,7 @@ await test('uploads.intervals.enabled off keeps the connection but stops finishe
 
   f.settings.save(player, { 'uploads.intervals.enabled': false });
   saveConnection();
-  await completed(f);
+  await completedActivity(f);
   const sends = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 200 })));
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
 
@@ -184,7 +166,7 @@ await test('uploads.intervals.enabled off keeps the connection but stops finishe
   f.settings.save(player, {});
   assert.ok(configured().includes('intervals'));
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
   f.accounts.repositories.uploadsRepository.insert(id, 'intervals');
   f.accounts.db.prepare("UPDATE activity_upload SET state='pending' WHERE provider='intervals'").run();
   f.settings.save(player, { 'uploads.intervals.enabled': false });
@@ -201,7 +183,7 @@ await test('a partial Zwift delivery keeps its remote activity and a retry uploa
   f.effects.runSync(ConnectionsService.use((service) => service.save(f.rider.player_id, 'zwift', ['user', 'pass'])));
   f.settings.save(f.rider.player_id, { 'uploads.zwift.enabled': true });
   t.mock.method(ZwiftRepository.prototype, 'officialLogin', () => Promise.resolve('token'));
-  await completed(f);
+  await completedActivity(f);
   const calls: Array<string> = [];
   let uploads = 0;
 
@@ -242,7 +224,7 @@ await test('deleting every FIT export breaks neither details, charts nor deliver
 
     return new Response(null, { status: 200 });
   });
-  const id = await completed(f);
+  const id = await completedActivity(f);
   const folder = activityFolderOf(f, id);
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
   assert.deepEqual(readdirSync(folder).toSorted(), ['activity.fit', 'chart.json']);
@@ -440,31 +422,7 @@ for (const [error, expected] of [
 ] as const) {
   await test(`garmin: ${error.message} becomes ${expected}`, async (t) => {
     const f = await mediumFixture(t);
-    const tokens = { oauth_token: 't', oauth_token_secret: 's' };
-    f.effects.runSync(
-      DocumentsService.use((service) =>
-        service.put(f.rider.player_id, 'garth/oauth1_token.json', JSON.stringify(tokens)),
-      ),
-    );
-    f.effects.runSync(
-      DocumentsService.use((service) =>
-        service.put(
-          f.rider.player_id,
-          'garth/oauth2_token.json',
-          JSON.stringify({
-            scope: '',
-            jti: '',
-            token_type: 'Bearer',
-            access_token: 'a',
-            refresh_token: 'r',
-            expires_in: 3600,
-            refresh_token_expires_in: 7200,
-            expires_at: 9_999_999_999,
-            refresh_token_expires_at: 9_999_999_999,
-          }),
-        ),
-      ),
-    );
+    connectGarmin(f);
     t.mock.method(Garmin.prototype, 'importActivity', () => Promise.reject(error));
     assert.equal(await outcome(f, 'garmin'), expected);
   });

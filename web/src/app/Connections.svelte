@@ -1,37 +1,22 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import { onMount } from 'svelte';
   import TextField from './TextField.svelte';
   import { z } from 'zod';
   import { ignored } from '../lib/api';
   import type { Api } from '../lib/api';
+  import type { Preferences } from './schemas';
 
   let {
     api,
-    stravaMethod = $bindable(),
-    garminPhotos = $bindable(),
-    garminDevice = $bindable(),
-    intervalsUpload = $bindable(),
-    kondisUpload = $bindable(),
-    bridgeFolder = $bindable(),
+    prefs = $bindable(),
     saved,
     save,
   }: {
     api: Api;
-    stravaMethod: string;
-    garminPhotos: boolean;
-    garminDevice: boolean;
-    intervalsUpload: boolean;
-    kondisUpload: boolean;
-    bridgeFolder: string;
-    saved: {
-      stravaMethod: string;
-      garminPhotos: boolean;
-      garminDevice: boolean;
-      intervalsUpload: boolean;
-      kondisUpload: boolean;
-      bridgeFolder: string;
-    };
+    prefs: Preferences;
+    saved: Preferences;
     save: () => Promise<void>;
   } = $props();
 
@@ -109,7 +94,7 @@
       garminDevices = await api(garminDevicesSchema, '/api/me/connections/garmin/device');
     } catch (error) {
       garminDevices = null;
-      deviceFailure = error instanceof Error ? error.message : t('request_error');
+      deviceFailure = errorText(error);
     }
   }
 
@@ -225,7 +210,7 @@
       await load();
     } catch (error) {
       failed = true;
-      message = error instanceof Error ? error.message : t('connection_save_error');
+      message = errorText(error);
     } finally {
       busy = false;
     }
@@ -245,7 +230,7 @@
     open = null;
     removing = null;
     message = '';
-    bridgeFolder = saved.bridgeFolder;
+    prefs.bridgeFolder = saved.bridgeFolder;
   }
 
   $effect(() => {
@@ -622,14 +607,14 @@
         <label for="strava-method">{t('upload_method')}</label>
         <select
           id="strava-method"
-          bind:value={stravaMethod}
+          bind:value={prefs.stravaMethod}
           disabled={busy}
-          onchange={() => saveSetting(() => (stravaMethod = saved.stravaMethod), t('upload_method_saved'))}
+          onchange={() => saveSetting(() => (prefs.stravaMethod = saved.stravaMethod), t('upload_method_saved'))}
         >
           <option value="paid">{t('strava_api_application')}</option>
           <option value="free">{t('browser_session_cookie')}</option>
         </select>
-        {#if stravaMethod === 'paid'}
+        {#if prefs.stravaMethod === 'paid'}
           {@render credentials('strava')}
           <p class="muted">{t('connections_strava_callback_hint')}</p>
           <div class="actions">
@@ -728,9 +713,10 @@
         <label class="check"
           ><input
             type="checkbox"
-            bind:checked={garminPhotos}
+            bind:checked={prefs.garminPhotos}
             disabled={busy}
-            onchange={() => saveSetting(() => (garminPhotos = saved.garminPhotos), t('garmin_photos_setting_saved'))}
+            onchange={() =>
+              saveSetting(() => (prefs.garminPhotos = saved.garminPhotos), t('garmin_photos_setting_saved'))}
           />
           {t('garmin_photos_enable')}</label
         >
@@ -748,14 +734,15 @@
         <label class="check"
           ><input
             type="checkbox"
-            bind:checked={garminDevice}
+            bind:checked={prefs.garminDevice}
             disabled={busy}
-            onchange={() => saveSetting(() => (garminDevice = saved.garminDevice), t('garmin_photos_setting_saved'))}
+            onchange={() =>
+              saveSetting(() => (prefs.garminDevice = saved.garminDevice), t('garmin_photos_setting_saved'))}
           />
           {t('garmin_device_enable')}</label
         >
         <p class="muted">{t('garmin_device_default')}</p>
-        {#if garminDevice}
+        {#if prefs.garminDevice}
           {#if garminDevices}
             <p class="muted">
               {t('garmin_device_description', { device: deviceName(garminDevices.device) })}
@@ -794,9 +781,9 @@
         <label class="check"
           ><input
             type="checkbox"
-            bind:checked={kondisUpload}
+            bind:checked={prefs.kondisUpload}
             disabled={busy}
-            onchange={() => saveSetting(() => (kondisUpload = saved.kondisUpload), t('intervals_upload_saved'))}
+            onchange={() => saveSetting(() => (prefs.kondisUpload = saved.kondisUpload), t('intervals_upload_saved'))}
           />
           {t('intervals_upload_activities')}</label
         >
@@ -810,9 +797,10 @@
         <label class="check"
           ><input
             type="checkbox"
-            bind:checked={intervalsUpload}
+            bind:checked={prefs.intervalsUpload}
             disabled={busy}
-            onchange={() => saveSetting(() => (intervalsUpload = saved.intervalsUpload), t('intervals_upload_saved'))}
+            onchange={() =>
+              saveSetting(() => (prefs.intervalsUpload = saved.intervalsUpload), t('intervals_upload_saved'))}
           />
           {t('intervals_upload_activities')}</label
         >
@@ -833,7 +821,7 @@
             });
           }}
         >
-          <TextField id="bridge-folder" label={t('export_folder')} bind:value={bridgeFolder} maxlength={500} />
+          <TextField id="bridge-folder" label={t('export_folder')} bind:value={prefs.bridgeFolder} maxlength={500} />
           <button disabled={busy}>{t('save_folder')}</button>
         </form>
         <div class="actions">
@@ -1173,21 +1161,6 @@
   .confirm button {
     margin: 0;
   }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
 
   .uploads {
     margin-top: 2rem;
@@ -1200,12 +1173,6 @@
     align-items: center;
     gap: 0.55rem;
     color: var(--text);
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .notice.failed {
-    color: var(--alarm);
   }
 
   @media (max-width: 500px) {
@@ -1224,12 +1191,6 @@
     }
     .body {
       padding: 0.25rem 1rem calc(1rem + env(safe-area-inset-bottom));
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    dialog.integration[open],
-    header .box svg {
-      animation: none;
     }
   }
 </style>

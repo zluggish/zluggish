@@ -21,6 +21,10 @@ export class DeliveryRefusedError extends Schema.TaggedError<DeliveryRefusedErro
   }
 }
 
+export function hasCode(error: unknown, code: string) {
+  return error instanceof Error && 'code' in error && error.code === code;
+}
+
 export function refused(status: number) {
   return status >= 400 && status < 500 && ![408, 425, 429].includes(status);
 }

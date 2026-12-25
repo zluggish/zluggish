@@ -1,4 +1,3 @@
-import { t } from '#src/i18n/index';
 import { XMLParser } from 'fast-xml-parser';
 import { Schema } from 'effect';
 
@@ -27,7 +26,7 @@ export type WorkoutSummary = {
 
 const MAX_DURATION_SECONDS = 604_800;
 const MAX_REPEATS = 1000;
-const ZONE_LIMITS = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
+export const ZONE_LIMITS = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
 const UNKNOWN_FRACTION = 0.55;
 
 const parser = new XMLParser({
@@ -138,7 +137,7 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
     return built;
   };
 
-  if ([t('warmup'), t('cooldown'), t('ramp')].includes(tag)) {
+  if (/^(?:Warmup|Cooldown|Ramp)$/.test(tag)) {
     const one = segment(
       num(attributes, '@_Duration'),
       num(attributes, '@_PowerLow') ?? 0,
@@ -234,14 +233,6 @@ function zoneOf(fraction: number, limits: ReadonlyArray<number>): number {
   return zone;
 }
 
-function limitsOf(limits: ReadonlyArray<number> | undefined): ReadonlyArray<number> {
-  if (!limits || limits.length !== 6 || limits.some((limit) => !(Number.isFinite(limit) && limit > 0))) {
-    return ZONE_LIMITS;
-  }
-
-  return limits.every((limit, index) => index === 0 || limit > (limits[index - 1] ?? 0)) ? limits : ZONE_LIMITS;
-}
-
 type SeriesStats = Pick<WorkoutSummary, 'avgFraction' | 'normalizedFraction' | 'variabilityIndex' | 'zoneSeconds'>;
 
 function summarizeSeries(series: Array<number>, limits: ReadonlyArray<number>): SeriesStats {
@@ -283,7 +274,7 @@ function summarizeSeries(series: Array<number>, limits: ReadonlyArray<number>): 
   };
 }
 
-export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>): WorkoutSummary | null {
+export function summarizeWorkout(zwo: string, zoneLimits: ReadonlyArray<number> = ZONE_LIMITS): WorkoutSummary | null {
   let document: unknown;
 
   try {
@@ -336,7 +327,7 @@ export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>
   }
 
   const name = children.find((node) => tagOf(node) === 'name');
-  const stats = summarizeSeries(seriesOf(segments), limitsOf(zoneLimits));
+  const stats = summarizeSeries(seriesOf(segments), zoneLimits);
 
   return {
     name: name ? textOf(name) : '',

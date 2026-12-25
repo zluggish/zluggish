@@ -1,72 +1,15 @@
-import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { GarminRepository } from '#src/repositories/garmin.repository';
 import { UploadsRepository } from '#src/repositories/uploads.repository';
-import { ActivitiesService } from '#src/services/activities.service';
 import { ConnectionsService } from '#src/services/connections.service';
-import { DocumentsService } from '#src/services/documents.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
-import { binary, mediumFixture } from '#tests/medium/support';
-import { create } from '@bufbuild/protobuf';
+import { completedActivity, connectGarmin, mediumFixture } from '#tests/medium/support';
 import { Garmin } from 'garminconnect-js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { Schema } from 'effect';
-
-const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
 type Fixture = Awaited<ReturnType<typeof mediumFixture>>;
-
-async function completed(f: Fixture) {
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Delivered',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Number }))(await response.json());
-
-  await f.effects.runPromise(
-    ActivitiesService.use((activities) => activities.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
-
-  return id;
-}
-
-async function connectGarmin(f: Fixture) {
-  for (const [name, tokens] of [
-    ['garth/oauth1_token.json', { oauth_token: 't', oauth_token_secret: 's' }],
-    [
-      'garth/oauth2_token.json',
-      {
-        scope: '',
-        jti: '',
-        token_type: 'Bearer',
-        access_token: 'a',
-        refresh_token: 'r',
-        expires_in: 3600,
-        refresh_token_expires_in: 7200,
-        expires_at: 9_999_999_999,
-        refresh_token_expires_at: 9_999_999_999,
-      },
-    ],
-  ] as const) {
-    await f.effects.runPromise(
-      DocumentsService.use((documents) => documents.put(f.rider.player_id, name, JSON.stringify(tokens))),
-    );
-  }
-}
 
 async function connectIntervals(f: Fixture) {
   await f.effects.runPromise(
@@ -114,7 +57,7 @@ for (const [title, provider, connect, answer, remoteId] of [
     const f = await mediumFixture(t);
     await connect(f);
     answer(t);
-    const id = await completed(f);
+    const id = await completedActivity(f);
 
     await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 
@@ -129,15 +72,7 @@ for (const [title, provider, connect, answer, remoteId] of [
 await test('garmin: a failure to save the remote id leaves the delivery sent', async (t) => {
   const f = await mediumFixture(t);
 
-  await f.effects.runPromise(
-    DocumentsService.use((documents) =>
-      documents.put(
-        f.rider.player_id,
-        'garth/oauth1_token.json',
-        JSON.stringify({ oauth_token: 't', oauth_token_secret: 's' }),
-      ),
-    ),
-  );
+  connectGarmin(f);
 
   t.mock.method(UploadsRepository.prototype, 'setRemote', () => {
     throw new Error('database is locked');
@@ -145,7 +80,7 @@ await test('garmin: a failure to save the remote id leaves the delivery sent', a
 
   t.mock.method(GarminRepository.prototype, 'uploadGarmin', () => Promise.resolve('777'));
 
-  const id = await completed(f);
+  const id = await completedActivity(f);
 
   await f.effects.runPromise(JobsService.use((jobs) => jobs.drain()));
 

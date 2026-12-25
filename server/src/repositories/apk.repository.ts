@@ -1,3 +1,4 @@
+import { hasCode } from '#src/errors';
 import { t } from '#src/i18n/index';
 import { packageRoot } from '#src/config/load';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
@@ -1045,7 +1046,7 @@ export class ApkRepository {
         try {
           return { path, source: await readFile(path, 'utf8') };
         } catch (error) {
-          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+          if (!hasCode(error, 'ENOENT')) {
             throw error;
           }
         }
@@ -1689,7 +1690,7 @@ export class ApkRepository {
     try {
       await rename(from, to);
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EXDEV')) {
+      if (!hasCode(error, 'EXDEV')) {
         throw error;
       }
       const staged = `${to}.${this.crypto.randomUUID()}.tmp`;

@@ -1,22 +1,15 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import { onMount } from 'svelte';
   import Avatar from '../components/Avatar.svelte';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { ago } from '../lib/ago';
   import type { Api } from '../lib/api';
-  import type { User } from './schemas';
+  import type { Confirmation, User } from './schemas';
   import { initials, label, photo } from './users';
   import { accessOverview } from './access';
   import type { AccessOverview } from './access';
-
-  type Confirmation = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    confirm: () => Promise<void>;
-  };
 
   let {
     api,
@@ -81,7 +74,7 @@
 
       return true;
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
 
       return false;
     } finally {
@@ -139,7 +132,7 @@
       overview = await api(accessOverview, '/api/manage/access');
       onoverview?.(overview);
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
     }
   });
 </script>

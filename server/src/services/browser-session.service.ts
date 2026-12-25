@@ -14,8 +14,6 @@ export interface BrowserSession {
   peer?: string | undefined;
 }
 
-type BrowserEvent = { type: 'login'; identity: string } | { type: 'clear-selection' };
-
 const identityPayload = Schema.Struct({
   session_cookie: Schema.String,
   exp: Schema.Number,
@@ -156,19 +154,9 @@ function openSessions(accounts: AccountsService['Service']) {
     }
   }
 
-  function transition(session: BrowserSession, event: BrowserEvent) {
-    switch (event.type) {
-      case 'login': {
-        session.identity = event.identity;
-        session.selected = true;
-        break;
-      }
-
-      case 'clear-selection': {
-        session.selected = false;
-        break;
-      }
-    }
+  function select(session: BrowserSession, identity: string) {
+    session.identity = identity;
+    session.selected = true;
   }
 
   function end(id: string) {
@@ -312,7 +300,7 @@ function openSessions(accounts: AccountsService['Service']) {
     peerBucket,
     accounts,
     open,
-    transition,
+    select,
     end,
     current,
     validCsrf,

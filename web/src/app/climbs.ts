@@ -13,11 +13,7 @@ export const climbSchema = z.object({
   strava: z.object({ watopia: z.number(), france: z.number() }).nullable(),
   category: categorySchema.nullable(),
   avgGradePct: z.number().nullable(),
-  maxGradePct: z.number().nullable(),
-  elevationLowM: z.number().nullable(),
-  elevationHighM: z.number().nullable(),
   profile: z.array(z.tuple([z.number(), z.number()])),
-  profileSource: z.enum(['imported', 'estimated']),
 });
 
 export type Climb = z.infer<typeof climbSchema>;
@@ -57,15 +53,3 @@ export const gradeBand = (gradePct: number): 'flat' | 'easy' | 'steady' | 'steep
 
   return 'steep';
 };
-
-export const clock = (ms: number): string => {
-  const s = Math.round(ms / 1000);
-  const seconds = String(s % 60).padStart(2, '0');
-
-  return s >= 3600
-    ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${seconds}`
-    : `${Math.floor(s / 60)}:${seconds}`;
-};
-
-export const day = (iso: string): string =>
-  new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });

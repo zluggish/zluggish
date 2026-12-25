@@ -382,15 +382,6 @@
     margin-top: 0.5rem;
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (max-width: 30rem) {
     .figure {
       font-size: 2.5rem;
@@ -398,12 +389,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .leg .fill {
-      transition: none;
-    }
     .leg .fill.sweep {
       width: 50%;
-      animation: none;
     }
   }
 </style>

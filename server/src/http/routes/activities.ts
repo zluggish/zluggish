@@ -17,7 +17,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput, PageLimit } from '#src/schema';
+import { decodeId, PageLimit } from '#src/schema';
 
 export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -133,12 +133,12 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         throw new HTTPException(404);
       }
 
-      const activity = yield* activitiesService.forViewer(
+      const activity = ActivitiesService.forViewer(
         yield* recordDataService.decode(ActivitySchema, row),
         user.player_id,
       );
 
-      const fitness = yield* activitiesService.fitnessVisible(activity, user.player_id);
+      const fitness = ActivitiesService.fitnessVisible(activity, user.player_id);
       const data = yield* activitiesService.companion(activity, fitness);
 
       const fileId = fitness ? yield* activitiesService.chartFile(activity.id) : null;
@@ -207,17 +207,12 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       if (
         !activity ||
-        !(yield* activitiesService.fitnessVisible(
-          yield* recordDataService.decode(ActivitySchema, activity),
-          user.player_id,
-        ))
+        !ActivitiesService.fitnessVisible(yield* recordDataService.decode(ActivitySchema, activity), user.player_id)
       ) {
         throw new HTTPException(404);
       }
 
-      const id = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-        c.req.param('fileId'),
-      );
+      const id = decodeId(c.req.param('fileId'));
 
       if (!(yield* activitiesService.findOwnedActivityFile(id, c.req.param('activityId')))) {
         throw new HTTPException(404);

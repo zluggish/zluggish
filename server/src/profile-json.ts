@@ -8,7 +8,7 @@ import {
   PropertyChangeSchema,
 } from '#src/protocol/generated/profile_pb';
 import { isFieldSet, toJson } from '@bufbuild/protobuf';
-import { Context, Layer, Schema } from 'effect';
+import { Schema } from 'effect';
 
 function attributes(items: Array<Attribute>) {
   const result: Record<string, string | number> = {};
@@ -30,7 +30,7 @@ function attributes(items: Array<Attribute>) {
   return result;
 }
 
-function profileAge(profile: PlayerProfile) {
+export function profileAge(profile: PlayerProfile) {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(profile.dob);
 
   if (!match) {
@@ -55,7 +55,7 @@ function profileAge(profile: PlayerProfile) {
   );
 }
 
-function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFrameName: string) {
+export function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFrameName: string) {
   const privacy = profile.privacyBits;
 
   const result = {
@@ -162,14 +162,4 @@ function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFra
   };
 
   return result;
-}
-
-export class ProfileJsonService extends Context.Service<ProfileJsonService, Record<never, never>>()(
-  'zluggish/ProfileJsonService',
-) {
-  static readonly layer = Layer.succeed(ProfileJsonService, {});
-
-  static readonly profileAge = profileAge;
-
-  static readonly companionProfile = companionProfile;
 }

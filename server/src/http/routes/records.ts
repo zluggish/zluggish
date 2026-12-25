@@ -32,7 +32,7 @@ import {
   SegmentRideStatsSchema,
 } from '#src/protocol/generated/segment-result_pb';
 import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
-import { course, WORLD_TIME_EPOCH_MS, worldTime } from '#src/world/state';
+import { attributeEnvelope, course, WORLD_TIME_EPOCH_MS, worldTime } from '#src/world/state';
 import { clearField, create, fromBinary, fromJsonString, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -85,9 +85,7 @@ const meetupFor = (id: bigint, player: number) =>
       return;
     }
 
-    const meetup = Schema.decodeUnknownSync(meetupAccessSchema)(
-      JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.json)),
-    );
+    const meetup = Schema.decodeUnknownSync(meetupAccessSchema)(JSON.parse(row.json));
 
     if (!meetupVisibleTo(meetup, player)) {
       throw new HTTPException(403);
@@ -120,12 +118,9 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       if (sender) {
         runtime.world.enqueue(
           create(WorldAttributeSchema, {
-            serverRealm: 1n,
+            ...attributeEnvelope(),
             waType: WA_TYPE.WAT_SR,
             payload: toBinary(SegmentResultSchema, result),
-            worldTimeBorn: worldTime(),
-            worldTimeExpire: worldTime() + 60_000n,
-            timestamp: BigInt(Date.now()) * 1000n,
           }),
           [...runtime.world.online].flatMap(([id, state]) =>
             id !== result.playerId && (course(sender) === course(state) || state.watchingRiderId === result.playerId)

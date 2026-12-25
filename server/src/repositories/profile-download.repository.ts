@@ -68,8 +68,10 @@ export class ProfileDownloadRepository {
             body: new URLSearchParams({ client_id: 'Zwift_Mobile_Link', refresh_token: tokens.refresh_token }),
             signal: AbortSignal.timeout(5000),
           });
-        } catch {
-          this.log.warn('import.logout_failed', 'Official import session logout failed');
+        } catch (error) {
+          this.log.warn('import.logout_failed', 'Official import session logout failed', {
+            error: error instanceof Error ? error : String(error),
+          });
         }
       }
     }

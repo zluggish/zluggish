@@ -50,6 +50,8 @@ export const NonNegativeInt = IntBetween(0);
 
 export const PositiveIntFromString = Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1));
 
+export const decodeId = Schema.decodeUnknownSync(PositiveIntFromString);
+
 export function FiniteAbove(minimum: number) {
   return Schema.Finite.check(Schema.isGreaterThan(minimum));
 }

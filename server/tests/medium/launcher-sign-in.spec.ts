@@ -1,7 +1,7 @@
 import { validateConfig } from '#src/config/index';
 import { createWebApp } from '#src/http/web-app';
 import { AccessGroupsService } from '#src/services/access-groups.service';
-import { mediumFixture } from '#tests/medium/support';
+import { launcherBrowser, mediumFixture } from '#tests/medium/support';
 import { ACCESS_AUDIENCE, ACCESS_PUBLIC_URL, ACCESS_TEAM, ACCESS_WEB } from '#tests/support/access';
 import { t as translate } from '#src/i18n/index';
 import { launcherProps, responseStatus, riderIds } from '#tests/support/html';
@@ -64,21 +64,7 @@ async function fixture(t: TestContext) {
   const web = createWebApp(f);
 
   const launcher = () => {
-    const jar = new Map<string, string>();
-
-    const request = async (path: string, headers: Record<string, string> = {}) => {
-      const response = await f.app.request(path, {
-        headers: { ...headers, Cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') },
-      });
-
-      for (const line of response.headers.getSetCookie()) {
-        const [pair = ''] = line.split(';', 1);
-        const index = pair.indexOf('=');
-        jar.set(pair.slice(0, index), pair.slice(index + 1));
-      }
-
-      return response;
-    };
+    const { jar, request } = launcherBrowser(f.app);
 
     const start = async () => {
       const response = await request('/login/access');

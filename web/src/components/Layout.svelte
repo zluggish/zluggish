@@ -178,20 +178,12 @@
           }}
         ></a>{/if}
       <h1>{title}</h1>
-    </header>{:else}<h1 class="hidden-heading">{title}</h1>{/if}
+    </header>{:else}<h1 class="visually-hidden">{title}</h1>{/if}
   <ConnectionBanner />
   {@render children()}
 </main>
 
 <style>
-  .hidden-heading {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .bar {
     display: flex;
     align-items: center;
@@ -256,11 +248,6 @@
   }
   :global(html:has(dialog.drawer[open])) {
     overflow: hidden;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .drawer {
-      transition: none;
-    }
   }
   .sidebar {
     position: fixed;

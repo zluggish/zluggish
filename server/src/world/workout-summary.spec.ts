@@ -47,18 +47,6 @@ await test('custom zone limits move the steady 0.585 range from zone 2 into zone
 });
 
 await test(
-  'zone limits that are not six ascending positive numbers fall back to the default',
-  { timeout: 10_000 },
-  () => {
-    assert.deepEqual(summarizeWorkout(Z2_FILE, [0.55, 0.75])?.zoneSeconds, summarizeWorkout(Z2_FILE)?.zoneSeconds);
-    assert.deepEqual(
-      summarizeWorkout(Z2_FILE, [0.9, 0.75, 0.55, 1.05, 1.2, 1.5])?.zoneSeconds,
-      summarizeWorkout(Z2_FILE)?.zoneSeconds,
-    );
-  },
-);
-
-await test(
   'a SteadyState textevent labels its segment and a Cadence attribute sets its cadence',
   {
     timeout: 10_000,

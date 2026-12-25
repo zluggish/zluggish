@@ -16,7 +16,14 @@ import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { Simulation } from '#src/world/simulation';
 import { worldTime } from '#src/world/state';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
-import { anonymousPost, binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import {
+  administrator,
+  anonymousPost,
+  binary,
+  completedActivity,
+  mediumFixture,
+  mediumWeb,
+} from '#tests/medium/support';
 import { ConnectionsService } from '#src/services/connections.service';
 import { AppReleasesService } from '#src/services/app-releases.service';
 import { runtimeFixture } from '#tests/support/runtime';
@@ -67,18 +74,7 @@ await test('requests without cookies allocate no web sessions, and anonymous wri
 
 await test('recent server logs are available only to administrators and are never cached', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f);
 
   const rider = await f.accounts.create('Regular Rider', 'test-password', 'rider');
   const url = '/api/manage/server/logs';
@@ -118,20 +114,7 @@ await test('login names match after Unicode normalization, and similar imported 
   assert.equal(f.accounts.byUsername('anna'), null);
   assert.equal(f.accounts.loginNameTaken('anna'), true);
 
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, opened } = await administrator(f);
   await assert.rejects(
     f.effects.runPromise(
       service.create(
@@ -155,18 +138,7 @@ await test('disabled and passwordless riders cost the same password work as othe
 
 await test('bot commands run only from the management area, once per operation', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { service, owner, opened } = await administrator(f);
 
   const simulation = new Simulation(f, () => 100);
   t.after(() => simulation.close());
@@ -175,7 +147,6 @@ await test('bot commands run only from the management area, once per operation',
   assert.equal(simulation.command(id, 'group'), 'Use the web app management area for server commands.');
   assert.equal(simulation.command(id, 'peloton 5'), 'Use the web app management area for server commands.');
 
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
   const sent: Array<string> = [];
 
   const dispatch = {
@@ -219,22 +190,9 @@ await test('bot commands run only from the management area, once per operation',
   );
 });
 
-await test('administrators can dispatch after the old confirmation deadline; retries dispatch only once', async (t) => {
+await test('a retried server operation dispatches only once', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, opened } = await administrator(f);
   let reloads = 0;
 
   const dispatch = {
@@ -248,15 +206,8 @@ await test('administrators can dispatch after the old confirmation deadline; ret
 
   const input = { operation: crypto.randomUUID() };
 
-  const lapse = () => {
-    opened.session.confirmedUntil = 0;
-
-    return Promise.resolve();
-  };
-
-  const result = await f.effects.runPromise(service.serverOperation(opened.id, 'reload-bots', input, lapse, dispatch));
+  const result = await f.effects.runPromise(service.serverOperation(opened.id, 'reload-bots', input, flush, dispatch));
   assert.equal(result.ok, true);
-  opened.session.confirmedUntil = Date.now() + 900_000;
   const retry = await f.effects.runPromise(service.serverOperation(opened.id, 'reload-bots', input, flush, dispatch));
   assert.equal(retry.ok, true);
   assert.equal(reloads, 1);
@@ -312,7 +263,7 @@ await test('the game app bundle contains no web app code', () => {
       '/api/session',
       '/api/me',
       'Confirm your password to manage',
-      'activities_list_load_error',
+      'activities_detail_empty',
       'login_without_password',
     ]) {
       assert.equal(text.includes(marker), false, `${file} contains ${marker}`);
@@ -420,35 +371,14 @@ await test('imported activities without completion records rebuild missing chart
 
 await test('web app lists an activity whose Strava ids exceed 32 bits', async (t) => {
   const f = await mediumFixture(t);
-  const web = createWebApp(f);
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
+  const id = await completedActivity(f, {
     name: 'Strava synced',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
     stravaUploadId: 13_104_230_872n,
     stravaActivityId: 20_937_783_035n,
-  };
-
-  const posted = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
   });
 
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await posted.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
-
-  const { id: session } = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
-
-  const list = await web.request('http://local:8080/api/me/activities', {
-    headers: { Cookie: `zluggish_web_session=${session}` },
-  });
+  const list = await mediumWeb(f, f.rider).request('/api/me/activities');
 
   assert.equal(list.status, 200);
   const body: { activities: Array<{ id: string; name: string }> } = await responseJson(list);
@@ -461,28 +391,9 @@ await test('web app lists an activity whose Strava ids exceed 32 bits', async (t
 
 await test('riders list, inspect and download only their own activities in the web app', async (t) => {
   const f = await mediumFixture(t);
-  const web = createWebApp(f);
   const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Volcano loop',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const posted = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await posted.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
+  const id = await completedActivity(f, { name: 'Volcano loop' });
 
   const image = await f.effects.runPromise(
     ActivitiesService.use((service) =>
@@ -490,17 +401,8 @@ await test('riders list, inspect and download only their own activities in the w
     ),
   );
 
-  const as = (rider: typeof f.rider) => {
-    const { id: session } = f.effects.runSync(
-      WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(rider))),
-    );
-
-    return (path: string) =>
-      web.request(`http://local:8080${path}`, { headers: { Cookie: `zluggish_web_session=${session}` } });
-  };
-
-  const owner = as(f.rider);
-  const other = as(f.other);
+  const { app, request: owner } = mediumWeb(f, f.rider);
+  const { request: other } = mediumWeb(f, f.other);
 
   const list: { activities: Array<{ id: string; name: string; fit: boolean; images: number; world: number }> } =
     await responseJson(owner('/api/me/activities'));
@@ -537,12 +439,11 @@ await test('riders list, inspect and download only their own activities in the w
     assert.equal(await responseStatus(other(path)), 404);
   }
   assert.equal(await responseStatus(owner('/api/me/activities/1%27')), 400);
-  assert.equal(await responseStatus(web.request(`http://local:8080/api/me/activities`)), 401);
+  assert.equal(await responseStatus(app.request('http://local:8080/api/me/activities')), 401);
 });
 
 await test('riders delete their own activities in the web app, but not a ride the game is still saving', async (t) => {
   const f = await mediumFixture(t);
-  const web = createWebApp(f);
 
   const ride = async (name: string) => {
     const posted = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
@@ -563,25 +464,8 @@ await test('riders delete their own activities in the web app, but not a ride th
   const deleted = await ride('Deleted');
   const riding = await ride('Riding');
 
-  const as = (rider: typeof f.rider) => {
-    const { id: session, session: state } = f.effects.runSync(
-      WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(rider))),
-    );
-
-    return (path: string, method = 'GET') =>
-      web.request(`http://local:8080${path}`, {
-        method,
-        headers: {
-          Cookie: `zluggish_web_session=${session}`,
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': state.csrf,
-          Origin: 'https://local:8080',
-        },
-      });
-  };
-
-  const owner = as(f.rider);
-  const other = as(f.other);
+  const { request: owner } = mediumWeb(f, f.rider);
+  const { request: other } = mediumWeb(f, f.other);
 
   assert.equal(await responseStatus(other(`/api/me/activities/${deleted}`, 'DELETE')), 404);
   assert.equal(await responseStatus(owner('/api/me/activities/1%27', 'DELETE')), 400);
@@ -642,7 +526,6 @@ await test('riders delete a ride in the web app once the game has saved it for t
 
 await test('web app lists the climb portals a rider has ridden with the best time and latest ride', async (t) => {
   const f = await mediumFixture(t);
-  const web = createWebApp(f);
 
   const insert = f.accounts.db.prepare(
     'INSERT INTO route_result(player_id,route_hash,world_time,elapsed_ms) VALUES (?,?,?,?)',
@@ -655,13 +538,7 @@ await test('web app lists the climb portals a rider has ridden with the best tim
   insert.run(f.rider.player_id, 3_114_603_308, 381_000_000_000, 1000);
   insert.run(f.other.player_id, 10_011, 381_000_000_000, 700_000);
 
-  const { id: session } = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
-
-  const response = await web.request('http://local:8080/api/me/climbs', {
-    headers: { Cookie: `zluggish_web_session=${session}` },
-  });
+  const response = await mediumWeb(f, f.rider).request('/api/me/climbs');
 
   assert.equal(response.status, 200);
   const body = await responseJson(response);
@@ -679,10 +556,6 @@ await test('web app lists the climb portals a rider has ridden with the best tim
       lastRide: '2026-11-18T15:34:35.000Z',
       category: '2',
       avgGradePct: 6.4,
-      maxGradePct: null,
-      elevationLowM: null,
-      elevationHighM: null,
-      profileSource: 'estimated',
       profile: [
         [0, 0],
         [5900, 376],
@@ -751,7 +624,7 @@ await test('web password checks are limited per account across source addresses,
   assert.equal(await responseStatus(signIn('guessed', 'changed-password', '192.0.2.12')), 200);
 });
 
-await test('a web session cannot keep guessing its account password to change it or confirm', async (t) => {
+await test('a web session cannot keep guessing its account password to change it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const f = runtimeFixture(t);
   fastPasswords(t, f);
@@ -780,13 +653,6 @@ await test('a web session cannot keep guessing its account password to change it
   f.accounts.db.exec(`UPDATE user SET role='administrator' WHERE player_id=${admin.player_id}`);
   const manager = mediumWeb(f, f.accounts.get(admin.player_id)!);
 
-  for (let i = 0; i < 10; i++) {
-    assert.equal(await responseStatus(manager.request('/api/session/confirm', 'POST', { password: 'wrong' })), 401);
-  }
-  assert.equal(
-    await responseStatus(manager.request('/api/session/confirm', 'POST', { password: 'test-password' })),
-    429,
-  );
   assert.equal(await responseStatus(manager.request('/api/me/password', 'POST', { password: 'admin-password' })), 200);
 });
 
@@ -876,17 +742,7 @@ await test('a web write whose body arrives after a password change or disable is
   assert.equal(await responseStatus(held.response), 401);
   assert.deepEqual(garmin(), ['athlete', 'first-password']);
 
-  const service = f.effects.runSync(ManagementService);
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f);
   const second = await f.accounts.create('Second Admin', 'test-password', 'second');
   f.accounts.db.prepare("UPDATE user SET role = 'administrator' WHERE player_id = ?").run(second.player_id);
   const admin = mediumWeb(f, f.accounts.get(second.player_id)!);

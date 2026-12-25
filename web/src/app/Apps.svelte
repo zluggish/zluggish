@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { z } from 'zod';
@@ -106,8 +107,6 @@
   const featured = $derived(systems.find((row) => row.tag && !row.unavailable) ?? null);
   let others = $state(false);
 
-  const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-
   onMount(async () => {
     const [certificate, app, zwift] = await Promise.allSettled([
       api(tlsStatus, '/api/tls'),
@@ -118,19 +117,19 @@
     if (zwift.status === 'fulfilled') {
       android = zwift.value;
     } else {
-      androidFailure = reason(zwift.reason, t('phone_setup_load_error'));
+      androidFailure = errorText(zwift.reason);
     }
 
     if (certificate.status === 'fulfilled') {
       tls = certificate.value;
     } else {
-      tlsFailure = reason(certificate.reason, t('apps_setup_load_error'));
+      tlsFailure = errorText(certificate.reason);
     }
 
     if (app.status === 'fulfilled') {
       companion = app.value;
     } else {
-      companionFailure = reason(app.reason, t('apps_companion_load_error'));
+      companionFailure = errorText(app.reason);
     }
 
     loaded = true;
@@ -362,11 +361,6 @@
   }
   #apps-other-systems {
     margin-top: 0.75rem;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    button.others svg {
-      transition: none;
-    }
   }
 
   .hint {

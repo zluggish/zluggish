@@ -1,6 +1,7 @@
 import { t } from '#src/i18n/index';
 import type { ResolvedConfig } from '#src/config/index';
 import { ConfigError, decodeConfigInput, validateConfig } from '#src/config/index';
+import { hasCode } from '#src/errors';
 import { createJiti } from 'jiti';
 import { accessSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
@@ -81,7 +82,7 @@ export function prepareContainerConfig(options: LoadOptions): LoadOptions {
   try {
     copyFileSync(resolve(packageRoot(), '../examples/container/zluggish.config.ts'), path, constants.COPYFILE_EXCL);
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+    if (!hasCode(error, 'EEXIST')) {
       throw error;
     }
   }

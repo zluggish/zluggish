@@ -367,7 +367,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     }
 
     const session = c.get('browser');
-    sessions.transition(session, { type: 'clear-selection' });
+    session.selected = false;
 
     if (c.req.method === 'GET' && identity !== 'off' && access.riders(identity.email).length === 0) {
       runtime.effects.runSync(access.recordSeen(identity.email));
@@ -455,10 +455,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         }
         sessions.end(c.get('browserId'));
         const fresh = sessions.open();
-        sessions.transition(fresh.session, {
-          type: 'login',
-          identity: accounts.identityOf(user),
-        });
+        sessions.select(fresh.session, accounts.identityOf(user));
         setCookie(c, 'zluggish_session', fresh.id, {
           httpOnly: true,
           sameSite: 'Lax',
@@ -576,7 +573,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const user = c.get('user');
 
     if (c.req.path !== '/ride' || !user || !c.get('browser').selected) {
-      sessions.transition(c.get('browser'), { type: 'clear-selection' });
+      c.get('browser').selected = false;
 
       return c.redirect('/login/');
     }

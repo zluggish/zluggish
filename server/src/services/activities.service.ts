@@ -18,7 +18,7 @@ import { FitService } from '#src/services/fit.service';
 import { SettingsService } from '#src/services/settings.service';
 import { StreakService } from '#src/services/streak.service';
 import { UploadsService } from '#src/services/uploads.service';
-import { course, worldTime } from '#src/world/state';
+import { attributeEnvelope, course } from '#src/world/state';
 import { StateHistory } from '#src/world/state-history';
 import { clearField, clone, create, toBinary } from '@bufbuild/protobuf';
 import { dirname, resolve } from 'node:path';
@@ -84,7 +84,7 @@ const make = Effect.gen(function* () {
 
   const mediaTokens = new Map<string, { token: Buffer; expires: number; status: 'issued' | 'receiving' }>();
 
-  function issueMedia(id: string) {
+  const issueMedia = Effect.fn('ActivitiesService.issueMedia')(function* (id: string) {
     for (const [key, entry] of mediaTokens) {
       if (entry.expires < Date.now()) {
         mediaTokens.delete(key);
@@ -100,7 +100,7 @@ const make = Effect.gen(function* () {
     mediaTokens.set(id, entry);
 
     return entry;
-  }
+  });
 
   async function receiveMedia(id: string, token: Buffer, read: () => Promise<ArrayBuffer>) {
     const entry = mediaTokens.get(id);
@@ -322,10 +322,11 @@ const make = Effect.gen(function* () {
           history.ghost(player),
           true,
         )
-        .catch(() => {
+        .catch((error: unknown) => {
           context.world.lifecycle.log.warn('activity.ghost_unavailable', 'Ghost recording not saved', {
             activityId: activity.id,
             playerId: activity.playerId,
+            error: error instanceof Error ? error : String(error),
           });
         });
     }
@@ -333,11 +334,8 @@ const make = Effect.gen(function* () {
     if (committed.streak) {
       context.world.enqueue(
         create(WorldAttributeSchema, {
-          serverRealm: 1n,
+          ...attributeEnvelope(),
           waType: WA_TYPE.PLAYER_FITNESS_METRICS_UPDATED,
-          worldTimeBorn: worldTime(),
-          worldTimeExpire: worldTime() + 60_000n,
-          timestamp: BigInt(Date.now()) * 1000n,
         }),
         [activity.playerId],
       );
@@ -389,7 +387,7 @@ const make = Effect.gen(function* () {
     return id;
   }
 
-  function companion(activity: Activity, details = false) {
+  const companion = Effect.fn('ActivitiesService.companion')(function* (activity: Activity, details: boolean = false) {
     const profile = context.profiles.get(Number(activity.playerId));
 
     const moving = Date.parse(activity.endDate) - Date.parse(activity.startDate);
@@ -436,7 +434,7 @@ const make = Effect.gen(function* () {
           maxSpeedInMetersPerSecond: activity.maxSpeed,
         }
       : summary;
-  }
+  });
 
   function own(player: number, id?: string, page?: number) {
     return repositories.activitiesRepository.ownActivities(player, id, page).map((row) => {
@@ -470,7 +468,7 @@ const make = Effect.gen(function* () {
     });
   }
 
-  function ownDetail(player: number, id: string) {
+  const ownDetail = Effect.fn('ActivitiesService.ownDetail')(function* (player: number, id: string) {
     const [activity] = own(player, id);
 
     if (!activity) {
@@ -493,9 +491,9 @@ const make = Effect.gen(function* () {
       chart,
       chartPending: activity.fit && chart === null && !chartFailed(id),
     };
-  }
+  });
 
-  function ownFit(player: number, id: string) {
+  const ownFit = Effect.fn('ActivitiesService.ownFit')(function* (player: number, id: string) {
     const stored = repositories.activitiesRepository.fit(id);
 
     if (!stored?.fit || stored.player !== player) {
@@ -511,9 +509,13 @@ const make = Effect.gen(function* () {
       fit: stored.fit,
       filename: base ? (base.toLowerCase().endsWith('.fit') ? base : `${base}.fit`) : `${id}.fit`,
     };
-  }
+  });
 
-  function ownImagePath(player: number, activity: string, image: number) {
+  const ownImagePath = Effect.fn('ActivitiesService.ownImagePath')(function* (
+    player: number,
+    activity: string,
+    image: number,
+  ) {
     const ready = repositories.activitiesRepository
       .listActivityImage(player, activity)
       .some((row) => row.id === image && row.state === 'ready');
@@ -531,9 +533,9 @@ const make = Effect.gen(function* () {
     }
 
     return path;
-  }
+  });
 
-  function rebuildPowerCurves(player: number) {
+  const rebuildPowerCurves = Effect.fn('ActivitiesService.rebuildPowerCurves')(function* (player: number) {
     immediate(repositories.db, () => {
       repositories.fitnessRepository.deletePowerCurve(player);
 
@@ -541,7 +543,7 @@ const make = Effect.gen(function* () {
         repositories.jobsRepository.enqueue('power_curve', { activityId: activity });
       }
     });
-  }
+  });
 
   function chartFailed(activity: IntegerInput) {
     const row = repositories.activitiesRepository.findActivityFile(activity);
@@ -776,9 +778,7 @@ const make = Effect.gen(function* () {
   registerJobs();
 
   return {
-    issueMedia: Effect.fn('ActivitiesService.issueMedia')(function* (id: string) {
-      return issueMedia(id);
-    }),
+    issueMedia,
     receiveMedia: Effect.fn('ActivitiesService.receiveMedia')(function* (
       id: string,
       token: Buffer,
@@ -806,14 +806,6 @@ const make = Effect.gen(function* () {
       return deleteActivity(id, player);
     }),
 
-    fitnessVisible: Effect.fn('ActivitiesService.fitnessVisible')(function* (activity: Activity, viewer: number) {
-      return fitnessVisible(activity, viewer);
-    }),
-
-    forViewer: Effect.fn('ActivitiesService.forViewer')(function* (activity: Activity, viewer: number) {
-      return forViewer(activity, viewer);
-    }),
-
     findOwnedActivityFile: Effect.fn('ActivitiesService.findOwnedActivityFile')(function* (
       ...values: Parameters<ActivitiesRepository['findOwnedActivityFile']>
     ) {
@@ -829,25 +821,13 @@ const make = Effect.gen(function* () {
       return repositories.activitiesRepository.insertActivityMedia(...values);
     }),
 
-    companion: Effect.fn('ActivitiesService.companion')(function* (activity: Activity, details: boolean = false) {
-      return companion(activity, details);
-    }),
+    companion,
     own: Effect.fn('ActivitiesService.own')(function* (player: number, id?: string, page?: number) {
       return own(player, id, page);
     }),
-    ownDetail: Effect.fn('ActivitiesService.ownDetail')(function* (player: number, id: string) {
-      return ownDetail(player, id);
-    }),
-    ownFit: Effect.fn('ActivitiesService.ownFit')(function* (player: number, id: string) {
-      return ownFit(player, id);
-    }),
-    ownImagePath: Effect.fn('ActivitiesService.ownImagePath')(function* (
-      player: number,
-      activity: string,
-      image: number,
-    ) {
-      return ownImagePath(player, activity, image);
-    }),
+    ownDetail,
+    ownFit,
+    ownImagePath,
 
     recentActivities: Effect.fn('ActivitiesService.recentActivities')(function* (
       ...values: Parameters<ActivitiesRepository['recentActivities']>
@@ -867,9 +847,7 @@ const make = Effect.gen(function* () {
       return repositories.activitiesRepository.activityFeed(...values);
     }),
 
-    rebuildPowerCurves: Effect.fn('ActivitiesService.rebuildPowerCurves')(function* (player: number) {
-      return rebuildPowerCurves(player);
-    }),
+    rebuildPowerCurves,
     chartFile: Effect.fn('ActivitiesService.chartFile')(function* (activity: bigint) {
       return chartFile(activity);
     }),

@@ -33,7 +33,7 @@ import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput, PageLimit } from '#src/schema';
+import { decodeId, PageLimit } from '#src/schema';
 
 export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -291,9 +291,7 @@ export function relayRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   app.on('GET', ['/relay/worlds/:realm', '/relay/worlds/:realm/'], (c) => {
     authenticated(c);
 
-    const realm = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-      c.req.param('realm'),
-    );
+    const realm = decodeId(c.req.param('realm'));
 
     if (c.req.header('Accept')?.includes('application/json')) {
       return c.json(worldJSON(realm));

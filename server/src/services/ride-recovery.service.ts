@@ -19,7 +19,7 @@ const make = Effect.gen(function* () {
 
   const recordings = new RideRecoveryRepository(context.config.storageDir, context.config.recovery.maxBytes);
 
-  function start() {
+  const start = Effect.fn('RideRecoveryService.start')(function* () {
     context.world.sessions = {
       login: (id) => {
         void resume(id);
@@ -36,7 +36,7 @@ const make = Effect.gen(function* () {
     }
     timer = setInterval(() => void checkpoint(), context.config.recovery.checkpointSeconds * 1000);
     timer.unref();
-  }
+  });
 
   let checkpoints = Promise.resolve();
 
@@ -164,9 +164,7 @@ const make = Effect.gen(function* () {
   return {
     recordings,
 
-    start: Effect.fn('RideRecoveryService.start')(function* () {
-      return start();
-    }),
+    start,
     checkpoint: Effect.fn('RideRecoveryService.checkpoint')(function* () {
       return yield* Effect.promise(() => checkpoint());
     }),

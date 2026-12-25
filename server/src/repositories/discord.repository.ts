@@ -10,8 +10,8 @@ export interface DiscordHandlers {
   receive(channel: string, author: string, bot: boolean, content: string): void;
   welcome(member: string): void;
   onlineCount(): number;
-  connectionFailed(): void;
-  loginFailed(): void;
+  connectionFailed(error: unknown): void;
+  loginFailed(error: unknown): void;
 }
 
 export interface DiscordTransport {
@@ -67,8 +67,8 @@ export class DiscordRepository {
     );
     client.on(Events.GuildMemberAdd, (member) => handlers.welcome(member.displayName));
     client.on(Events.ClientReady, () => transport.presence(handlers.onlineCount()));
-    client.on(Events.Error, () => handlers.connectionFailed());
-    void client.login(credentials.token).catch(() => handlers.loginFailed());
+    client.on(Events.Error, (error) => handlers.connectionFailed(error));
+    void client.login(credentials.token).catch((error: unknown) => handlers.loginFailed(error));
 
     return transport;
   }

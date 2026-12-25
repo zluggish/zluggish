@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import { follow } from '../lib/links';
   import { onMount } from 'svelte';
   import { z } from 'zod';
@@ -84,7 +85,7 @@
       await work();
     } catch (error) {
       failed = true;
-      message = error instanceof Error ? error.message : t('request_failed');
+      message = errorText(error);
     } finally {
       busy = false;
     }
@@ -330,8 +331,5 @@
   }
   input[type='file'] {
     width: 100%;
-  }
-  .failed {
-    color: var(--alarm);
   }
 </style>

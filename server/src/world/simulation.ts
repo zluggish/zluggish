@@ -109,8 +109,10 @@ export class Simulation {
   }
 
   private track(work: Promise<void>) {
-    const tracked = work.catch(() => {
-      this.runtime.world.lifecycle.log.warn('simulation.load_failed', 'Simulation storage load failed');
+    const tracked = work.catch((error: unknown) => {
+      this.runtime.world.lifecycle.log.warn('simulation.load_failed', 'Simulation storage load failed', {
+        error: error instanceof Error ? error : String(error),
+      });
     });
 
     this.pending.add(tracked);
@@ -198,8 +200,10 @@ export class Simulation {
             folder: basename(resolve(file, '..')),
           });
         }
-      } catch {
-        this.runtime.world.lifecycle.log.warn('simulation.invalid_pacer', 'Skipping invalid RoboPacer');
+      } catch (error) {
+        this.runtime.world.lifecycle.log.warn('simulation.invalid_pacer', 'Skipping invalid RoboPacer', {
+          error: error instanceof Error ? error : String(error),
+        });
       }
     }
 
@@ -244,8 +248,10 @@ export class Simulation {
             }
 
             index++;
-          } catch {
-            this.runtime.world.lifecycle.log.warn('simulation.invalid_bot', 'Skipping invalid bot recording');
+          } catch (error) {
+            this.runtime.world.lifecycle.log.warn('simulation.invalid_bot', 'Skipping invalid bot recording', {
+              error: error instanceof Error ? error : String(error),
+            });
           }
         }
       }
@@ -502,8 +508,10 @@ export class Simulation {
           if (recording.length > 0) {
             recordings.push(recording);
           }
-        } catch {
-          this.runtime.world.lifecycle.log.warn('simulation.invalid_ghost', 'Skipping an invalid ghost recording');
+        } catch (error) {
+          this.runtime.world.lifecycle.log.warn('simulation.invalid_ghost', 'Skipping an invalid ghost recording', {
+            error: error instanceof Error ? error : String(error),
+          });
         }
       }
     }
@@ -590,8 +598,10 @@ export class Simulation {
         const state = fromBinary(PlayerStateSchema, row.state);
         state.id = 9_000_000n + (id % 1000n) * 1000n + BigInt(bookmarks.size + 1);
         bookmarks.set(state.id, { state, name: row.name });
-      } catch {
-        this.runtime.world.lifecycle.log.warn('simulation.invalid_bookmark', 'Skipping an invalid bookmark');
+      } catch (error) {
+        this.runtime.world.lifecycle.log.warn('simulation.invalid_bookmark', 'Skipping an invalid bookmark', {
+          error: error instanceof Error ? error : String(error),
+        });
       }
     }
 
@@ -620,8 +630,10 @@ export class Simulation {
         safe,
         toBinary(PlayerStateSchema, state),
       );
-    } catch {
-      this.runtime.world.lifecycle.log.warn('simulation.bookmark_failed', 'Bookmark could not be saved');
+    } catch (error) {
+      this.runtime.world.lifecycle.log.warn('simulation.bookmark_failed', 'Bookmark could not be saved', {
+        error: error instanceof Error ? error : String(error),
+      });
 
       return false;
     }
@@ -854,8 +866,10 @@ export class Simulation {
         }
         await appendFile(file, line);
       })
-      .catch(() => {
-        this.runtime.world.lifecycle.log.warn('simulation.record_failed', 'Blob recording could not be written');
+      .catch((error: unknown) => {
+        this.runtime.world.lifecycle.log.warn('simulation.record_failed', 'Blob recording could not be written', {
+          error: error instanceof Error ? error : String(error),
+        });
       })
       .finally(() => {
         this.recording.size--;

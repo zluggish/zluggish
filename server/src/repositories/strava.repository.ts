@@ -253,7 +253,7 @@ export class StravaRepository {
 
     const response = await fetch(`${site}/api/v3/uploads`, {
       method: 'POST',
-      headers: { Authorization: t('strava_bearer', { value1: token.access }) },
+      headers: { Authorization: `Bearer ${token.access}` },
       body: form,
       signal: AbortSignal.timeout(60_000),
     });

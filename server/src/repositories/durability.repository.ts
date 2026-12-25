@@ -1,3 +1,4 @@
+import { hasCode } from '#src/errors';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
 import { open } from 'node:fs/promises';
 import type { DatabaseSync } from 'node:sqlite';
@@ -61,7 +62,7 @@ export class DurabilityRepository {
     try {
       handle = await open(`${this.path}-wal`, 'r+');
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         return;
       }
       throw error;

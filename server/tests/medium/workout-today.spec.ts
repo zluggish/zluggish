@@ -104,32 +104,41 @@ await test('stored Intervals.icu settings replace the profile FTP and zone limit
 
   store(f, f.rider.player_id, today);
 
-  new AssetFiles().writeDurable(
-    resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
-    JSON.stringify({
-      provider: 'intervals-icu',
-      workouts: [
-        {
-          provider: 'intervals-icu',
-          event_id: 42,
-          workout_id: workoutId,
-          name: 'Intervals Ride',
-          start_date_local: `${today}T08:00:00`,
-          icu_training_load: null,
-          filename: `${workoutId}.zwo`,
-        },
-      ],
-      settings: { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140, 999] },
-    }),
-    true,
-  );
+  const syncedWith = (powerZones: ReadonlyArray<number>) => {
+    new AssetFiles().writeDurable(
+      resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
+      JSON.stringify({
+        provider: 'intervals-icu',
+        workouts: [
+          {
+            provider: 'intervals-icu',
+            event_id: 42,
+            workout_id: workoutId,
+            name: 'Intervals Ride',
+            start_date_local: `${today}T08:00:00`,
+            icu_training_load: null,
+            filename: `${workoutId}.zwo`,
+          },
+        ],
+        settings: { ftp: 280, power_zones: powerZones },
+      }),
+      true,
+    );
 
-  const synced = f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
+    return f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
+  };
+
+  const synced = syncedWith([50, 70, 85, 100, 115, 140, 999]);
 
   assert.equal(synced.ftp, 280);
   assert.equal(synced.ftpSource, 'intervals');
   assert.equal(synced.workouts[0]?.load, null);
   assert.deepEqual(synced.zoneLimits, [0.5, 0.7, 0.85, 1, 1.15, 1.4]);
+
+  const unordered = syncedWith([90, 75, 55, 105, 120, 150]);
+
+  assert.equal(unordered.ftp, 280);
+  assert.deepEqual(unordered.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
 });
 
 await test('the web app reads today workouts only with a session', async (t) => {

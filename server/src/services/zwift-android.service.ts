@@ -125,24 +125,12 @@ const make = Effect.gen(function* () {
   const published = () => apk.published(publishedSchema, metaPath, appPath);
 
   function serverCertificate() {
-    const material = tls.material();
-    const pem = material && /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(material.cert)?.[0];
+    const { pem, certificate } = tls.installable({
+      legacy: t('zwift_android_shared_certificate_blocked'),
+      unavailable: t('companion_certificate_unavailable'),
+    });
 
-    if (tls.mode() === 'legacy') {
-      throw new ApplicationError({
-        status: 409,
-        message: t('zwift_android_shared_certificate_blocked'),
-      });
-    }
-
-    if (!pem) {
-      throw new ApplicationError({
-        status: 409,
-        message: t('companion_certificate_unavailable'),
-      });
-    }
-
-    return { pem: pem + '\n', fingerprint: crypto.certificateFacts(pem).fingerprint256 };
+    return { pem, fingerprint: certificate.fingerprint256 };
   }
 
   function fingerprint() {

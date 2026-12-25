@@ -2,7 +2,6 @@ import { makeAppRuntime } from '#src/layers';
 import { RideCompletionService } from '#src/services/ride-completion.service';
 import { JobsService } from '#src/services/jobs.service';
 import { DocumentsService } from '#src/services/documents.service';
-import { validateConfig } from '#src/config/index';
 import { decodePacket, encodePacket, FrameDecoder } from '#src/node/network/packet';
 import { startRideListeners } from '#src/node/network/ride';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
@@ -22,6 +21,7 @@ import { AccountsService } from '#src/services/auth.service';
 import { Relay, World, worldTime } from '#src/world/state';
 import { runtimeFixture } from '#tests/support/runtime';
 import { activityFolderOf } from '#tests/medium/support';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { BinaryWriter } from '@bufbuild/protobuf/wire';
 import assert from 'node:assert/strict';
@@ -31,7 +31,49 @@ import { readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { Schema } from 'effect';
+
+async function listen(t: TestContext, f: ReturnType<typeof runtimeFixture>) {
+  const config = {
+    ...f.config,
+    network: {
+      ...f.config.network,
+      host: '127.0.0.1',
+      tcp: { ...f.config.network.tcp, port: 0 },
+      udp: { ...f.config.network.udp, port: 0 },
+    },
+  };
+  const listeners = startRideListeners({ ...f, config });
+  t.after(() => listeners.close());
+  await Promise.all([once(listeners.tcp, 'listening'), once(listeners.udp, 'listening')]);
+  const { port: tcpPort } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(listeners.tcp.address());
+  const { port: udpPort } = listeners.udp.address();
+  config.network.udp.port = udpPort;
+
+  return { listeners, tcpPort, udpPort };
+}
+
+function frame(packet: Buffer) {
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(packet.length);
+
+  return Buffer.concat([length, packet]);
+}
+
+function clientMessage(player: bigint, fields: MessageInitShape<typeof ClientToServerSchema> = {}) {
+  return toBinary(
+    ClientToServerSchema,
+    create(ClientToServerSchema, {
+      serverRealm: 1n,
+      playerId: player,
+      state: create(PlayerStateSchema),
+      lastUpdate: 0n,
+      lastPlayerUpdate: 0n,
+      ...fields,
+    }),
+  );
+}
 
 await test(
   'an authenticated TCP reconnect replaces the old socket and exclusively receives queued updates',
@@ -43,26 +85,8 @@ await test(
     const key = Buffer.alloc(16, 8);
     f.world.login(player, key);
 
-    const runtime = {
-      ...f,
-      config: {
-        ...f.config,
-        network: {
-          ...f.config.network,
-          host: '127.0.0.1',
-          tcp: { ...f.config.network.tcp, port: 0 },
-          udp: { ...f.config.network.udp, port: 0 },
-        },
-      },
-    };
-    let listeners = startRideListeners(runtime);
-
-    t.after(() => listeners.close());
-
-    if (!listeners.tcp.listening) {
-      await once(listeners.tcp, 'listening');
-    }
-    let { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(listeners.tcp.address());
+    const { listeners, tcpPort } = await listen(t, f);
+    let port = tcpPort;
 
     const connect = async (connection: number) => {
       const socket = createConnection({ host: '127.0.0.1', port });
@@ -89,53 +113,29 @@ await test(
         );
       };
 
-      const payload = toBinary(
-        ClientToServerSchema,
-        create(ClientToServerSchema, {
-          serverRealm: 1n,
-          playerId: player,
-          state: create(PlayerStateSchema),
-          lastUpdate: 0n,
-          lastPlayerUpdate: 0n,
-        }),
+      const hello = frame(
+        encodePacket(
+          Buffer.concat([Buffer.from([1, 0]), clientMessage(player)]),
+          key,
+          { device: 1, channel: 3, connection, sequence: 0 },
+          { relay: user.player_id, connection },
+        ),
       );
-
-      const hello = encodePacket(
-        Buffer.concat([Buffer.from([1, 0]), payload]),
-        key,
-        { device: 1, channel: 3, connection, sequence: 0 },
-        { relay: user.player_id, connection },
-      );
-
-      const length = Buffer.alloc(2);
-      length.writeUInt16BE(hello.length);
-      socket.write(Buffer.concat([length, hello]));
+      socket.write(hello);
       const handshake = await next();
       assert.ok(handshake.udpConfig);
 
       const subscribe = () => {
-        const body = toBinary(
-          ClientToServerSchema,
-          create(ClientToServerSchema, {
-            serverRealm: 1n,
-            playerId: player,
-            state: create(PlayerStateSchema),
-            lastUpdate: 0n,
-            lastPlayerUpdate: 0n,
-            subsSegments: [123n],
-          }),
-        );
+        const body = clientMessage(player, { subsSegments: [123n] });
         const packet = encodePacket(
           Buffer.concat([Buffer.from([1, 0]), body]),
           key,
           { device: 1, channel: 3, connection, sequence: 1 },
           { connection, sequence: 1 },
         );
-        const size = Buffer.alloc(2);
-        size.writeUInt16BE(packet.length);
-        socket.write(Buffer.concat([size, packet]));
+        socket.write(frame(packet));
       };
-      return { socket, next, subscribe, captured: Buffer.concat([length, hello]) };
+      return { socket, next, subscribe, captured: hello };
     };
 
     const old = await connect(7);
@@ -208,11 +208,7 @@ await test(
 
     await listeners.close();
     f.world.relays.clear();
-    listeners = startRideListeners(runtime);
-    if (!listeners.tcp.listening) {
-      await once(listeners.tcp, 'listening');
-    }
-    port = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(listeners.tcp.address()).port;
+    ({ tcpPort: port } = await listen(t, f));
     await rejectReplay(old.captured);
     await rejectReplay(replacement.captured);
     const restarted = await connect(10);
@@ -312,33 +308,11 @@ await test(
     const player = BigInt(user.player_id);
     const key = Buffer.alloc(16, 9);
     f.world.login(player, key);
-    const listeners = startRideListeners({
-      ...f,
-      config: {
-        ...f.config,
-        network: {
-          ...f.config.network,
-          host: '127.0.0.1',
-          tcp: { ...f.config.network.tcp, port: 0 },
-          udp: { ...f.config.network.udp, port: 0 },
-        },
-      },
-    });
-    t.after(() => listeners.close());
-    await once(listeners.udp, 'listening');
+    const { listeners, udpPort } = await listen(t, f);
     const client = createSocket('udp4');
     t.after(() => client.close());
 
-    const body = toBinary(
-      ClientToServerSchema,
-      create(ClientToServerSchema, {
-        serverRealm: 1n,
-        playerId: player,
-        state: create(PlayerStateSchema),
-        lastUpdate: 0n,
-        lastPlayerUpdate: 0n,
-      }),
-    );
+    const body = clientMessage(player);
 
     const send = (sequence: number) => {
       const packet = encodePacket(
@@ -347,7 +321,7 @@ await test(
         { device: 1, channel: 1, connection: 5, sequence },
         { relay: user.player_id, connection: 5, sequence },
       );
-      client.send(packet, listeners.udp.address().port, '127.0.0.1');
+      client.send(packet, udpPort, '127.0.0.1');
     };
 
     const answered = async (sequence: number) => {
@@ -475,69 +449,22 @@ await test(
 
     assert.equal(registration.status, 204);
 
-    const config = validateConfig({
-      storageDir: f.config.storageDir,
-      network: { host: '127.0.0.1' },
-    });
-
-    const runtime = {
-      ...f,
-      config: {
-        ...config,
-        network: {
-          ...config.network,
-          tcp: { ...config.network.tcp, port: 0 },
-          udp: { ...config.network.udp, port: 0 },
-        },
-      },
-    };
-
-    const listeners = startRideListeners(runtime);
-    t.after(() => listeners.close());
-
-    if (!listeners.tcp.listening) {
-      await once(listeners.tcp, 'listening');
-    }
-    let udpAddress;
-
-    try {
-      udpAddress = listeners.udp.address();
-    } catch {
-      await once(listeners.udp, 'listening');
-      udpAddress = listeners.udp.address();
-    }
-
-    const tcpPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(listeners.tcp.address()).port;
-
-    const udpPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(udpAddress).port;
-    runtime.config.network.udp.port = udpPort;
+    const { tcpPort, udpPort } = await listen(t, f);
     const socket = createConnection({ host: '127.0.0.1', port: tcpPort });
     t.after(() => socket.destroy());
     await once(socket, 'connect');
 
-    const request = toBinary(
-      ClientToServerSchema,
-      create(ClientToServerSchema, {
-        serverRealm: 1n,
-        playerId: BigInt(user.player_id),
-        state: create(PlayerStateSchema),
-        lastUpdate: 0n,
-        lastPlayerUpdate: 0n,
-      }),
+    const hello = frame(
+      encodePacket(
+        Buffer.concat([Buffer.from([1, 0]), clientMessage(BigInt(user.player_id))]),
+        key,
+        { device: 1, channel: 3, connection: 7, sequence: 0 },
+        { relay: user.player_id, connection: 7 },
+      ),
     );
-
-    const hello = encodePacket(
-      Buffer.concat([Buffer.from([1, 0]), request]),
-      key,
-      { device: 1, channel: 3, connection: 7, sequence: 0 },
-      { relay: user.player_id, connection: 7 },
-    );
-
-    const length = Buffer.alloc(2);
-    length.writeUInt16BE(hello.length);
     const response = once(socket, 'data');
-    socket.write(length.subarray(0, 1));
-    socket.write(Buffer.concat([length.subarray(1), hello]));
+    socket.write(hello.subarray(0, 1));
+    socket.write(hello.subarray(1));
     const [bytes] = await response;
     const frames = new FrameDecoder().push(Schema.decodeUnknownSync(Schema.instanceOf(Buffer))(bytes));
     const first = frames[0];
@@ -640,17 +567,7 @@ await test(
       watchingRiderId: BigInt(user.player_id),
     });
 
-    const payload = toBinary(
-      ClientToServerSchema,
-      create(ClientToServerSchema, {
-        serverRealm: 1n,
-        playerId: BigInt(user.player_id),
-        lastUpdate: 0n,
-        lastPlayerUpdate: 0n,
-        worldTime: worldTime(),
-        state,
-      }),
-    );
+    const payload = clientMessage(BigInt(user.player_id), { worldTime: worldTime(), state });
 
     const datagram = encodePacket(
       Buffer.concat([Buffer.from([1]), payload]),

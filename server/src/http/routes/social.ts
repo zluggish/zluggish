@@ -27,13 +27,13 @@ import {
   WorldAttributeSchema,
 } from '#src/protocol/generated/udp-node-msgs_pb';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
-import { course, worldTime } from '#src/world/state';
+import { attributeEnvelope, course, worldTime } from '#src/world/state';
 import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput, PageLimit } from '#src/schema';
+import { decodeId, NumberFromInput, PageLimit, PositiveIntFromString } from '#src/schema';
 
 const serverOnlyAttributes = new Set<WA_TYPE>([
   WA_TYPE.WAT_RELOGIN,
@@ -64,9 +64,9 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const profilesService = yield* ProfilesService;
 
-      const ids = Schema.decodeUnknownSync(
-        Schema.Array(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0))).check(Schema.isMaxLength(1000)),
-      )(c.req.queries('id') ?? []);
+      const ids = Schema.decodeUnknownSync(Schema.Array(PositiveIntFromString).check(Schema.isMaxLength(1000)))(
+        c.req.queries('id') ?? [],
+      );
 
       return c.body(
         toBinary(
@@ -130,7 +130,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const rows = yield* socialService.listUser(`%${input.query}%`, `%${input.query}%`, limit, start);
 
-      return c.json(rows.map((row) => summary(Schema.decodeUnknownSync(Schema.Finite)(row.player_id))));
+      return c.json(rows.map((row) => summary(row.player_id)));
     }),
   );
   appRoutes.post('/api/profiles/:id/privacy', (c) =>
@@ -258,11 +258,8 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       runtime.world.enqueue(
         create(WorldAttributeSchema, {
-          serverRealm: 1n,
+          ...attributeEnvelope(9890n),
           waType: WA_TYPE.WAT_RIDE_ON,
-          worldTimeBorn: worldTime(),
-          worldTimeExpire: worldTime() + 9890n,
-          timestamp: BigInt(Date.now()) * 1000n,
           payload,
         }),
         [receiver],
@@ -401,12 +398,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      const player =
-        c.req.param('player') === 'me'
-          ? user.player_id
-          : Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-              c.req.param('player'),
-            );
+      const player = c.req.param('player') === 'me' ? user.player_id : decodeId(c.req.param('player'));
 
       const after = c.req.query('after') ?? '18446744065933551616';
       const before = c.req.query('before') ?? '0';

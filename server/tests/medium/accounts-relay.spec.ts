@@ -1,4 +1,3 @@
-import { inputValue } from '#tests/support/html';
 import {
   LoginRequestSchema,
   LoginResponseSchema,
@@ -121,49 +120,19 @@ await test('Calendar clears pending map and climb selections for the launching c
   assert.equal(f.world.climbOverrides.get('other-client'), '10002');
 });
 
-{
-  await test('browser rider selection, CSRF settings/download, launch, switch and logout', async (t) => {
-    const f = await mediumFixture(t);
-    let cookie = '';
-    let csrf = '';
+await test('the launcher hands /ride a refresh code and switching riders ends the session', async (t) => {
+  const f = await mediumFixture(t);
+  const browser = await mediumBrowser(f);
 
-    const request = async (path: string, init: RequestInit = {}) => {
-      const response = await f.app.request(path, { ...init, headers: { Cookie: cookie } });
-      cookie = response.headers.getSetCookie().at(-1)?.split(';', 1)[0] ?? cookie;
-      const text = await response.clone().text();
-      csrf = inputValue(text, 'csrf_token') ?? csrf;
+  const ride = await browser.request('/ride');
+  assert.equal(ride.status, 302);
+  assert.match(ride.headers.get('Location') ?? '', /^http:\/\/zwift\/\?code=zwift_refresh_token/);
 
-      return response;
-    };
-
-    const form = (path: string, fields: Record<string, string> = {}) =>
-      request(path, { method: 'POST', body: new URLSearchParams({ csrf_token: csrf, ...fields }) });
-
-    const response1 = await request('/login/');
-    assert.equal(response1.status, 200);
-
-    const response2 = await form('/login/', {
-      player_id: String(f.rider.player_id),
-      step: 'password',
-      password: 'test-password',
-    });
-
-    assert.equal(response2.status, 302);
-    const response3 = await request(`/user/${f.rider.username}/`);
-    assert.equal(response3.status, 200);
-    const response6 = await form('/start-zwift', { map: '6', climb: '10001' });
-    assert.equal(response6.status, 302);
-    assert.equal(f.world.mapOverrides.get(''), '6');
-    assert.equal(f.world.climbOverrides.get(''), '10001');
-    const ride = await request('/ride');
-    assert.equal(ride.status, 302);
-    assert.match(ride.headers.get('Location') ?? '', /^http:\/\/zwift\/\?code=zwift_refresh_token/);
-    const response7 = await form('/riders/switch/');
-    assert.equal(response7.status, 302);
-    const response8 = await request('/api/profiles/me');
-    assert.equal(response8.status, 401);
-  });
-}
+  const switched = await browser.form('/riders/switch/');
+  assert.equal(switched.status, 302);
+  const profile = await browser.request('/api/profiles/me');
+  assert.equal(profile.status, 401);
+});
 
 await test('game login establishes relay key, refresh/renew work and logout clears session', async (t) => {
   const f = await mediumFixture(t);

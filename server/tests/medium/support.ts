@@ -1,22 +1,28 @@
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import type { Activity } from '#src/protocol/generated/activity_pb';
+import { ActivitiesService } from '#src/services/activities.service';
+import { DocumentsService } from '#src/services/documents.service';
+import { ManagementService } from '#src/services/management.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { WebSessionsService } from '#src/services/web-session.service';
+import type { WebSession } from '#src/services/web-session.service';
 import { inputValue } from '#tests/support/html';
 import { Schema } from 'effect';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { DescMessage } from '@bufbuild/protobuf';
+import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { runtimeFixture } from '#tests/support/runtime';
+import type { createGameApp } from '#src/http/app';
 import { createWebApp } from '#src/http/web-app';
 import type { User } from '#src/repositories/accounts.repository';
 import type { UploadProvider } from '#src/enum';
 import type { JsonValue } from '#src/dtos/management.dto';
 import { activityFolder } from '#src/activity-storage';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+
+const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
 
 export async function mediumFixture(
   t: TestContext,
@@ -66,29 +72,46 @@ export async function decode<S extends DescMessage>(response: Response, schema: 
   return fromBinary(schema, new Uint8Array(await response.arrayBuffer()));
 }
 
-export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>, rider = f.rider) {
-  let cookie = '';
+export function launcherBrowser(app: ReturnType<typeof createGameApp>) {
+  const jar = new Map<string, string>();
   let csrf = '';
 
   const request = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
-    headers.set('Cookie', cookie);
-    const response = await f.app.request(path, { ...init, headers });
-    cookie = response.headers.getSetCookie().at(-1)?.split(';', 1)[0] ?? cookie;
-    const body = await response.clone().text();
-    csrf = inputValue(body, 'csrf_token') ?? csrf;
+    headers.set('Cookie', Array.from(jar, ([name, value]) => `${name}=${value}`).join('; '));
+    const response = await app.request(path, { ...init, headers });
+
+    for (const set of response.headers.getSetCookie()) {
+      const pair = set.split(';', 1)[0] ?? '';
+      const name = pair.slice(0, pair.indexOf('='));
+      const value = pair.slice(pair.indexOf('=') + 1);
+
+      if (value && !/max-age=0/i.test(set)) {
+        jar.set(name, value);
+      } else {
+        jar.delete(name);
+      }
+    }
+    csrf = inputValue(await response.clone().text(), 'csrf_token') ?? csrf;
 
     return response;
   };
 
-  const form = (path: string, fields: Record<string, string> = {}) =>
+  const form = (path: string, fields: Record<string, string> = {}, init: RequestInit = {}) =>
     request(path, {
+      ...init,
       method: 'POST',
       body: new URLSearchParams({
         csrf_token: csrf,
         ...fields,
       }),
     });
+
+  return { jar, request, form };
+}
+
+export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>, rider = f.rider) {
+  const { request, form } = launcherBrowser(f.app);
 
   const picker = await request('/login/');
   assert.equal(picker.status, 200);
@@ -104,6 +127,33 @@ export async function mediumBrowser(f: Awaited<ReturnType<typeof mediumFixture>>
   assert.equal(dashboard.status, 200);
 
   return { request, form };
+}
+
+export function gatedBody(bytes: Uint8Array) {
+  const { promise: reading, resolve: started } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const half = bytes.length >> 1;
+  let sent = false;
+
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(bytes.slice(0, half));
+          started();
+
+          return;
+        }
+        await released;
+        controller.enqueue(bytes.slice(half));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
+  return { body, reading, release: () => release() };
 }
 
 export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
@@ -145,36 +195,19 @@ export function mediumWeb(f: ReturnType<typeof runtimeFixture>, rider: User) {
 
   const hold = (path: string, method: string, data: Uint8Array<ArrayBuffer> | Record<string, JsonValue>) => {
     const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(JSON.stringify(data));
-    const { promise: reading, resolve: started } = Promise.withResolvers<void>();
-    const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    let sent = false;
-
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        if (!sent) {
-          sent = true;
-          controller.enqueue(bytes.subarray(0, 1));
-
-          return;
-        }
-        started();
-        await released;
-        controller.enqueue(bytes.subarray(1));
-        controller.close();
-      },
-    });
+    const { body, reading, release } = gatedBody(bytes);
     const headers = headersFor(data);
     headers.set('Content-Length', String(bytes.length));
     const init = { method, headers, body, duplex: 'half' };
 
     return {
       response: app.request(`http://local:8080${path}`, init),
-      reading: reading.then(() => sleep(50)),
-      release: () => release(),
+      reading,
+      release,
     };
   };
 
-  return { app, request, hold, cookie: `zluggish_web_session=${id}` };
+  return { app, request, hold, id, session, cookie: `zluggish_web_session=${id}` };
 }
 
 export async function anonymousPost(app: ReturnType<typeof createWebApp>) {
@@ -231,4 +264,76 @@ export async function deliver(f: Runtime, player: number, activity: number, prov
   assert.ok(delivery);
 
   return delivery;
+}
+
+export async function administrator(
+  f: Runtime,
+  fields: Partial<Record<'username' | 'first_name' | 'last_name' | 'password', string>> = {},
+): Promise<{ service: ManagementService['Service']; owner: User; opened: { id: string; session: WebSession } }> {
+  const service = f.effects.runSync(ManagementService);
+
+  const owner = await f.effects.runPromise(
+    service.setup({
+      mode: 'new',
+      key: f.effects.runSync(service.issueSetupKey())!,
+      username: 'owner',
+      first_name: 'First',
+      last_name: 'Rider',
+      password: 'test-password',
+      ...fields,
+    }),
+  );
+  const opened = f.effects.runSync(service.sessions.create(f.accounts.identityOf(owner)));
+
+  return { service, owner, opened };
+}
+
+export async function completedActivity(
+  f: Awaited<ReturnType<typeof mediumFixture>>,
+  fields: MessageInitShape<typeof ActivitySchema> = {},
+) {
+  const data = {
+    playerId: BigInt(f.rider.player_id),
+    courseId: 6n,
+    name: 'Watopia loop',
+    startDate: new Date().toISOString(),
+    distanceInMeters: 3000,
+    fitFilename: 'ride.fit',
+    fit,
+    ...fields,
+  };
+
+  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
+    method: 'POST',
+    ...binary(ActivitySchema, data),
+  });
+
+  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
+  f.effects.runSync(
+    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
+  );
+
+  return id;
+}
+
+export function connectGarmin(f: Awaited<ReturnType<typeof mediumFixture>>) {
+  for (const [name, tokens] of [
+    ['garth/oauth1_token.json', { oauth_token: 't', oauth_token_secret: 's' }],
+    [
+      'garth/oauth2_token.json',
+      {
+        scope: '',
+        jti: '',
+        token_type: 'Bearer',
+        access_token: 'a',
+        refresh_token: 'r',
+        expires_in: 3600,
+        refresh_token_expires_in: 7200,
+        expires_at: 9_999_999_999,
+        refresh_token_expires_at: 9_999_999_999,
+      },
+    ],
+  ] as const) {
+    f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, name, JSON.stringify(tokens))));
+  }
 }

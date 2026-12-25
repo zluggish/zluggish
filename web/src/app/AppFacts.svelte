@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
-  import { day, megabytes } from './companion';
+  import { day } from '../lib/format';
+  import { megabytes } from './companion';
   import type { CompanionStatus } from './companion';
 
   let {

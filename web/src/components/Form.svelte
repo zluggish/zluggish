@@ -6,7 +6,7 @@
   import { decode } from '../lib/api';
   import { savedFormResult } from '../lib/game-app';
   import type { GameForm, GamePageModel } from '../lib/game-app.dto';
-  import { safeNavigation, validation, values, visible } from '../lib/forms.js';
+  import { safeNavigation, validation, values } from '../lib/forms.js';
   import UserRow from './UserRow.svelte';
 
   let {
@@ -14,7 +14,6 @@
     csrf,
     locked,
     onpage,
-    onchange,
     onexpire,
     onsessionchange,
     onfail,
@@ -24,7 +23,6 @@
     csrf: string;
     locked: boolean;
     onpage: (page: GamePageModel) => void;
-    onchange?: ((name: string, value: string) => void) | undefined;
     onexpire: () => void;
     onsessionchange: () => void;
     onfail?: ((message: string) => void) | undefined;
@@ -117,12 +115,10 @@
     }
 
     event.preventDefault();
-    const button = event.submitter instanceof HTMLButtonElement ? event.submitter : null;
-    const skip = button?.formNoValidate ?? false;
     submitted = true;
     serverErrors = {};
 
-    if (!skip && Object.keys(errors).length) {
+    if (Object.keys(errors).length) {
       fail(t('form_fields_hint'));
       queueMicrotask(focusError);
 
@@ -130,10 +126,6 @@
     }
 
     const body = new FormData(form);
-
-    if (button?.name) {
-      body.set(button.name, button.value);
-    }
     submission = { kind: 'submitting' };
     controller = new AbortController();
 
@@ -171,10 +163,6 @@
       touched = {};
       clearSecrets();
 
-      if ('confirm_action' in draft) {
-        draft.confirm_action = false;
-      }
-
       if (result.redirectTo) {
         if (!safeNavigation(result.redirectTo)) {
           throw new Error(t('unsafe_navigation'));
@@ -205,7 +193,6 @@
 </script>
 
 <form id={`game-form-${model.id}`} bind:this={form} method="post" action={model.action} onsubmit={submit} novalidate>
-  {#if model.title}<h2>{model.title}</h2>{/if}
   <input type="hidden" name="csrf_token" value={csrf} />
   {#if submission.kind === 'error' && !onfail}<p class="error" role="alert">{submission.message}</p>{/if}
   <fieldset disabled={(pending && !model.navigation) || locked}>
@@ -215,7 +202,7 @@
       {#if field.type === 'hidden'}
         <input type="hidden" name={field.name} value={String(draft[field.name] ?? '')} />
       {:else}
-        <div hidden={!visible(field, draft)}>
+        <div>
           <label for={id}>{field.label}</label>
           {#if field.type === 'select'}
             <select
@@ -228,7 +215,6 @@
               onchange={() => {
                 serverErrors = {};
                 clearMessage();
-                onchange?.(field.name, String(draft[field.name]));
               }}
             >
               {#each field.options ?? [] as option (option.value)}<option value={option.value}>{option.label}</option
@@ -255,10 +241,7 @@
               {id}
               name={field.name}
               bind:value={draft[field.name]}
-              placeholder={field.placeholder}
-              required={field.required && visible(field, draft)}
-              maxlength={field.maxLength}
-              pattern={field.pattern}
+              required={field.required}
               autocomplete={field.autocomplete}
               autofocus={field.autofocus}
               aria-invalid={!!error}
@@ -275,12 +258,7 @@
       {/if}
     {/each}
     {#each model.buttons as button (button.label)}
-      <button
-        type="submit"
-        class:primary={model.primary}
-        name={button.name}
-        value={button.value}
-        formnovalidate={button.skipValidation}
+      <button type="submit" class:primary={model.primary}
         >{#if model.user}<UserRow
             initials={model.user.initials}
             photo={model.user.photo}

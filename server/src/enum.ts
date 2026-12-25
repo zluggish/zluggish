@@ -17,16 +17,6 @@ export type BlobMode = 'attack' | 'hammer' | 'toast' | 'lead';
 
 export type ConnectionProvider = 'zwift' | 'intervals' | 'garmin' | 'strava' | 'kondis';
 
-export const DownloadFile = {
-  ProfileBin: 'profile.bin',
-  AchievementsBin: 'achievements.bin',
-  UserStorageBin: 'user_storage.bin',
-  StreaksBin: 'streaks.bin',
-  EconomyConfigTxt: 'economy_config.txt',
-} as const;
-
-export type DownloadFile = (typeof DownloadFile)[keyof typeof DownloadFile];
-
 export const FeatureMode = {
   Auto: 'auto',
   Enabled: 'enabled',

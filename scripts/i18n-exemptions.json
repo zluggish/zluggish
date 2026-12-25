@@ -35,12 +35,12 @@
     "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
   },
   {
-    "file": "server/src/services/profile-json.service.ts",
+    "file": "server/src/profile-json.ts",
     "value": "Power Source",
     "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
   },
   {
-    "file": "server/src/services/profile-json.service.ts",
+    "file": "server/src/profile-json.ts",
     "value": "Power Meter",
     "reason": "Protocol, generated script syntax, or external format identifier; must remain literal."
   },
@@ -100,7 +100,7 @@
     "reason": "PEM framing of generated certificates."
   },
   {
-    "file": "server/src/services/profile-json.service.ts",
+    "file": "server/src/profile-json.ts",
     "value": "Android",
     "reason": "Fixed Zwift client metadata."
   },
@@ -142,11 +142,6 @@
   {
     "file": "server/src/repositories/apk.repository.ts",
     "value": "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
-    "reason": "SQL, XML, or external protocol identifier."
-  },
-  {
-    "file": "server/src/repositories/workout-publication.repository.ts",
-    "value": "BEGIN IMMEDIATE",
     "reason": "SQL, XML, or external protocol identifier."
   },
   {
@@ -329,11 +324,6 @@
     "file": "server/src/repositories/logging.repository.ts",
     "value": "{value1} repeats suppressed",
     "reason": "Server console log text, which is not translated."
-  },
-  {
-    "file": "server/src/services/uploads.service.ts",
-    "value": "Bearer {value1}",
-    "reason": "HTTP Authorization scheme sent to Kondis."
   },
   {
     "file": "web/src/app/App.svelte",
