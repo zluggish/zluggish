@@ -46,10 +46,7 @@ await test('workout ramps split at power boundaries and cached schedules retain 
   new AssetFiles().writeDurable(
     resolve(f.profiles.folder(user.player_id), 'intervals_icu_workout.json'),
     JSON.stringify({
-      provider: 'intervals-icu',
-      event_id: 42,
-      workout_id: id,
-      start_date_local: '2026-11-12T08:00:00',
+      workouts: [{ provider: 'intervals-icu', event_id: 42, workout_id: id, start_date_local: '2026-11-12T08:00:00' }],
     }),
   );
   const first = f.effects.runSync(workouts.list(user.player_id, new Date(2026, 10, 12)));

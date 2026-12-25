@@ -162,13 +162,11 @@ export class ActivitiesRepository {
   }
 
   findActivityFile(id: IntegerInput) {
-    return this.executor.get(
-      query.selectFrom('activity_file').select('id').where('activity_id', '=', integer(id)).where('full', '=', 0),
-    );
+    return this.executor.get(query.selectFrom('activity_file').select('id').where('activity_id', '=', integer(id)));
   }
 
   insertActivityFile(id: IntegerInput) {
-    return this.executor.run(query.insertInto('activity_file').values({ activity_id: integer(id), full: 0 }));
+    return this.executor.run(query.insertInto('activity_file').values({ activity_id: integer(id) }));
   }
 
   findOwnedActivityFile(id: IntegerInput, activity: IntegerInput) {

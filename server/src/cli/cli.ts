@@ -4,7 +4,7 @@ import { ConfigError, validateConfig, validationError } from '#src/config/index'
 import type { ResolvedConfig } from '#src/config/index';
 import { loadConfig, packageRoot, selectConfigPath } from '#src/config/load';
 import { migrateConfig } from '#src/config/migrate';
-import { openDatabase } from '#src/db/open';
+import { openCurrentDatabase, openDatabase } from '#src/db/open';
 import { archiveSuffix } from '#src/migrations/backup-archive';
 import { backupStorage, backupStorageArchive, pauseUploads, restoreStorage } from '#src/migrations/backup';
 import { legacyPlan, removeLegacy } from '#src/migrations/legacy';
@@ -13,7 +13,7 @@ import { SystemFlag } from '#src/repositories/system-flag.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { LockRepository } from '#src/repositories/lock.repository';
 import type { Overrides } from '#src/dtos/settings.dto';
-import { RiderRepository, SettingsStore } from '#src/repositories/settings.repository';
+import { SettingsStore } from '#src/repositories/settings.repository';
 import { decodeOverrides, decodeSettingKey, settingKeySchema } from '#src/dtos/settings.dto';
 import { AccountsService } from '#src/services/auth.service';
 import { RetentionService } from '#src/services/retention.service';
@@ -309,25 +309,24 @@ export async function run(argv: Array<string>, output: (message: string) => void
   }
   const playerId = decodeId(values.user, '--user');
   const { config } = await loadConfig({ path: selected, storageDir: values['storage-dir'] });
-  new RiderRepository().checkRider(config.storageDir, playerId);
+
+  const inspected = openCurrentDatabase(config.storageDir, true);
+  let stored: Overrides;
+
+  try {
+    if (!inspected.prepare('SELECT 1 FROM user WHERE player_id=?').get(playerId)) {
+      throw new ConfigError(t('unknown_rider'));
+    }
+    stored = new SettingsStore(inspected).read(playerId);
+  } finally {
+    inspected.close();
+  }
 
   if (action === 'show') {
     if (key !== undefined) {
       throw new ConfigError(t('unexpected_settings_show_arguments'));
     }
-    const store = SettingsStore.openReadOnly(config.storageDir);
-
-    try {
-      output(
-        JSON.stringify(
-          SettingsService.resolveRiderSettings(config.riderDefaults, store?.read(playerId) ?? {}),
-          null,
-          2,
-        ),
-      );
-    } finally {
-      store?.close();
-    }
+    output(JSON.stringify(SettingsService.resolveRiderSettings(config.riderDefaults, stored), null, 2));
 
     return 0;
   }
@@ -369,14 +368,7 @@ export async function run(argv: Array<string>, output: (message: string) => void
   };
 
   if (values['dry-run']) {
-    const store = SettingsStore.openReadOnly(config.storageDir);
-
-    try {
-      change(store?.read(playerId) ?? {});
-    } finally {
-      store?.close();
-    }
-
+    change(stored);
     output(t('valid_change_dry_run'));
 
     return 0;
@@ -385,12 +377,13 @@ export async function run(argv: Array<string>, output: (message: string) => void
   const release = await new LockRepository().acquireStorageLock(config.storageDir);
 
   try {
-    const store = SettingsStore.open(config.storageDir);
+    const db = openCurrentDatabase(config.storageDir, false);
 
     try {
+      const store = new SettingsStore(db);
       store.save(playerId, change(store.read(playerId)));
     } finally {
-      store.close();
+      db.close();
     }
 
     output(t('settings_saved'));

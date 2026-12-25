@@ -8,6 +8,7 @@ import { legacyPlan, removeLegacy } from '#src/migrations/legacy';
 import { migrateStorage, MigrationStep, readManifest, StorageFile } from '#src/migrations/storage';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { RiderDocuments } from '#src/repositories/rider-document.repository';
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import { SettingsStore } from '#src/repositories/settings.repository';
 import { StreakService } from '#src/services/streak.service';
 import { legacyDatabase } from '#tests/support/legacy';
@@ -93,9 +94,9 @@ function legacy(t: TestContext) {
     (10, 'garmin', 'failed'), (10, 'strava', 'sent'), (10, 'zwift', 'cancelled')`);
   db.close();
 
-  const settings = SettingsStore.legacy(storage);
+  const settings = MigrationSettings.legacy(storage);
   settings.save(1, { 'ghosts.enabled': true });
-  settings.saveWorld('blob:1', { riders: 4 });
+  settings.db.prepare('INSERT INTO world_settings VALUES (?, ?)').run('blob:1', '{"riders":4}');
   settings.close();
 
   writeFileSync(resolve(storage, StorageFile.CredentialsKey), key);
@@ -549,7 +550,7 @@ await test('a failed initial archive creates no database when only legacy settin
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const storage = resolve(root, 'storage');
   mkdirSync(storage);
-  const settings = SettingsStore.legacy(storage);
+  const settings = MigrationSettings.legacy(storage);
   settings.save(12, { 'ghosts.enabled': true });
   settings.close();
   const settingsPath = resolve(storage, StorageFile.Settings);

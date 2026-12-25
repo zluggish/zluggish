@@ -115,7 +115,7 @@ await test('an expired Strava token is saved before an upload whose result is un
     DocumentsService.use((service) => service.put(user.player_id, 'strava_token.txt', '1\nsecret\nold\nrefresh\n1\n')),
   );
   f.effects.runSync(
-    DocumentsService.use((service) => service.put(user.player_id, 'runalyze_token.txt', 'runalyze-token\n')),
+    DocumentsService.use((service) => service.put(user.player_id, 'runalyze_token.txt', 'runalyze-token')),
   );
   const calls: Array<string> = [];
 

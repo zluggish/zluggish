@@ -12,7 +12,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { decodeOwned, withDefault } from '#src/schema';
 
-const isCollection = Schema.is(Schema.Struct({ workouts: Schema.Array(Schema.Json) }));
+const storedSchema = Schema.Struct({ workouts: Schema.Array(Schema.Json), settings: Schema.optional(Schema.Json) });
 
 const decodeStoredEntry = Schema.decodeUnknownOption(storedEntrySchema);
 
@@ -215,21 +215,17 @@ const make = Effect.gen(function* () {
     const file = metadataFileOf(id);
 
     if (!repositories.filesRepository.existsSync(file)) {
-      return { collection: false, entries: none, settings: null };
+      return { entries: none, settings: null };
     }
 
-    const raw: unknown = JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8'));
+    const { workouts, settings } = Schema.decodeUnknownSync(storedSchema)(
+      JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8')),
+    );
 
-    const stored = isRecord(raw) ? raw.settings : null;
-    const settings = isRecord(stored) ? trainingSettings(stored.ftp, stored.power_zones) : null;
-
-    return isCollection(raw)
-      ? {
-          collection: true,
-          entries: raw.workouts.flatMap((entry) => Option.toArray(decodeStoredEntry(entry))),
-          settings,
-        }
-      : { collection: false, entries: [Schema.decodeUnknownSync(storedEntrySchema)(raw)], settings };
+    return {
+      entries: workouts.flatMap((entry) => Option.toArray(decodeStoredEntry(entry))),
+      settings: isRecord(settings) ? trainingSettings(settings.ftp, settings.power_zones) : null,
+    };
   }
 
   const dropEvent = Effect.fn('WorkoutsService.removeEvent')(function* (id: number, eventId: string | number) {
@@ -253,11 +249,7 @@ const make = Effect.gen(function* () {
 
     repositories.filesRepository.writeDurable(
       metadataFileOf(id),
-      JSON.stringify({
-        ...(remaining[0] ?? { provider: 'intervals-icu' }),
-        workouts: remaining,
-        ...(settings && { settings }),
-      }),
+      JSON.stringify({ workouts: remaining, ...(settings && { settings }) }),
       true,
     );
   });
@@ -614,9 +606,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-    const metadata = { ...(entries[0] ?? { provider: 'intervals-icu' }), workouts: entries };
-
-    pendingFiles.set(metadataFileOf(id), JSON.stringify(settings ? { ...metadata, settings } : metadata));
+    pendingFiles.set(metadataFileOf(id), JSON.stringify({ workouts: entries, ...(settings && { settings }) }));
     pendingFiles.set(resolve(runtime.profiles.folder(id), 'active_workout_provider.txt'), 'intervals-icu');
     signal.throwIfAborted();
     repositories.workoutPublication.publish(pendingFiles);

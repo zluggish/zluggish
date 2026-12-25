@@ -182,7 +182,7 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
 
   assert.equal(await responseStatus(web.request('/api/me/connections/strava/test', 'POST', {})), 400);
   f.effects.runSync(
-    DocumentsService.use((service) => service.put(f.rider.player_id, 'strava4_session.txt', 'session-cookie\nignored')),
+    DocumentsService.use((service) => service.put(f.rider.player_id, 'strava4_session.txt', 'session-cookie')),
   );
   const check = t.mock.method(f.effects.runSync(IntegrationsService), 'checkSession', () => Effect.succeed(false));
   const tested = await web.request('/api/me/connections/strava/test', 'POST', {});

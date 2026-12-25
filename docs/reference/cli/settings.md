@@ -13,6 +13,8 @@ These commands need an existing local rider, identified by a numeric `--user ID`
 | `settings set --user ID KEY VALUE [--dry-run]` | Check and save one override. `VALUE` must be JSON. With `--dry-run`, the command checks but does not save.              |
 | `settings reset --user ID KEY [--dry-run]`     | Remove one override, so that the rider uses the config default. With `--dry-run`, the command checks but does not save. |
 
+These commands need storage that the current version has opened. After an update from an older version, start the server once first.
+
 ## Keys
 
 | Key                                   | JSON value                       |

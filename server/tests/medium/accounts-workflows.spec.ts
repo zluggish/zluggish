@@ -155,15 +155,19 @@ await test('the rider picker advertises the workout planned today under each rid
   new AssetFiles().writeDurable(
     resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
     JSON.stringify({
-      provider: 'intervals-icu',
-      event_id: 42,
-      workout_id: '3f2504e0-4f89-41d3-9a0c-1746aabcdef0',
-      name: 'Intervals Ride',
-      description: 'Two blocks at threshold',
-      start_date_local: '2026-11-13T08:00:00',
-      icu_training_load: '34',
-      filename: '3f2504e0-4f89-41d3-9a0c-1746aabcdef0.zwo',
-      synced_at: '2026-11-13T07:00:00.000Z',
+      workouts: [
+        {
+          provider: 'intervals-icu',
+          event_id: 42,
+          workout_id: '3f2504e0-4f89-41d3-9a0c-1746aabcdef0',
+          name: 'Intervals Ride',
+          description: 'Two blocks at threshold',
+          start_date_local: '2026-11-13T08:00:00',
+          icu_training_load: '34',
+          filename: '3f2504e0-4f89-41d3-9a0c-1746aabcdef0.zwo',
+          synced_at: '2026-11-13T07:00:00.000Z',
+        },
+      ],
     }),
     true,
   );

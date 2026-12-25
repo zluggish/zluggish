@@ -349,9 +349,7 @@ await test('private activities stay out of other riders feeds, lists, details an
     const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
     privateIds.push(id);
 
-    const chart = f.accounts.db
-      .prepare('INSERT INTO activity_file (activity_id,full) VALUES (?,0)')
-      .run(id).lastInsertRowid;
+    const chart = f.accounts.db.prepare('INSERT INTO activity_file (activity_id) VALUES (?)').run(id).lastInsertRowid;
 
     new AssetFiles().writeDurable(resolve(activityFolderOf(f, id), 'chart.json'), '{"heartRate":[150]}');
     const ownerDetail = await f.request(`/api/activities/${id}`);
@@ -450,9 +448,7 @@ for (const discard of [false, true]) {
       .prepare('INSERT INTO activity (player_id,name) VALUES (?,?)')
       .run(f.rider.player_id, 'Delete me').lastInsertRowid;
 
-    const chartId = f.accounts.db
-      .prepare('INSERT INTO activity_file (activity_id,full) VALUES (?,0)')
-      .run(id).lastInsertRowid;
+    const chartId = f.accounts.db.prepare('INSERT INTO activity_file (activity_id) VALUES (?)').run(id).lastInsertRowid;
 
     const imageId = f.accounts.db
       .prepare('INSERT INTO activity_image (player_id,activity_id) VALUES (?,?)')
@@ -563,9 +559,7 @@ await test('hidden fitness is redacted in protobuf lists, detail, feeds and char
     assert.equal(feed[0]?.avgWatts, undefined);
   }
 
-  const chartId = f.accounts.db
-    .prepare('INSERT INTO activity_file (activity_id,full) VALUES (?,0)')
-    .run(id).lastInsertRowid;
+  const chartId = f.accounts.db.prepare('INSERT INTO activity_file (activity_id) VALUES (?)').run(id).lastInsertRowid;
   new AssetFiles().writeDurable(resolve(activityFolderOf(f, id), 'chart.json'), '{}');
   const ownChart = await f.request(`/api/activities/${id}/file/${chartId}`);
   assert.equal(ownChart.status, 200);

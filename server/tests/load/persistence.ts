@@ -437,8 +437,6 @@ const result = {
 
 accounts.close();
 
-runtime.settings.close();
-
 if (temporaryRoot) {
   rmSync(temporaryRoot, { recursive: true, force: true });
 }

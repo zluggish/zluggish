@@ -1,3 +1,4 @@
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import { ActivitiesService } from '#src/services/activities.service';
 import { DocumentsService } from '#src/services/documents.service';
 import type { Overrides } from '#src/dtos/settings.dto';
@@ -114,11 +115,6 @@ await test('settings reads come from the cache and follow each committed change'
   copy['ghosts.enabled'] = false;
   assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
 
-  assert.throws(() =>
-    f.settings.import('conflict', [{ playerId: rider.player_id, overrides: { 'ghosts.enabled': false } }]),
-  );
-  assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
-
   f.settings.saveWorld('blob:1', { riders: 3 });
   const world = f.settings.world('blob:1');
   world.riders = 9;
@@ -137,7 +133,7 @@ await test('a full disk during the preference import is reported as such', (t) =
     overrides: { 'ghosts.enabled': true },
   }));
 
-  assert.throws(() => f.settings.import('full', preferences), /full/);
+  assert.throws(() => new MigrationSettings(f.settings.db).import('full', preferences), /full/);
   assert.deepEqual(f.settings.read(1), {});
 });
 

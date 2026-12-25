@@ -37,7 +37,7 @@ import {
   excludedStorageEntry,
   legacyDatabases,
 } from '#src/migrations/backup-paths';
-import { Schema } from 'effect';
+import { Option, Schema } from 'effect';
 import type { Types } from 'effect';
 
 export const StorageFile = {
@@ -233,60 +233,78 @@ function credentialsKey(storage: string) {
   return key;
 }
 
+const officialPlayerId = Schema.NullOr(Schema.Union([Schema.String, Schema.Finite]));
+
 const importManifest = Schema.Struct({
-  playerId: Schema.Finite,
   files: Schema.Array(Schema.String),
-  before: Schema.Struct({
-    firstName: Schema.String,
-    lastName: Schema.String,
-    officialPlayerId: Schema.NullOr(Schema.String),
-  }),
+  before: Schema.Union([
+    Schema.Struct({ firstName: Schema.String, lastName: Schema.String, officialPlayerId }),
+    Schema.Struct({ first_name: Schema.String, last_name: Schema.String, official_player_id: officialPlayerId }),
+  ]),
   state: Schema.Literals(['staged', 'publishing', 'committed']),
 });
 
-function rollbackLegacyImports(storage: string, db: DatabaseSync, report: Report) {
+type ImportManifest = typeof importManifest.Type;
+
+export function importStages(storage: string) {
+  const stages: Array<{ player: number; path: string; manifest: ImportManifest | null }> = [];
+
   for (const rider of readdirSync(storage)) {
-    if (!/^\d+$/.test(rider)) {
-      continue;
-    }
     const folder = resolve(storage, rider);
 
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^\.ts-import-[a-f0-9]{32}$/.test(entry.name)) {
-        continue;
-      }
-      const stage = resolve(folder, entry.name);
-      const path = resolve(stage, 'manifest.json');
-
-      if (!existsSync(path)) {
-        continue;
-      }
-      const manifest = Schema.decodeUnknownSync(importManifest)(JSON.parse(readFileSync(path, 'utf8')));
-
-      if (manifest.state !== 'publishing') {
-        continue;
-      }
-
-      for (const name of manifest.files) {
-        const old = resolve(stage, `old-${name}`);
-        const current = resolve(folder, name);
-
-        if (existsSync(old)) {
-          copyFileSync(old, current);
-        } else {
-          rmSync(current, { force: true });
-        }
-      }
-
-      db.prepare('UPDATE user SET first_name=?, last_name=?, official_player_id=? WHERE player_id=?').run(
-        manifest.before.firstName,
-        manifest.before.lastName,
-        manifest.before.officialPlayerId,
-        manifest.playerId,
-      );
-      rmSync(stage, { recursive: true });
-      report.importsRolledBack.push(`${rider}/${entry.name}`);
+    if (!/^\d+$/.test(rider) || !statSync(folder).isDirectory()) {
+      continue;
     }
+
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^\.(?:ts-)?import-[a-f0-9]{32}$/.test(entry.name)) {
+        continue;
+      }
+      const path = resolve(folder, entry.name);
+      const manifest = resolve(path, 'manifest.json');
+
+      stages.push({
+        player: Number(rider),
+        path,
+        manifest: existsSync(manifest)
+          ? Option.getOrNull(Schema.decodeUnknownOption(importManifest)(JSON.parse(readFileSync(manifest, 'utf8'))))
+          : null,
+      });
+    }
+  }
+
+  return stages;
+}
+
+export function restoreNames(db: DatabaseSync, player: number, { before }: ImportManifest) {
+  const names =
+    'firstName' in before
+      ? [before.firstName, before.lastName, before.officialPlayerId]
+      : [before.first_name, before.last_name, before.official_player_id];
+
+  db.prepare('UPDATE user SET first_name=?, last_name=?, official_player_id=? WHERE player_id=?').run(...names, player);
+}
+
+function rollbackLegacyImports(storage: string, db: DatabaseSync, report: Report) {
+  for (const { player, path, manifest } of importStages(storage)) {
+    if (manifest?.state !== 'publishing') {
+      continue;
+    }
+    const folder = dirname(path);
+
+    for (const name of manifest.files) {
+      const old = resolve(path, `old-${name}`);
+      const current = resolve(folder, name);
+
+      if (existsSync(old)) {
+        copyFileSync(old, current);
+      } else {
+        rmSync(current, { force: true });
+      }
+    }
+
+    restoreNames(db, player, manifest);
+    report.importsRolledBack.push(`${player}/${basename(path)}`);
   }
 }
 

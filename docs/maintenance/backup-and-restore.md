@@ -28,7 +28,7 @@ recovery_dir=$(mktemp -d ../storage/backups/recovered.XXXXXX)
 docker compose cp zluggish:/usr/src/app/zluggish/backups/. "$recovery_dir/"
 ```
 
-Confirm the copy succeeded before recreating the container. Keep an existing backups mount if you still use the legacy storage cleanup command, which reads the original migration snapshot path. New backups go directly into `storage/backups/` through the storage mount.
+Confirm the copy succeeded before recreating the container. The server no longer uses or cleans up the old directory. Keep it while you still need the legacy storage cleanup command, which reads the original migration snapshot, then delete it yourself. New backups go directly into `storage/backups/` through the storage mount.
 
 ## Back up with the CLI
 

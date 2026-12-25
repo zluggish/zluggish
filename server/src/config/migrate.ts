@@ -6,7 +6,7 @@ import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { LockRepository } from '#src/repositories/lock.repository';
 import type { Preference } from '#src/dtos/settings.dto';
-import { SettingsStore } from '#src/repositories/settings.repository';
+import { mergeImported, MigrationSettings } from '#src/migrations/legacy-settings';
 import { preferenceSchema } from '#src/dtos/settings.dto';
 import { PositiveInt, strict, withDefault } from '#src/schema';
 import { parse as parseIni } from 'ini';
@@ -297,7 +297,7 @@ export function migrationCandidate(options: MigrationOptions) {
     return parsed.value;
   });
 
-  const store = SettingsStore.openReadOnly(storage);
+  const store = MigrationSettings.openReadOnly(storage);
 
   try {
     const preferences = legacyPreferences.map(({ playerId, overrides }) => {
@@ -305,7 +305,7 @@ export function migrationCandidate(options: MigrationOptions) {
       const ghosts = convertedGhosts ? stored['ghosts.enabled'] : undefined;
       const imported = ghosts === undefined ? overrides : { ...overrides, 'ghosts.enabled': ghosts };
 
-      return { playerId, overrides: SettingsStore.mergeImported(stored, imported, playerId) };
+      return { playerId, overrides: mergeImported(stored, imported, playerId) };
     });
 
     return { config, preferences, output, source: renderConfig(config) };
@@ -357,7 +357,7 @@ export async function migrateConfig(options: MigrationOptions) {
       throw new ConfigError(t('migrate_output_changed'));
     }
 
-    const settings = SettingsStore.open(options.storage);
+    const settings = MigrationSettings.open(options.storage);
 
     try {
       settings.import(journal.id, journal.preferences);

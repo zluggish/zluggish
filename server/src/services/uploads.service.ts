@@ -115,23 +115,16 @@ async function kondisStatus(access: KondisAccess, upload: string, signal: AbortS
   return null;
 }
 
-function pairedEvent(
-  activity: Pick<Activity, 'name' | 'startDate' | 'date'>,
-  stored: { collection: boolean; entries: Array<StoredEntry> },
-) {
+function pairedEvent(activity: Pick<Activity, 'name' | 'startDate' | 'date'>, entries: Array<StoredEntry>) {
   const day = isoDate(activity.startDate) ?? isoDate(activity.date);
 
-  const matches = stored.entries.filter(
-    (entry) => day !== null && isoDate(entry.start_date_local || entry.start_date || entry.synced_for_date) === day,
+  const matches = entries.filter(
+    (entry) => day !== null && isoDate(entry.start_date_local || entry.start_date) === day,
   );
 
   const titled = matches.filter((entry) => title(activity.name) !== '' && title(entry.name) === title(activity.name));
 
-  const unique = matches.length === 1 && !stored.collection ? matches[0] : titled[0];
-
-  const ambiguous = (matches.length !== 1 || stored.collection) && titled.length !== 1;
-
-  return ambiguous ? null : (unique?.event_id ?? unique?.id ?? null);
+  return titled.length === 1 ? (titled[0]?.event_id ?? null) : null;
 }
 
 const make = Effect.gen(function* () {
@@ -550,7 +543,7 @@ const make = Effect.gen(function* () {
   }
 
   async function freeStrava(player: number, activity: Activity, photos: ReadonlyArray<string>) {
-    const cookie = repositories.riderDocuments.text(player, 'strava4_session.txt')?.split(/\r?\n/, 1)[0] ?? '';
+    const cookie = repositories.riderDocuments.text(player, 'strava4_session.txt');
 
     if (!cookie) {
       throw new DeliveryRefusedError({ code: 'strava_session_missing' });
@@ -598,7 +591,7 @@ const make = Effect.gen(function* () {
   }
 
   async function runalyze(player: number, activity: Activity) {
-    const token = repositories.riderDocuments.text(player, 'runalyze_token.txt')?.split(/\r?\n/, 1)[0] ?? '';
+    const token = repositories.riderDocuments.text(player, 'runalyze_token.txt');
 
     if (!token) {
       throw new DeliveryRefusedError({ code: 'runalyze_unauthorized' });
@@ -629,7 +622,7 @@ const make = Effect.gen(function* () {
       throw new DeliveryRefusedError({ code: 'intervals_invalid_athlete' });
     }
     const workouts = workoutsService;
-    const paired = pairedEvent(activity, Effect.runSync(workouts.stored(player)));
+    const paired = pairedEvent(activity, Effect.runSync(workouts.stored(player)).entries);
     const query = new URLSearchParams({ name: activity.name });
 
     if (paired !== null) {

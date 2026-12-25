@@ -43,7 +43,7 @@ await test('deleting a user removes the account, its rows and folder, and retire
       )
       .run(id, '2026-03-01T08:00:00Z', 20_000, 3_600_000, id, '2026-05-01T08:00:00Z', 5500, 900_000).lastInsertRowid,
   );
-  db.prepare('INSERT INTO activity_file (activity_id, full) VALUES (?, 0)').run(activity);
+  db.prepare('INSERT INTO activity_file (activity_id) VALUES (?)').run(activity);
   db.prepare('INSERT INTO activity_image (player_id, activity_id) VALUES (?, ?)').run(id, activity);
   db.prepare("INSERT INTO goal (player_id, name) VALUES (?, 'Weekly')").run(id);
   db.prepare("INSERT INTO rider_settings (player_id, value) VALUES (?, '{}')").run(id);

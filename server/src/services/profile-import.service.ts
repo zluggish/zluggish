@@ -109,12 +109,6 @@ const make = Effect.gen(function* () {
       firstName: profile?.firstName ?? '',
       lastName: profile?.lastName ?? '',
       files: names,
-      before: {
-        firstName: rider.first_name,
-        lastName: rider.last_name,
-        officialPlayerId: rider.official_player_id,
-      },
-      state: 'staged',
     };
 
     try {
@@ -142,11 +136,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    if (
-      manifest.playerId !== rider.player_id ||
-      manifest.authVersion !== rider.auth_version ||
-      manifest.state !== 'staged'
-    ) {
+    if (manifest.playerId !== rider.player_id || manifest.authVersion !== rider.auth_version) {
       throw new Error(t('profile_import_import_conflict'));
     }
 
@@ -235,10 +225,6 @@ const make = Effect.gen(function* () {
       for (const entry of repositories.filesRepository.readdirSync(riderFolder, { withFileTypes: true })) {
         if (!entry.isDirectory()) {
           continue;
-        }
-
-        if (entry.name.startsWith('.import-')) {
-          throw new Error(t('profile_import_legacy_recovery_required'));
         }
 
         if (!/^\.ts-import-[a-f0-9]{32}$/.test(entry.name)) {

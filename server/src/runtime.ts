@@ -82,7 +82,6 @@ const acquireRuntime = Effect.fn('runtime.acquire')(function* (
   );
 
   const settings = accounts.repositories.settingsRepository;
-  yield* releasing(() => settings.close());
   const world = new World();
 
   const context: RepositoryContext = {

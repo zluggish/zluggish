@@ -316,7 +316,7 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
       const documentsService = yield* DocumentsService;
 
       const player = yield* playerOf(c);
-      const cookie = (yield* documentsService.text(player, 'strava4_session.txt'))?.split(/\r?\n/, 1)[0];
+      const cookie = yield* documentsService.text(player, 'strava4_session.txt');
 
       if (!cookie) {
         throw new ApplicationError({ status: 400, message: t('web_connections_session_cookie_required') });

@@ -191,7 +191,6 @@ export interface Database {
   activity_file: {
     id: Generated<Integer>;
     activity_id: Integer;
-    full: Integer;
   };
   activity_image: {
     id: Generated<Integer>;

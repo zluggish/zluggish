@@ -31,7 +31,7 @@ function store(f: Awaited<ReturnType<typeof mediumFixture>>, id: number, day: st
 
   new AssetFiles().writeDurable(
     resolve(f.profiles.folder(id), 'intervals_icu_workout.json'),
-    JSON.stringify(entry),
+    JSON.stringify({ workouts: [entry] }),
     true,
   );
 
@@ -179,13 +179,13 @@ await test('unreadable workout data is logged by the rider picker and the web ap
   assert.equal(warn.mock.calls[0]?.arguments[0], 'workout.unreadable');
   assert.equal(warn.mock.calls[0]?.arguments[2]?.playerId, f.rider.player_id);
 
-  new AssetFiles().writeDurable(metadata, JSON.stringify({ workout_id: 5 }), true);
+  new AssetFiles().writeDurable(metadata, JSON.stringify({ workouts: 5 }), true);
   const today = await web.request('/api/me/workouts/today');
   assert.equal(today.status, 400);
   assert.equal(warn.mock.callCount(), 2);
   assert.deepEqual(warn.mock.calls[1]?.arguments, [
     'web.invalid_data',
     'Web request or stored data failed validation',
-    { method: 'GET', route: '/api/me/workouts/today', fields: 'workout_id' },
+    { method: 'GET', route: '/api/me/workouts/today', fields: 'workouts' },
   ]);
 });

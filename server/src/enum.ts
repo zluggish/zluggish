@@ -56,14 +56,6 @@ export const ImportFile = {
 
 export type ImportFile = (typeof ImportFile)[keyof typeof ImportFile];
 
-export const ImportState = {
-  Staged: 'staged',
-  Publishing: 'publishing',
-  Committed: 'committed',
-} as const;
-
-export type ImportState = (typeof ImportState)[keyof typeof ImportState];
-
 export type LogLevel = 'VERBOSE' | 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
 
 export const LogLevelInput = {

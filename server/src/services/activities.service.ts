@@ -715,7 +715,7 @@ const make = Effect.gen(function* () {
       timeoutMs: 120_000,
       run: async (job) => {
         const player = job.number('playerId');
-        const directory = String(job.payload['directory'] ?? '');
+        const directory = job.text('directory');
 
         if (!activityDirectoryPattern.test(directory)) {
           return;
@@ -735,7 +735,8 @@ const make = Effect.gen(function* () {
         if (context.accounts.get(player)) {
           return;
         }
-        const playbacks = String(job.payload['playbacks'] ?? '')
+        const playbacks = job
+          .text('playbacks')
           .split(',')
           .filter((id) => playbackIdPattern.test(id));
 

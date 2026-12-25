@@ -53,7 +53,6 @@ export function runtimeFixture(t: TestContext, publicUrl: string | null = null, 
   t.after(async () => {
     await effects.dispose();
     accounts.close();
-    settings.close();
     rmSync(root, { recursive: true, force: true });
   });
 

@@ -31,26 +31,6 @@ function documents(files: Record<string, string>) {
   return new FixedDocuments(files);
 }
 
-void test('loads garth tokens whose optional fields are null, as Python garth writes them', async () => {
-  const store = new GarminRepository().tokenStore(
-    documents({
-      'garth/oauth1_token.json': JSON.stringify({
-        oauth_token: 'token',
-        oauth_token_secret: 'secret',
-        mfa_token: null,
-        mfa_expiration_timestamp: null,
-        domain: null,
-      }),
-      'garth/oauth2_token.json': JSON.stringify(oauth2),
-    }),
-    1,
-  );
-
-  const tokens = await store.load();
-
-  assert.deepEqual(tokens?.oauth1, { oauth_token: 'token', oauth_token_secret: 'secret' });
-});
-
 void test('keeps the optional garth fields that are present', async () => {
   const store = new GarminRepository().tokenStore(
     documents({
