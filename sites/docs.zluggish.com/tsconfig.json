@@ -4,5 +4,5 @@
   "compilerOptions": {
     "ignoreDeprecations": "6.0"
   },
-  "include": ["docusaurus.config.ts", "sidebars.ts", "cloudflare.config.ts", "src"]
+  "include": ["docusaurus.config.ts", "cloudflare.config.ts", "src"]
 }

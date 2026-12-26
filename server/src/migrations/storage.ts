@@ -9,6 +9,7 @@ import { PlayerProfileSchema, StreaksSchema } from '#src/protocol/generated/prof
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { connectionDocuments } from '#src/repositories/connections.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
+import { AssetFiles } from '#src/repositories/files.repository';
 import { ProtobufRows } from '#src/repositories/protobuf.repository';
 import { SystemFlag, SystemFlagsRepository } from '#src/repositories/system-flag.repository';
 import { StreakService } from '#src/services/streak.service';
@@ -27,12 +28,17 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { backupDirectory, backupManifest, excludedStorageEntry, legacyDatabases } from '#src/migrations/backup-paths';
-import { Schema } from 'effect';
+import {
+  abandonedStage,
+  backupDirectory,
+  backupManifest,
+  excludedStorageEntry,
+  legacyDatabases,
+} from '#src/migrations/backup-paths';
+import { Option, Schema } from 'effect';
 import type { Types } from 'effect';
 
 export const StorageFile = {
@@ -77,7 +83,9 @@ type Manifest = (typeof manifestSchema)['Type'];
 
 const crypto = new CryptoRepository();
 
-function syncFile(path: string) {
+const files = new AssetFiles();
+
+export function syncFile(path: string) {
   const fd = openSync(path, process.platform === 'win32' ? 'r+' : 'r');
 
   try {
@@ -87,28 +95,7 @@ function syncFile(path: string) {
   }
 }
 
-function syncDirectory(path: string) {
-  if (process.platform === 'win32') {
-    return;
-  }
-  const fd = openSync(path, 'r');
-
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function writeDurable(path: string, data: string | Uint8Array) {
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, data, { mode: 0o600 });
-  syncFile(temporary);
-  renameSync(temporary, path);
-  syncDirectory(dirname(path));
-}
-
-function removeDatabase(path: string) {
+export function removeDatabase(path: string) {
   for (const suffix of ['', '-wal', '-shm', '-journal']) {
     rmSync(`${path}${suffix}`, { force: true });
   }
@@ -121,7 +108,7 @@ export function readManifest(storage: string): Manifest | null {
 }
 
 function writeManifest(storage: string, manifest: Manifest) {
-  writeDurable(resolve(storage, StorageFile.Manifest), `${JSON.stringify(manifest, null, 2)}\n`);
+  files.writeDurable(resolve(storage, StorageFile.Manifest), `${JSON.stringify(manifest, null, 2)}\n`, true);
 }
 
 function checkpointSource(path: string) {
@@ -165,7 +152,7 @@ function copyLegacyTree(source: string, target: string, checksums: Record<string
     if (entry.isDirectory()) {
       mkdirSync(to);
       copyLegacyTree(from, to, checksums, root);
-      syncDirectory(to);
+      files.syncDirectory(to);
     } else if (entry.isFile()) {
       if (source === root && legacyDatabases.includes(entry.name)) {
         const db = new DatabaseSync(from, { readOnly: true, timeout: 5000 });
@@ -186,6 +173,14 @@ function copyLegacyTree(source: string, target: string, checksums: Record<string
   }
 }
 
+export function removeAbandonedStages(directory: string) {
+  for (const name of readdirSync(directory)) {
+    if (abandonedStage.test(name)) {
+      rmSync(resolve(directory, name), { recursive: true, force: true });
+    }
+  }
+}
+
 export function backupLegacyStorage(storage: string, prefix: string) {
   const source = resolve(storage);
   const directory = backupDirectory(source);
@@ -193,6 +188,7 @@ export function backupLegacyStorage(storage: string, prefix: string) {
   const started = new Date().toISOString().replaceAll(/[:.]/g, '-');
   const name = `${prefix}-${started}-${crypto.randomUUID()}`;
   const target = resolve(directory, name + archiveSuffix);
+  removeAbandonedStages(directory);
   const stage = mkdtempSync(resolve(directory, '.migration-'));
   const snapshot = resolve(stage, 'snapshot');
   const archive = resolve(stage, 'backup.tar.gz');
@@ -202,15 +198,19 @@ export function backupLegacyStorage(storage: string, prefix: string) {
     // oxlint-disable-next-line typescript/no-unsafe-assignment -- A null prototype keeps file names such as __proto__ ordinary keys; Object.create returns any.
     const checksums: Record<string, string> = Object.create(null);
     copyLegacyTree(source, snapshot, checksums, source);
-    writeDurable(resolve(snapshot, backupManifest), `${JSON.stringify({ version: 1, checksums }, null, 2)}\n`);
+    files.writeDurable(
+      resolve(snapshot, backupManifest),
+      `${JSON.stringify({ version: 1, checksums }, null, 2)}\n`,
+      true,
+    );
     compressBackupSync(snapshot, archive);
     chmodSync(archive, 0o600);
     syncFile(archive);
     renameSync(archive, target);
-    syncDirectory(directory);
+    files.syncDirectory(directory);
 
     if (created) {
-      syncDirectory(dirname(directory));
+      files.syncDirectory(dirname(directory));
     }
 
     return target;
@@ -223,7 +223,7 @@ function credentialsKey(storage: string) {
   const file = resolve(storage, StorageFile.CredentialsKey);
 
   if (!existsSync(file)) {
-    writeDurable(file, crypto.randomBytes(32));
+    files.writeDurable(file, crypto.randomBytes(32), true);
   }
   const key = readFileSync(file);
 
@@ -234,60 +234,78 @@ function credentialsKey(storage: string) {
   return key;
 }
 
+const officialPlayerId = Schema.NullOr(Schema.Union([Schema.String, Schema.Finite]));
+
 const importManifest = Schema.Struct({
-  playerId: Schema.Finite,
   files: Schema.Array(Schema.String),
-  before: Schema.Struct({
-    firstName: Schema.String,
-    lastName: Schema.String,
-    officialPlayerId: Schema.NullOr(Schema.String),
-  }),
+  before: Schema.Union([
+    Schema.Struct({ firstName: Schema.String, lastName: Schema.String, officialPlayerId }),
+    Schema.Struct({ first_name: Schema.String, last_name: Schema.String, official_player_id: officialPlayerId }),
+  ]),
   state: Schema.Literals(['staged', 'publishing', 'committed']),
 });
 
-function rollbackLegacyImports(storage: string, db: DatabaseSync, report: Report) {
+type ImportManifest = typeof importManifest.Type;
+
+export function importStages(storage: string) {
+  const stages: Array<{ player: number; path: string; manifest: ImportManifest | null }> = [];
+
   for (const rider of readdirSync(storage)) {
-    if (!/^\d+$/.test(rider)) {
-      continue;
-    }
     const folder = resolve(storage, rider);
 
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^\.ts-import-[a-f0-9]{32}$/.test(entry.name)) {
-        continue;
-      }
-      const stage = resolve(folder, entry.name);
-      const path = resolve(stage, 'manifest.json');
-
-      if (!existsSync(path)) {
-        continue;
-      }
-      const manifest = Schema.decodeUnknownSync(importManifest)(JSON.parse(readFileSync(path, 'utf8')));
-
-      if (manifest.state !== 'publishing') {
-        continue;
-      }
-
-      for (const name of manifest.files) {
-        const old = resolve(stage, `old-${name}`);
-        const current = resolve(folder, name);
-
-        if (existsSync(old)) {
-          copyFileSync(old, current);
-        } else {
-          rmSync(current, { force: true });
-        }
-      }
-
-      db.prepare('UPDATE user SET first_name=?, last_name=?, official_player_id=? WHERE player_id=?').run(
-        manifest.before.firstName,
-        manifest.before.lastName,
-        manifest.before.officialPlayerId,
-        manifest.playerId,
-      );
-      rmSync(stage, { recursive: true });
-      report.importsRolledBack.push(`${rider}/${entry.name}`);
+    if (!/^\d+$/.test(rider) || !statSync(folder).isDirectory()) {
+      continue;
     }
+
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^\.(?:ts-)?import-[a-f0-9]{32}$/.test(entry.name)) {
+        continue;
+      }
+      const path = resolve(folder, entry.name);
+      const manifest = resolve(path, 'manifest.json');
+
+      stages.push({
+        player: Number(rider),
+        path,
+        manifest: existsSync(manifest)
+          ? Option.getOrNull(Schema.decodeUnknownOption(importManifest)(JSON.parse(readFileSync(manifest, 'utf8'))))
+          : null,
+      });
+    }
+  }
+
+  return stages;
+}
+
+export function restoreNames(db: DatabaseSync, player: number, { before }: ImportManifest) {
+  const names =
+    'firstName' in before
+      ? [before.firstName, before.lastName, before.officialPlayerId]
+      : [before.first_name, before.last_name, before.official_player_id];
+
+  db.prepare('UPDATE user SET first_name=?, last_name=?, official_player_id=? WHERE player_id=?').run(...names, player);
+}
+
+function rollbackLegacyImports(storage: string, db: DatabaseSync, report: Report) {
+  for (const { player, path, manifest } of importStages(storage)) {
+    if (manifest?.state !== 'publishing') {
+      continue;
+    }
+    const folder = dirname(path);
+
+    for (const name of manifest.files) {
+      const old = resolve(path, `old-${name}`);
+      const current = resolve(folder, name);
+
+      if (existsSync(old)) {
+        copyFileSync(old, current);
+      } else {
+        rmSync(current, { force: true });
+      }
+    }
+
+    restoreNames(db, player, manifest);
+    report.importsRolledBack.push(`${player}/${basename(path)}`);
   }
 }
 
@@ -706,7 +724,7 @@ export function resolvePendingMigration(storage: string) {
   if (manifest.state === 'importing') {
     removeDatabase(temporary);
     rmSync(resolve(storage, StorageFile.Manifest));
-    syncDirectory(storage);
+    files.syncDirectory(storage);
 
     return;
   }
@@ -723,7 +741,7 @@ export function resolvePendingMigration(storage: string) {
   if (current !== null && current === manifest.sources[StorageFile.Database]) {
     removeDatabase(temporary);
     rmSync(resolve(storage, StorageFile.Manifest));
-    syncDirectory(storage);
+    files.syncDirectory(storage);
 
     return;
   }
@@ -737,7 +755,6 @@ export function resolvePendingMigration(storage: string) {
 export const MigrationStep = {
   Checkpointed: 'checkpointed',
   Importing: 'importing',
-  BackedUp: 'backed-up',
   Imported: 'imported',
   Flushed: 'flushed',
   Publishing: 'publishing',
@@ -779,7 +796,6 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
 
   writeManifest(storage, manifest);
   reached('importing');
-  reached('backed-up');
   removeDatabase(temporary);
 
   const source = new DatabaseSync(database, { readOnly: true });
@@ -839,7 +855,7 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
     if (!imported) {
       removeDatabase(temporary);
       rmSync(resolve(storage, StorageFile.Manifest), { force: true });
-      syncDirectory(storage);
+      files.syncDirectory(storage);
     }
   }
 
@@ -854,7 +870,7 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
   reached('publishing');
   renameSync(temporary, database);
   reached('renamed');
-  syncDirectory(storage);
+  files.syncDirectory(storage);
   reached('directory-flushed');
   writeManifest(storage, { ...manifest, state: 'published', destination: crypto.sha256File(database), report });
   reached('published');

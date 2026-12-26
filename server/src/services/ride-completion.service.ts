@@ -41,7 +41,11 @@ const make = Effect.gen(function* () {
     udp: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.Int])),
   });
 
-  function protectRelay(player: number, relay: Relay, fresh: boolean = false) {
+  const protectRelay = Effect.fn('RideCompletionService.protectRelay')(function* (
+    player: number,
+    relay: Relay,
+    fresh: boolean = false,
+  ) {
     if (protectedRelays.has(relay)) {
       return;
     }
@@ -84,9 +88,13 @@ const make = Effect.gen(function* () {
     relay.protect(current, write);
     write(current);
     protectedRelays.add(relay);
-  }
+  });
 
-  function persistRelay(player: number, key: Uint8Array, version: number) {
+  const persistRelay = Effect.fn('RideCompletionService.persistRelay')(function* (
+    player: number,
+    key: Uint8Array,
+    version: number,
+  ) {
     immediate(context.accounts.db, () => {
       const rider = context.accounts.get(player);
 
@@ -96,9 +104,13 @@ const make = Effect.gen(function* () {
       repositories.riderDocuments.put(player, 'encryption_key.bin', key);
       repositories.riderDocuments.put(player, 'relay-auth-version', String(version));
     });
-  }
+  });
 
-  function register(player: number, activity: bigint, bearer: string) {
+  const register = Effect.fn('RideCompletionService.register')(function* (
+    player: number,
+    activity: bigint,
+    bearer: string,
+  ) {
     const relay = context.world.relays.get(BigInt(player));
 
     if (!relay || !bearer) {
@@ -110,9 +122,9 @@ const make = Effect.gen(function* () {
       generation: context.world.generation(BigInt(player)),
       key: Buffer.from(relay.key),
     });
-  }
+  });
 
-  function capture(player: number) {
+  const capture = Effect.fn('RideCompletionService.capture')(function* (player: number) {
     const ride = active.get(player);
 
     if (!ride || context.world.generation(BigInt(player)) !== ride.generation) {
@@ -120,9 +132,9 @@ const make = Effect.gen(function* () {
     }
 
     return { ...ride, deadline: Date.now() + 4 * 60 * 60_000, lastSeen: Date.now() };
-  }
+  });
 
-  function grant(player: number, permission: Permission | null) {
+  const grant = Effect.fn('RideCompletionService.grant')(function* (player: number, permission: Permission | null) {
     cancel(player, false);
 
     if (permission) {
@@ -130,7 +142,7 @@ const make = Effect.gen(function* () {
     } else {
       context.world.logout(BigInt(player));
     }
-  }
+  });
 
   function cancel(player: number, close = true) {
     active.delete(player);
@@ -142,7 +154,7 @@ const make = Effect.gen(function* () {
     }
   }
 
-  function end(player: number, activity: bigint) {
+  const end = Effect.fn('RideCompletionService.end')(function* (player: number, activity: bigint) {
     if (active.get(player)?.activity === activity) {
       active.delete(player);
     }
@@ -150,11 +162,11 @@ const make = Effect.gen(function* () {
     if (permissions.get(player)?.activity === activity) {
       permissions.delete(player);
     }
-  }
+  });
 
-  function riding(player: number, activity: bigint) {
+  const riding = Effect.fn('RideCompletionService.riding')(function* (player: number, activity: bigint) {
     return active.get(player)?.activity === activity || permissions.get(player)?.activity === activity;
-  }
+  });
 
   function permissionNow(player: number) {
     const permission = permissions.get(player);
@@ -176,22 +188,27 @@ const make = Effect.gen(function* () {
     return permission;
   }
 
-  function relayNow(player: number) {
+  const relayNow = Effect.fn('RideCompletionService.relay')(function* (player: number) {
     const permission = permissionNow(player);
     const current = context.world.relays.get(BigInt(player));
 
     return !!(permission && current && permission.key.equals(current.key));
-  }
+  });
 
-  function touch(player: number) {
+  const touch = Effect.fn('RideCompletionService.touch')(function* (player: number) {
     const permission = permissionNow(player);
 
     if (permission) {
       permission.lastSeen = Date.now();
     }
-  }
+  });
 
-  function authorize(player: number, activity: bigint, bearer: string, bytes: Uint8Array) {
+  const authorize = Effect.fn('RideCompletionService.authorize')(function* (
+    player: number,
+    activity: bigint,
+    bearer: string,
+    bytes: Uint8Array,
+  ) {
     const digest = repositories.cryptoRepository.sha256(bearer);
     const receipt = receipts.get(player);
     const body = repositories.cryptoRepository.sha256(bytes);
@@ -214,16 +231,22 @@ const make = Effect.gen(function* () {
     }
 
     return { receipt: null };
-  }
+  });
 
-  function finish(player: number, activity: bigint, bearer: string, bytes: Uint8Array, result: string) {
+  const finish = Effect.fn('RideCompletionService.finish')(function* (
+    player: number,
+    activity: bigint,
+    bearer: string,
+    bytes: Uint8Array,
+    result: string,
+  ) {
     const token = repositories.cryptoRepository.sha256(bearer);
     const body = repositories.cryptoRepository.sha256(bytes);
     cancel(player);
     receipts.set(player, { token, activity, body, result, until: Date.now() + 300_000 });
-  }
+  });
 
-  function sweep() {
+  const sweep = Effect.fn('RideCompletionService.sweep')(function* () {
     for (const player of permissions.keys()) {
       permissionNow(player);
     }
@@ -233,84 +256,29 @@ const make = Effect.gen(function* () {
         receipts.delete(player);
       }
     }
-  }
+  });
 
   context.accounts.onRevoke = (id) => cancel(id);
 
   return {
-    protectRelay: Effect.fn('RideCompletionService.protectRelay')(function* (
-      player: number,
-      relay: Relay,
-      fresh: boolean = false,
-    ) {
-      protectRelay(player, relay, fresh);
-    }),
-    persistRelay: Effect.fn('RideCompletionService.persistRelay')(function* (
-      player: number,
-      key: Uint8Array,
-      version: number,
-    ) {
-      return persistRelay(player, key, version);
-    }),
-
-    register: Effect.fn('RideCompletionService.register')(function* (player: number, activity: bigint, bearer: string) {
-      return register(player, activity, bearer);
-    }),
-
-    capture: Effect.fn('RideCompletionService.capture')(function* (player: number) {
-      return capture(player);
-    }),
-
-    grant: Effect.fn('RideCompletionService.grant')(function* (player: number, permission: Permission | null) {
-      return grant(player, permission);
-    }),
-
+    protectRelay,
+    persistRelay,
+    register,
+    capture,
+    grant,
     cancel: Effect.fn('RideCompletionService.cancel')(function* (player: number, close: boolean = true) {
       return cancel(player, close);
     }),
-
-    end: Effect.fn('RideCompletionService.end')(function* (player: number, activity: bigint) {
-      return end(player, activity);
-    }),
-
-    riding: Effect.fn('RideCompletionService.riding')(function* (player: number, activity: bigint) {
-      return riding(player, activity);
-    }),
-
+    end,
+    riding,
     permission: Effect.fn('RideCompletionService.permission')(function* (player: number) {
       return permissionNow(player);
     }),
-
-    relay: Effect.fn('RideCompletionService.relay')(function* (player: number) {
-      return relayNow(player);
-    }),
-
-    touch: Effect.fn('RideCompletionService.touch')(function* (player: number) {
-      return touch(player);
-    }),
-
-    authorize: Effect.fn('RideCompletionService.authorize')(function* (
-      player: number,
-      activity: bigint,
-      bearer: string,
-      bytes: Uint8Array,
-    ) {
-      return authorize(player, activity, bearer, bytes);
-    }),
-
-    finish: Effect.fn('RideCompletionService.finish')(function* (
-      player: number,
-      activity: bigint,
-      bearer: string,
-      bytes: Uint8Array,
-      result: string,
-    ) {
-      return finish(player, activity, bearer, bytes, result);
-    }),
-
-    sweep: Effect.fn('RideCompletionService.sweep')(function* () {
-      return sweep();
-    }),
+    relay: relayNow,
+    touch,
+    authorize,
+    finish,
+    sweep,
   };
 });
 

@@ -1,9 +1,9 @@
 import { t } from '#src/i18n/index';
 import { isIntervalsAthleteId } from '#src/dtos/intervals.dto';
-import { uuid, metadataSchema, storedEntrySchema } from '#src/dtos/workout.dto';
+import { uuid, storedEntrySchema } from '#src/dtos/workout.dto';
 import type { StoredEntry } from '#src/dtos/workout.dto';
 import { RuntimeContext } from '#src/context';
-import { summarizeWorkout } from '#src/world/workout-summary';
+import { summarizeWorkout, ZONE_LIMITS } from '#src/world/workout-summary';
 import type { WorkoutSummary } from '#src/world/workout-summary';
 import { UnreadableCredentialsError } from '#src/errors';
 import { SettingsService } from '#src/services/settings.service';
@@ -12,7 +12,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { decodeOwned, withDefault } from '#src/schema';
 
-const isCollection = Schema.is(Schema.Struct({ workouts: Schema.Array(Schema.Json) }));
+const storedSchema = Schema.Struct({ workouts: Schema.Array(Schema.Json), settings: Schema.optional(Schema.Json) });
 
 const decodeStoredEntry = Schema.decodeUnknownOption(storedEntrySchema);
 
@@ -32,7 +32,24 @@ const parser = new XMLParser({
 
 const documentSchema = Schema.Record(Schema.String, Schema.Json);
 
-const stepSchema = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite, Schema.Json]));
+const isRecord = Schema.is(documentSchema);
+
+const positive = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null);
+
+function trainingSettings(ftp: unknown, zones: unknown) {
+  const limits = Array.isArray(zones) ? zones.flatMap((zone: unknown) => positive(zone) ?? []) : [];
+
+  const lowest = limits.slice(0, 6);
+  const ascending = lowest.every((limit, index) => limit > (lowest[index - 1] ?? 0));
+
+  return { ftp: positive(ftp), power_zones: lowest.length === 6 && ascending ? lowest : null };
+}
+
+function trainingLoad(entry: StoredEntry) {
+  const load = entry.icu_training_load ?? null;
+
+  return load !== null && Number.isFinite(Number(load)) ? Number(load) : null;
+}
 
 const localDay = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -98,7 +115,7 @@ function workoutDetails(content: string) {
 
   for (const [tag, value] of Object.entries(workout)) {
     for (const entry of Array.isArray(value) ? value : [value]) {
-      const parsed = Schema.decodeUnknownOption(stepSchema)(entry);
+      const parsed = Schema.decodeUnknownOption(documentSchema)(entry);
 
       if (Option.isNone(parsed)) {
         continue;
@@ -113,10 +130,13 @@ function workoutDetails(content: string) {
         }
         add(repeat * number(step['@_OnDuration']), number(step['@_OnPower'], -1));
         add(repeat * number(step['@_OffDuration']), number(step['@_OffPower'], -1));
-      } else if ([t('warmup'), t('cooldown'), t('ramp')].includes(tag)) {
+      } else if (/^(?:Warmup|Cooldown|Ramp)$/.test(tag)) {
         add(number(step['@_Duration']), number(step['@_PowerLow'], -1), number(step['@_PowerHigh'], -1));
       } else {
-        add(number(step['@_Duration']), number(step['@_Power'], -1));
+        const low = number(step['@_PowerLow'], -1);
+        const high = number(step['@_PowerHigh'], -1);
+        const range = low < 0 || high < 0 ? -1 : (low + high) / 2;
+        add(number(step['@_Duration']), step['@_Power'] === undefined ? range : number(step['@_Power'], -1));
       }
     }
   }
@@ -186,47 +206,8 @@ const make = Effect.gen(function* () {
     return available.includes(saved) ? saved : (available[0] ?? null);
   }
 
-  function entriesOf(id: number) {
-    const file = resolve(runtime.profiles.folder(id), 'intervals_icu_workout.json');
-
-    if (!repositories.filesRepository.existsSync(file)) {
-      return [];
-    }
-
-    const raw = Schema.decodeUnknownSync(documentSchema)(
-      JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8')),
-    );
-
-    return Schema.decodeUnknownSync(Schema.Array(metadataSchema))(Array.isArray(raw.workouts) ? raw.workouts : [raw]);
-  }
-
   function metadataFileOf(id: number) {
     return resolve(runtime.profiles.folder(id), 'intervals_icu_workout.json');
-  }
-
-  function settingsOf(id: number): { ftp: number | null; power_zones: Array<number> | null } | null {
-    const file = metadataFileOf(id);
-
-    if (!repositories.filesRepository.existsSync(file)) {
-      return null;
-    }
-
-    try {
-      const raw: unknown = JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8'));
-      const stored: { settings?: { ftp?: unknown; power_zones?: unknown } } =
-        raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-      const settingsFtp = typeof stored.settings?.ftp === 'number' ? stored.settings.ftp : null;
-      const ftp = settingsFtp !== null && Number.isFinite(settingsFtp) && settingsFtp > 0 ? settingsFtp : null;
-      const zones = Array.isArray(stored.settings?.power_zones)
-        ? stored.settings.power_zones.filter(
-            (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0,
-          )
-        : [];
-
-      return { ftp, power_zones: zones.length >= 6 ? zones.slice(0, 6) : null };
-    } catch {
-      return null;
-    }
   }
 
   function storedOf(id: number) {
@@ -234,21 +215,21 @@ const make = Effect.gen(function* () {
     const file = metadataFileOf(id);
 
     if (!repositories.filesRepository.existsSync(file)) {
-      return { collection: false, entries: none };
+      return { entries: none, settings: null };
     }
 
-    const raw: unknown = JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8'));
+    const { workouts, settings } = Schema.decodeUnknownSync(storedSchema)(
+      JSON.parse(repositories.filesRepository.readFileSync(file, 'utf8')),
+    );
 
-    return isCollection(raw)
-      ? {
-          collection: true,
-          entries: raw.workouts.flatMap((entry) => Option.toArray(decodeStoredEntry(entry))),
-        }
-      : { collection: false, entries: [Schema.decodeUnknownSync(storedEntrySchema)(raw)] };
+    return {
+      entries: workouts.flatMap((entry) => Option.toArray(decodeStoredEntry(entry))),
+      settings: isRecord(settings) ? trainingSettings(settings.ftp, settings.power_zones) : null,
+    };
   }
 
-  function dropEvent(id: number, eventId: string | number) {
-    const { entries } = storedOf(id);
+  const dropEvent = Effect.fn('WorkoutsService.removeEvent')(function* (id: number, eventId: string | number) {
+    const { entries, settings } = storedOf(id);
 
     const removed = entries.filter((entry) => String(entry.event_id) === String(eventId));
 
@@ -268,22 +249,19 @@ const make = Effect.gen(function* () {
 
     repositories.filesRepository.writeDurable(
       metadataFileOf(id),
-      JSON.stringify({
-        ...(remaining[0] ?? { provider: 'intervals-icu' }),
-        workouts: remaining,
-      }),
+      JSON.stringify({ workouts: remaining, ...(settings && { settings }) }),
       true,
     );
-  }
+  });
 
-  function scheduled(id: number, now = new Date()) {
+  const scheduled = Effect.fn('WorkoutsService.list')(function* (id: number, now: Date = new Date()) {
     if (providerOf(id) !== 'intervals-icu') {
       return [];
     }
     const day = localDay(now);
     const seen = new Set<string>();
 
-    return entriesOf(id).flatMap((metadata) => {
+    return storedOf(id).entries.flatMap((metadata) => {
       const identity = Schema.decodeUnknownOption(uuid)(metadata.workout_id);
 
       if (Option.isNone(identity) || seen.has(identity.value)) {
@@ -331,7 +309,7 @@ const make = Effect.gen(function* () {
         legacyId: 0,
         sport: 'CYCLING',
         lastCompletion: null,
-        stressPoints: metadata.icu_training_load ?? 0,
+        stressPoints: trainingLoad(metadata) ?? 0,
         primaryTrainingFocus: null,
         secondaryTrainingFocus: null,
       };
@@ -369,23 +347,16 @@ const make = Effect.gen(function* () {
         },
       };
     });
-  }
+  });
 
   function fileOf(id: string) {
     return Schema.is(uuid)(id) ? resolve(runtime.config.storageDir, 'tp-workouts/intervalsicu', `${id}.zwo`) : null;
   }
 
-  function todayOf(id: number, now = new Date()) {
-    type Planned = {
-      description?: string | null;
-      icu_training_load?: unknown;
-      synced_at?: unknown;
-    };
+  const todayOf = Effect.fn('WorkoutsService.today')(function* (id: number, now: Date = new Date()) {
     const day = localDay(now);
-    const storedSettings = settingsOf(id);
-    const zoneLimits = storedSettings?.power_zones
-      ? storedSettings.power_zones.map((zone) => zone / 100)
-      : [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
+    const { entries, settings: storedSettings } = storedOf(id);
+    const zoneLimits = storedSettings?.power_zones?.map((zone) => zone / 100) ?? ZONE_LIMITS;
     const seen = new Set<string>();
     const workouts: Array<{
       id: string;
@@ -399,11 +370,10 @@ const make = Effect.gen(function* () {
     let syncedAt: string | null = null;
     const otherDays = new Set<string>();
 
-    for (const entry of storedOf(id).entries) {
-      const metadata = entry as StoredEntry & Planned;
+    for (const metadata of entries) {
       const synced = metadata.synced_at;
 
-      if (typeof synced === 'string' && synced !== '' && (syncedAt === null || synced > syncedAt)) {
+      if (synced && (syncedAt === null || synced > syncedAt)) {
         syncedAt = synced;
       }
 
@@ -441,14 +411,12 @@ const make = Effect.gen(function* () {
       }
       seen.add(identity.value);
 
-      const load = Number(metadata.icu_training_load);
-
       workouts.push({
         id: identity.value,
         name: metadata.name || summary.name,
         description: metadata.description ?? '',
         plannedAt: metadata.start_date_local ?? metadata.start_date ?? null,
-        load: Number.isFinite(load) ? load : null,
+        load: trainingLoad(metadata),
         summary,
       });
     }
@@ -457,9 +425,10 @@ const make = Effect.gen(function* () {
 
     try {
       ftp = runtime.profiles.get(id).ftp;
-    } catch {
+    } catch (error) {
       runtime.world.lifecycle.log.warn('workout.profile_unavailable', 'The rider FTP could not be read', {
         playerId: id,
+        error: error instanceof Error ? error : String(error),
       });
     }
 
@@ -475,7 +444,7 @@ const make = Effect.gen(function* () {
       workouts,
       otherDays: [...otherDays].sort(),
     };
-  }
+  });
 
   async function syncNow(id: number, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -516,7 +485,7 @@ const make = Effect.gen(function* () {
     }
 
     const headers = {
-      Authorization: t('basic', { value1: Buffer.from(`API_KEY:${key}`).toString('base64') }),
+      Authorization: `Basic ${Buffer.from(`API_KEY:${key}`).toString('base64')}`,
     };
 
     const base = `https://intervals.icu/api/v1/athlete/${athlete}`;
@@ -552,14 +521,13 @@ const make = Effect.gen(function* () {
     );
 
     const downloads = [];
-    let settings: { ftp: number | null; power_zones: Array<number> | null } | null = null;
+    let settings: ReturnType<typeof trainingSettings> | null = null;
 
     try {
       const athleteResponse = await fetch(base, { headers, signal });
 
       if (athleteResponse.ok) {
         const athleteJson: unknown = await athleteResponse.json();
-        const isRecord = Schema.is(documentSchema);
         const listed = isRecord(athleteJson) ? athleteJson['sportSettings'] : undefined;
         const candidates: ReadonlyArray<unknown> = Array.isArray(listed) ? listed : [];
         const sportSettings = candidates.filter((candidate) => isRecord(candidate));
@@ -568,19 +536,8 @@ const make = Effect.gen(function* () {
 
           return Array.isArray(types) && types.some((type) => type === 'VirtualRide' || type === 'Ride');
         });
-        const positive = (value: unknown) =>
-          typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
-        const rideZones = ride?.['power_zones'];
-        const zones = Array.isArray(rideZones)
-          ? rideZones.filter(
-              (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0,
-            )
-          : [];
 
-        settings = {
-          ftp: positive(ride?.['indoor_ftp']) ?? positive(ride?.['ftp']),
-          power_zones: zones.length >= 6 ? zones.slice(0, 6) : null,
-        };
+        settings = trainingSettings(positive(ride?.['indoor_ftp']) ?? ride?.['ftp'], ride?.['power_zones']);
       }
     } catch {
       settings = null;
@@ -603,16 +560,15 @@ const make = Effect.gen(function* () {
       downloads.push({ event, text });
     }
 
-    const previous = entriesOf(id);
+    const previous = storedOf(id).entries;
 
     const pendingFiles = new Map<string, string>();
 
     const entries = downloads.map(({ event, text }) => {
       const old = previous.find((item) => String(item.event_id) === String(event.id));
 
-      const identity = Schema.is(uuid)(old?.workout_id)
-        ? Schema.decodeUnknownSync(Schema.String)(old?.workout_id)
-        : repositories.cryptoRepository.randomUUID();
+      const known = old?.workout_id;
+      const identity = Schema.is(uuid)(known) ? known : repositories.cryptoRepository.randomUUID();
 
       const ordered = decodeOwned(Schema.Array(documentSchema))(
         new XMLParser({
@@ -638,7 +594,7 @@ const make = Effect.gen(function* () {
       if (!file) {
         throw new Error(t('invalid_workout_identity'));
       }
-      pendingFiles.set(file, Schema.decodeUnknownSync(Schema.String)(content));
+      pendingFiles.set(file, content);
 
       return {
         ...event,
@@ -650,9 +606,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-    const metadata = { ...(entries[0] ?? { provider: 'intervals-icu' }), workouts: entries };
-
-    pendingFiles.set(metadataFileOf(id), JSON.stringify(settings ? { ...metadata, settings } : metadata));
+    pendingFiles.set(metadataFileOf(id), JSON.stringify({ workouts: entries, ...(settings && { settings }) }));
     pendingFiles.set(resolve(runtime.profiles.folder(id), 'active_workout_provider.txt'), 'intervals-icu');
     signal.throwIfAborted();
     repositories.workoutPublication.publish(pendingFiles);
@@ -732,9 +686,10 @@ const make = Effect.gen(function* () {
 
     try {
       current = providerOf(id);
-    } catch {
+    } catch (error) {
       runtime.world.lifecycle.log.warn('workout.provider_unavailable', 'Automatic workout provider unavailable', {
         playerId: id,
+        error: error instanceof Error ? error : String(error),
       });
 
       return Promise.resolve();
@@ -774,24 +729,15 @@ const make = Effect.gen(function* () {
     provider: Effect.fn('WorkoutsService.provider')(function* (id: number) {
       return providerOf(id);
     }),
-    entries: Effect.fn('WorkoutsService.entries')(function* (id: number) {
-      return entriesOf(id);
-    }),
     metadataFile: Effect.fn('WorkoutsService.metadataFile')(function* (id: number) {
       return metadataFileOf(id);
     }),
     stored: Effect.fn('WorkoutsService.stored')(function* (id: number) {
       return storedOf(id);
     }),
-    removeEvent: Effect.fn('WorkoutsService.removeEvent')(function* (id: number, eventId: string | number) {
-      dropEvent(id, eventId);
-    }),
-    list: Effect.fn('WorkoutsService.list')(function* (id: number, now: Date = new Date()) {
-      return scheduled(id, now);
-    }),
-    today: Effect.fn('WorkoutsService.today')(function* (id: number, now: Date = new Date()) {
-      return todayOf(id, now);
-    }),
+    removeEvent: dropEvent,
+    list: scheduled,
+    today: todayOf,
     file: Effect.fn('WorkoutsService.file')(function* (id: string) {
       return fileOf(id);
     }),

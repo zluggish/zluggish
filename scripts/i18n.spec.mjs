@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readCatalog, compareCatalogs } from './i18n-catalog.mjs';
 import { createTranslator } from '../web/src/lib/i18n/translate.ts';
-import { candidates } from './i18n-source.mjs';
+import { candidates, interpolationNames } from './i18n-source.mjs';
 
 test('finds Svelte text, interpolation, accessibility labels, and script errors', () => {
   const source = `<script lang="ts">const error = 'Could not save.';</script>
@@ -15,7 +15,21 @@ test('finds Svelte text, interpolation, accessibility labels, and script errors'
     messages.map((m) => m.value),
     ['Could not save.', 'Retry upload', 'Retry in {value1}s'],
   );
-  assert.deepEqual(messages[2].args, [['value1', 'seconds']]);
+});
+
+test('finds messages in expression and mixed attributes', () => {
+  const source = `<button title={ok ? 'Upload complete.' : 'Try again now.'} aria-label={\`About version \${v}\`}
+    onclick={() => show('Backup started.')}></button><img alt="Image {n} of {m}" class="{size} wide" hidden />`;
+  assert.deepEqual(
+    candidates(source, 'web/src/Test.svelte').map((m) => m.value),
+    ['Upload complete.', 'Try again now.', 'About version {value1}', 'Backup started.', 'Image {value1} of {value2}'],
+  );
+});
+
+test('reads interpolation values whatever follows the call', () => {
+  for (const rest of [');', ', { required: true })', ' + suffix;', '.trim();', ' ?? other;'])
+    assert.deepEqual(interpolationNames(`t('greeting', { value1: name })${rest}`), ['value1'], rest);
+  assert.deepEqual(interpolationNames(`t('greeting'), { value1: name })`), []);
 });
 
 test('ignores protocol comparisons, SQL, imports, CSS selectors, and logs', () => {

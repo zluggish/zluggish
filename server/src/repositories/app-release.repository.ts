@@ -1,4 +1,6 @@
 import { t } from '#src/i18n/index';
+import type { BuildLog } from '#src/repositories/build-log.repository';
+import { SessionRepository } from '#src/repositories/session.repository';
 import { createWriteStream } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -46,16 +48,8 @@ const pureHeaders = { ...browserHeaders, Referer: 'https://apkpure.com/' };
 
 const versionParts = (version: string) => version.split(/[.-]/).map((part) => Number(part) || 0);
 
-const entities = new Map(Object.entries({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }));
-
-function decode(text: string) {
-  return text
-    .replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')
-    .replaceAll(/&(amp|lt|gt|quot|apos|#\d+);/g, (_, name: string) =>
-      name.startsWith('#') ? String.fromCodePoint(Number(name.slice(1))) : (entities.get(name) ?? ''),
-    )
-    .trim();
-}
+const decode = (text: string) =>
+  SessionRepository.unescapeHtml(text.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')).trim();
 
 export class AppReleaseRepository {
   static signatureCheckSkipped(env: Readonly<Record<string, string | undefined>> = process.env) {
@@ -79,6 +73,25 @@ export class AppReleaseRepository {
     }
 
     return found;
+  }
+
+  static async checkDownload(
+    app: ReleaseApp,
+    file: string,
+    job: BuildLog,
+    signers: () => Promise<ReadonlyArray<string>>,
+  ) {
+    if (AppReleaseRepository.signatureCheckSkipped()) {
+      job.warn(
+        'download_unverified',
+        `${skipSignatureCheckVariable} is set, so the download is used without checking that Zwift signed it`,
+        { variable: skipSignatureCheckVariable, file },
+      );
+
+      return;
+    }
+    const certificates = await AppReleaseRepository.verifyPublisher(app, signers);
+    job.info('publisher_verified', 'Zwift signed every APK in the download', { certificates: certificates.join(', ') });
   }
 
   static compareVersions(a: string, b: string) {

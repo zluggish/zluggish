@@ -1,7 +1,10 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { duration, hms, km } from '../lib/format';
+  import { errorText } from '../lib/errors';
+  import { plainClick } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
-  import ActivityChart from './ActivityChart.svelte';
+  import ActivityChart, { chartSchema } from './ActivityChart.svelte';
   import TodayWorkout from './TodayWorkout.svelte';
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
@@ -35,22 +38,9 @@
 
   type Summary = z.infer<typeof summarySchema>;
 
-  const series = z.array(z.number());
-
   const detailResponse = summarySchema.extend({
     imageIds: z.array(z.number()),
-    chart: z
-      .object({
-        powerInWatts: series,
-        cadencePerMin: series,
-        heartRate: series,
-        distanceInCm: series,
-        speedInCmPerSec: series,
-        timeInSec: series,
-        altitudeInCm: series,
-        latlng: z.array(z.tuple([z.number(), z.number()])),
-      })
-      .nullable(),
+    chart: chartSchema.nullable(),
     chartPending: z.boolean(),
   });
 
@@ -79,10 +69,12 @@
     path,
     api,
     go,
+    navigate,
   }: {
     path: string;
     api: Api;
     go: (next: string) => void;
+    navigate: (next: string) => Promise<void>;
   } = $props();
 
   const worlds = new Map([
@@ -104,16 +96,20 @@
   let activities = $state<Array<Summary> | null>(null);
   let detail = $state<Detail | null>(null);
   let failure = $state('');
+  let listFailure = $state('');
   let chartWaitExpired = $state(false);
 
   let uploads = $state<{ id: string; list: Array<Upload> } | null>(null);
+  let uploadsFailed = $state(false);
   let chooser = $state(false);
   let chosen = $state<Array<Provider>>([]);
   let sending = $state(false);
   let uploadFailure = $state('');
 
   let page = $state(0);
-  let showList = $state(false);
+  const listed = () => z.object({ list: z.literal(true) }).safeParse(history.state).success;
+
+  let showList = $state(listed());
 
   let confirming = $state(false);
   let deleting = $state(false);
@@ -170,25 +166,6 @@
     return groups;
   });
 
-  const km = (m: number) =>
-    t('km', {
-      value1: (m / 1000).toLocaleString([], { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    });
-
-  const clock = (ms: number) => {
-    const s = Math.round(ms / 1000);
-
-    return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  };
-
-  const hours = (ms: number) => {
-    const minutes = Math.round(ms / 60_000);
-
-    return minutes < 60
-      ? t('min', { value1: minutes })
-      : t('h_min', { value1: Math.floor(minutes / 60), value2: minutes % 60 });
-  };
-
   const speed = (a: Summary) =>
     a.avgSpeed > 0 ? a.avgSpeed : a.movingTimeInMs > 0 ? a.distanceInMeters / (a.movingTimeInMs / 1000) : 0;
 
@@ -215,7 +192,7 @@
         ],
         [t('heart_rate'), a.avgHeartRate, a.maxHeartRate, (v: number) => t('bpm', { value1: Math.round(v) })],
         [
-          a.sport === 'running' ? t('cadence') : t('cadence'),
+          t('cadence'),
           a.avgCadence,
           a.maxCadence,
           (v: number) => `${Math.round(v)} ${a.sport === 'running' ? 'spm' : 'rpm'}`,
@@ -276,7 +253,11 @@
       case 'ambiguous':
         return t('result_unknown');
       case 'failed':
-        return u.error?.startsWith('strava_session') ? t('session_expired') : t('failed');
+        return u.error?.startsWith('strava_session')
+          ? t('session_expired')
+          : u.error === 'strava_unavailable'
+            ? t('couldn_t_reach_strava')
+            : t('failed');
       case 'cancelled':
         return t('cancelled');
       default:
@@ -303,6 +284,8 @@
   }
 
   async function loadUploads(id: string) {
+    uploadsFailed = false;
+
     try {
       const body = await api(uploadsResponse, `/api/me/activities/${id}/uploads`);
 
@@ -310,7 +293,9 @@
         uploads = { id, list: body.uploads };
       }
     } catch {
-      /* The section stays as it was; the next open or poll tries again. */
+      if (detail?.id === id) {
+        uploadsFailed = true;
+      }
     }
   }
 
@@ -340,12 +325,13 @@
 
         if (detail?.id === id) {
           uploads = { id, list: body.uploads };
+          chosen = chosen.filter((item) => item !== provider);
         }
       } catch (error) {
         failures.push(
           t('provider_failure', {
             value1: services[provider],
-            value2: error instanceof Error ? error.message : t('activities_upload_start_error'),
+            value2: errorText(error),
           }),
         );
       }
@@ -353,10 +339,6 @@
 
     sending = false;
     uploadFailure = failures.join(' ');
-
-    if (!failures.length) {
-      chosen = [];
-    }
   }
 
   async function loadList(currentPage: number) {
@@ -370,9 +352,10 @@
       }
       activities = body.activities;
       hasMore = body.hasMore;
+      listFailure = '';
     } catch (error) {
       if (version === requestVersion) {
-        failure = error instanceof Error ? error.message : t('activities_list_load_error');
+        listFailure = errorText(error);
       }
     }
   }
@@ -396,7 +379,7 @@
         return;
       }
       detail = null;
-      failure = error instanceof Error ? error.message : t('activities_detail_load_error');
+      failure = errorText(error);
     }
   }
 
@@ -466,6 +449,12 @@
     }
   }
 
+  function show(href: string, list: boolean) {
+    showList = list;
+    go(href);
+    history.replaceState({ list }, '');
+  }
+
   async function remove(a: Detail) {
     deleting = true;
     deleteFailure = '';
@@ -474,24 +463,26 @@
       await api(ignored, `/api/me/activities/${a.id}`, 'DELETE');
     } catch (error) {
       deleting = false;
-      deleteFailure = error instanceof Error && error.message ? error.message : t('activity_delete_error');
+      deleteFailure = errorText(error);
 
       return;
     }
 
+    const current = selectedId === a.id;
     leaving = a.id;
     deleting = false;
     confirming = false;
-    detail = null;
-    uploads = null;
     activities = (activities ?? []).filter((item) => item.id !== a.id);
     announcement = t('activity_deleted', { value1: title(a) });
 
-    const narrow = matchMedia('(max-width: 61.99rem)').matches;
-    showList = narrow;
-    go('/activities');
-    await tick();
-    (narrow ? log : panel)?.focus();
+    if (current) {
+      const narrow = matchMedia('(max-width: 61.99rem)').matches;
+      detail = null;
+      uploads = null;
+      show('/activities', narrow);
+      await tick();
+      (narrow ? log : panel)?.focus();
+    }
 
     if (activities.length === 0 && page > 0) {
       page--;
@@ -507,14 +498,20 @@
   }
 
   function open(event: MouseEvent, href: string) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    if (!plainClick(event)) {
       return;
     }
     event.preventDefault();
-    showList = href === '/activities';
-    go(href);
+
+    if (href === '/integrations') {
+      void navigate(href);
+    } else {
+      show(href, href === '/activities');
+    }
   }
 </script>
+
+<svelte:window onpopstate={() => (showList = listed())} />
 
 {#snippet deleteButton()}
   <button
@@ -562,7 +559,12 @@
     {#if !a.endDate}
       <p class="muted">{t('activities_upload_unfinished_hint')}</p>
     {:else if uploads?.id !== a.id}
-      <p class="muted">{t('activities_upload_loading_services')}</p>
+      {#if uploadsFailed}
+        <p class="error" role="alert">{t('activities_upload_services_error')}</p>
+        <button type="button" onclick={() => void loadUploads(a.id)}>{t('retry_now')}</button>
+      {:else}
+        <p class="muted">{t('activities_upload_loading_services')}</p>
+      {/if}
     {:else if uploads.list.length === 0}
       <p class="muted">
         {t('activities_upload_connect_service_prefix')}
@@ -662,13 +664,13 @@
   </div>
 {/snippet}
 
-{#if failure}<p class="notice failed" role="alert">{failure}</p>{/if}
+{#if listFailure || failure}<p class="notice failed" role="alert">{listFailure || failure}</p>{/if}
 <p class="visually-hidden" role="status">{announcement}</p>
 
 <TodayWorkout {api} />
 
 {#if activities === null}
-  {#if !failure}<SlowLoading />{/if}
+  {#if !listFailure}<SlowLoading />{/if}
 {:else if activities.length === 0 && page === 0}
   <section class="panel narrow">
     <p>{t('activities_list_empty')}</p>
@@ -682,8 +684,8 @@
             <h2 id="month-{month.key}">{month.label}</h2>
             <p class="totals">
               {month.activities.length}
-              {month.activities.length === 1 ? 'activity' : 'activities'}, {km(month.distance)}, {hours(
-                month.time,
+              {month.activities.length === 1 ? 'activity' : 'activities'}, {km(month.distance)}, {duration(
+                month.time / 60_000,
               )}{#if page > 0 || hasMore}
                 {t('page_scope_hint')}{/if}
             </p>
@@ -718,7 +720,7 @@
                   </span>
                   <span class="how">
                     <strong>{km(a.distanceInMeters)}</strong>
-                    <small>{clock(a.movingTimeInMs)}</small>
+                    <small>{hms(a.movingTimeInMs)}</small>
                   </span>
                 </a>
               </li>
@@ -782,7 +784,7 @@
             </div>
             <div>
               <dt>{t('moving_time')}</dt>
-              <dd>{clock(detail.movingTimeInMs)}</dd>
+              <dd>{hms(detail.movingTimeInMs)}</dd>
             </div>
             <div>
               <dt>{t('elevation_gain')}</dt>
@@ -820,7 +822,7 @@
           <div class="inset">
             <h3>{t('fit_file')}</h3>
             {#if detail.fit}
-              <a class="button primary" href="/api/me/activities/{detail.id}/fit" download>{t('download_fit_file')}</a>
+              <a class="primary" href="/api/me/activities/{detail.id}/fit" download>{t('download_fit_file')}</a>
             {:else}
               <p class="muted">{t('activities_detail_missing_fit')}</p>
             {/if}
@@ -835,7 +837,11 @@
                     <a href="/api/me/activities/{detail.id}/images/{image}" target="_blank" rel="noopener">
                       <img
                         src="/api/me/activities/{detail.id}/images/{image}"
-                        alt="Image {index + 1} of {detail.imageIds.length} from {title(detail)}"
+                        alt={t('activity_image_alt', {
+                          value1: index + 1,
+                          value2: detail.imageIds.length,
+                          value3: title(detail),
+                        })}
                         loading="lazy"
                       />
                     </a>
@@ -899,12 +905,9 @@
   }
   .bar {
     position: absolute;
-    top: 0;
-    left: 12px;
-    right: 12px;
+    inset: auto 0 0;
     height: 3px;
     overflow: hidden;
-    border-radius: 0 0 3px 3px;
   }
   .bar::after {
     content: '';
@@ -927,41 +930,16 @@
     .bar::after {
       width: 100%;
       opacity: 0.6;
-      animation: none;
-    }
-    .question {
-      animation: none;
     }
   }
 
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
   .panel:focus {
     outline: none;
-  }
-  .narrow {
-    max-width: 34rem;
   }
   .plain {
     list-style: none;
     margin: 0;
     padding: 0;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
   }
 
   .pagination {
@@ -1161,25 +1139,6 @@
   .inset p {
     margin: 0 0 0.75rem;
   }
-  a.button {
-    display: inline-block;
-    padding: 0.65rem 1.4rem;
-    border-radius: 10px;
-    background: var(--orange);
-    box-shadow: 0 3px 0 var(--orange-deep);
-    font-size: 0.875rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    text-decoration: none;
-  }
-  a.button:hover {
-    background: #f06a1e;
-  }
-  a.button:active {
-    transform: translateY(2px);
-    box-shadow: 0 1px 0 var(--orange-deep);
-  }
 
   .images {
     display: grid;
@@ -1282,13 +1241,6 @@
   .choices button {
     margin: 0;
   }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
-  }
   .upload .toggle[aria-expanded='true'] {
     border-color: var(--line);
   }
@@ -1355,13 +1307,6 @@
   .service.sending .state {
     color: var(--text);
   }
-  .service .bar {
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border-radius: 0;
-  }
   .chooser .caution {
     margin: 0.75rem 0 0;
     padding: 0.5rem 0.75rem;
@@ -1376,15 +1321,6 @@
   .chooser .note {
     margin: 0.75rem 0 0;
     font-size: 0.8125rem;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
 
   @media (max-width: 500px) {

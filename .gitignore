@@ -1,16 +1,10 @@
-*.pyc
 /storage/
 /backups/
 /tools/
-__pycache__/
 build/
 dist/
 logs/
 
-*.egg-info/
-.venv/
-
 # TypeScript server
 node_modules/
-server/.cache/
-server/.migration-test/
+.graymatter/

@@ -1,9 +1,12 @@
 import { Effect } from 'effect';
-import { create } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { ActivitiesService } from '#src/services/activities.service';
+import { WorkoutsService } from '#src/services/workout.service';
 import { JobsService } from '#src/services/jobs.service';
-import { ManagementService } from '#src/services/management.service';
+import { ActivitySchema } from '#src/protocol/generated/activity_pb';
+import { LoginRequestSchema } from '#src/protocol/generated/login_pb';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
+import { administrator, gatedBody } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -14,19 +17,8 @@ import type { User } from '#src/repositories/accounts.repository';
 
 async function riders(t: TestContext) {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const session = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000)).id;
+  const { service, opened } = await administrator(f);
+  const session = opened.id;
 
   const created = await f.effects.runPromise(
     service.create(
@@ -43,26 +35,7 @@ async function riders(t: TestContext) {
 }
 
 function held(f: ReturnType<typeof runtimeFixture>, path: string, headers: Record<string, string>, body: Uint8Array) {
-  const gate = Promise.withResolvers<void>();
-  const reading = Promise.withResolvers<void>();
-  let pulls = 0;
-
-  const stream = new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        if (pulls++ === 0) {
-          controller.enqueue(body.slice(0, body.length >> 1));
-          reading.resolve();
-
-          return;
-        }
-        await gate.promise;
-        controller.enqueue(body.slice(body.length >> 1));
-        controller.close();
-      },
-    },
-    { highWaterMark: 0 },
-  );
+  const { body: stream, reading, release } = gatedBody(body);
 
   const response = Promise.resolve(
     f.app.request(path, {
@@ -74,8 +47,8 @@ function held(f: ReturnType<typeof runtimeFixture>, path: string, headers: Recor
   );
 
   return {
-    reading: reading.promise,
-    release: () => gate.resolve(),
+    reading,
+    release,
     statusAfter: () => response.then((result) => result.status),
   };
 }
@@ -190,4 +163,59 @@ await test('a game API write held open across account deletion is refused and le
   }
   assertNothingWritten(f, rider, invited);
   assert.equal(existsSync(folder), false);
+});
+
+await test('a rider revoked during the Android workout sync or before a queued ride save is refused', async (t) => {
+  const { f, service, session, rider } = await riders(t);
+  const activities = f.effects.runSync(ActivitiesService);
+
+  const revoke = () =>
+    service
+      .mutate(session, rider.player_id, 'revoke-sessions', {
+        revision: f.accounts.get(rider.player_id)?.revision ?? 0,
+        operation: crypto.randomUUID(),
+      })
+      .pipe(Effect.asVoid);
+
+  const headers = () => ({
+    Authorization: `Bearer ${f.sessions.tokens(f.accounts.get(rider.player_id)!, f.tokens).access_token}`,
+  });
+
+  const path = `/api/profiles/${rider.player_id}/activities`;
+  const activity = {
+    playerId: BigInt(rider.player_id),
+    courseId: 6n,
+    name: 'Before',
+    startDate: '2026-11-13T12:00:00Z',
+  };
+
+  const created = await f.app.request(path, {
+    method: 'POST',
+    headers: headers(),
+    body: toBinary(ActivitySchema, create(ActivitySchema, activity)),
+  });
+  const { id } = await created.json();
+
+  t.mock.method(f.effects.runSync(WorkoutsService), 'syncWorkoutsAutomatically', revoke);
+
+  const login = await f.app.request('/api/users/login', {
+    method: 'POST',
+    headers: { ...headers(), 'User-Agent': 'Zwift/1 (Android)' },
+    body: toBinary(LoginRequestSchema, create(LoginRequestSchema, { key: new Uint8Array(16) })),
+  });
+  assert.equal(login.status, 401);
+  assert.equal(f.world.active(rider.player_id), false);
+
+  const { findActivity } = activities;
+  t.mock.method(activities, 'findActivity', (...values: Parameters<typeof findActivity>) =>
+    Effect.tap(findActivity(...values), revoke),
+  );
+
+  const saved = await f.app.request(`${path}/${id}`, {
+    method: 'PUT',
+    headers: headers(),
+    body: toBinary(ActivitySchema, create(ActivitySchema, { ...activity, name: 'After' })),
+  });
+  assert.equal(saved.status, 401);
+  assert.equal(f.accounts.db.prepare('SELECT name FROM activity WHERE id = ?').get(id)?.name, 'Before');
 });

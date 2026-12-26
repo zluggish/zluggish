@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 export class EventsRepository {
   private readonly executor: SqliteExecutor;
 
-  constructor(private readonly db: DatabaseSync) {
+  constructor(db: DatabaseSync) {
     this.executor = new SqliteExecutor(db);
   }
 
@@ -60,17 +60,5 @@ export class EventsRepository {
     return this.executor.get(
       query.selectFrom('notification').select('json').where('id', '=', integer(id)).where('player_id', '=', player),
     );
-  }
-
-  begin() {
-    this.db.exec('BEGIN IMMEDIATE');
-  }
-
-  commit() {
-    this.db.exec('COMMIT');
-  }
-
-  rollback() {
-    this.db.exec('ROLLBACK');
   }
 }

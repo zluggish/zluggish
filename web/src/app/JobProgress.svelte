@@ -1,7 +1,6 @@
 <script lang="ts" generics="Step extends string">
   import { t } from '../lib/i18n/index';
   import type { Snippet } from 'svelte';
-  import { onDestroy } from 'svelte';
   import { megabytes } from './companion';
 
   let {
@@ -33,24 +32,17 @@
   } = $props();
 
   let now = $state(Date.now());
-  let tick: ReturnType<typeof setInterval> | null = null;
+  const running = $derived(job.state === 'running');
 
   $effect(() => {
-    const running = job.state === 'running';
-
-    if (running && !tick) {
-      now = Date.now();
-      tick = setInterval(() => (now = Date.now()), 1000);
-    } else if (!running && tick) {
-      clearInterval(tick);
-      tick = null;
+    if (!running) {
+      return undefined;
     }
-  });
 
-  onDestroy(() => {
-    if (tick) {
-      clearInterval(tick);
-    }
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+
+    return () => clearInterval(timer);
   });
 
   const position = $derived(job.steps.indexOf(job.step));
@@ -390,15 +382,6 @@
     margin-top: 0.5rem;
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (max-width: 30rem) {
     .figure {
       font-size: 2.5rem;
@@ -406,12 +389,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .leg .fill {
-      transition: none;
-    }
     .leg .fill.sweep {
       width: 50%;
-      animation: none;
     }
   }
 </style>

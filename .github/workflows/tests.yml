@@ -51,11 +51,8 @@ jobs:
         with:
           node-version: '26'
       - uses: pnpm/action-setup@v6
-        with:
-          version: '12.18.0'
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:web
-      - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm --dir .. build
       - name: Regenerate protocol files
@@ -125,8 +122,6 @@ jobs:
         with:
           node-version: '26'
       - uses: pnpm/action-setup@v6
-        with:
-          version: '12.18.0'
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser

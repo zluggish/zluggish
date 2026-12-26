@@ -3,11 +3,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { get } from 'node:https';
 
 assert.equal(spawnSync('python3', ['--version']).error?.code, 'ENOENT');
-
-assert.equal(existsSync('legacy'), false);
 
 const help = spawnSync('zluggish', ['--help'], { encoding: 'utf8' });
 assert.equal(help.status, 0, help.stderr);
@@ -56,25 +53,9 @@ async function defaultStartup(expectedIp) {
 
   try {
     await waitForReady(server);
-    const response = await new Promise((done, fail) => {
-      const request = get(
-        'https://127.0.0.1/relay/tcp-config',
-        {
-          rejectUnauthorized: false,
-          signal: AbortSignal.timeout(10_000),
-        },
-        (incoming) => {
-          const chunks = [];
-          incoming.on('data', (chunk) => chunks.push(chunk));
-          incoming.on('end', () => done(Buffer.concat(chunks)));
-          incoming.on('error', fail);
-        },
-      );
-      request.on('error', fail);
-    });
-
-    assert.ok(response, errors);
-    assert.ok(response.includes(Buffer.from(expectedIp)));
+    const response = await gameFetch('https://127.0.0.1/relay/tcp-config', { signal: AbortSignal.timeout(10_000) });
+    assert.equal(response.status, 200, errors);
+    assert.ok(Buffer.from(await response.arrayBuffer()).includes(expectedIp));
     server.kill('SIGTERM');
     const result = await Promise.race([
       exited,
@@ -242,6 +223,7 @@ async function gameFetch(url, init = {}) {
       (response) => {
         const chunks = [];
         response.on('data', (chunk) => chunks.push(chunk));
+        response.on('error', reject);
         response.on('end', () => {
           const headers = new Headers();
           for (const [name, value] of Object.entries(response.headers))

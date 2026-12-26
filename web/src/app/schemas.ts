@@ -118,3 +118,31 @@ export const userSettingsSchema = z.object({
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
+
+export type Confirmation = {
+  title: string;
+  detail: string;
+  label: string;
+  destructive: boolean;
+  confirm: () => Promise<void>;
+};
+
+export function preferences(body: UserSettings) {
+  return {
+    ghosts: Boolean(body.overrides['ghosts.enabled'] ?? body.defaults.ghosts.enabled),
+    stravaMethod: String(body.overrides['uploads.strava.method'] ?? body.defaults.uploads.strava.method),
+    garminPhotos: Boolean(
+      body.overrides['uploads.garmin.photos.enabled'] ?? body.defaults.uploads.garmin.photos.enabled,
+    ),
+    garminDevice: Boolean(
+      body.overrides['uploads.garmin.device.enabled'] ?? body.defaults.uploads.garmin.device.enabled,
+    ),
+    intervalsUpload: Boolean(body.overrides['uploads.intervals.enabled'] ?? body.defaults.uploads.intervals.enabled),
+    kondisUpload: Boolean(body.overrides['uploads.kondis.enabled'] ?? body.defaults.uploads.kondis.enabled),
+    bridgeFolder: String(
+      body.overrides['workouts.trainingpeaks.bridgeFolder'] ?? body.defaults.workouts.trainingpeaks.bridgeFolder,
+    ),
+  };
+}
+
+export type Preferences = ReturnType<typeof preferences>;

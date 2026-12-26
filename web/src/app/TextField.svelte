@@ -30,25 +30,16 @@
 
 <div class="field">
   <label for={id}>{label}</label>
-  {#if password}<input
-      {id}
-      type="password"
-      bind:value
-      {autocomplete}
-      {required}
-      {maxlength}
-      aria-invalid={errors.length > 0}
-      aria-describedby={described}
-    />{:else}<input
-      {id}
-      {type}
-      bind:value
-      {autocomplete}
-      {required}
-      {maxlength}
-      aria-invalid={errors.length > 0}
-      aria-describedby={described}
-    />{/if}
+  <input
+    {id}
+    type={password ? 'password' : type}
+    bind:value
+    {autocomplete}
+    {required}
+    {maxlength}
+    aria-invalid={errors.length > 0}
+    aria-describedby={described}
+  />
   {#if hint}<p id={`${id}-hint`} class="hint">{hint}</p>{/if}
   {#if errors.length}<p id={`${id}-error`} class="field-error">{errors.join(' ')}</p>{/if}
 </div>

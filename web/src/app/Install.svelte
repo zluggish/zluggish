@@ -1,37 +1,29 @@
 <script lang="ts">
-  import CopyButton from '../components/CopyButton.svelte';
+  import Command from '../components/Command.svelte';
   import { t } from '../lib/i18n/index';
+  import { longDay } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
   import Fingerprint from '../components/Fingerprint.svelte';
   import { tlsStatus } from './tls';
   import type { TlsStatus } from './tls';
   import type { Api } from '../lib/api';
+  import type { Confirmation } from './schemas';
   import { detect } from './device';
-
-  type Confirmation = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    confirm: () => Promise<void>;
-  };
+  import type { Computer } from './device';
 
   let {
     api,
     path,
-    navigate,
     confirm,
   }: {
     api: Api;
     path: string;
-    navigate: (path: string) => Promise<void>;
     confirm: (confirmation: Confirmation) => void;
   } = $props();
 
-  type Platform = 'windows' | 'macos' | 'linux';
-
-  const systems: Array<{ id: Platform; name: string }> = [
+  const systems: Array<{ id: Computer; name: string }> = [
     { id: 'windows', name: t('windows') },
     { id: 'macos', name: t('macos') },
     { id: 'linux', name: t('linux') },
@@ -97,19 +89,12 @@
     return `sh ~/Downloads/${file}`;
   });
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
-  const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
-
   onMount(async () => {
     try {
       status = await api(tlsStatus, '/api/tls');
       address = status.serverAddress;
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('desktop_setup_certificate_load_error');
+      failure = errorText(error);
     }
   });
 </script>
@@ -119,7 +104,7 @@
   {#if !failure}<SlowLoading />{/if}
 {:else if status.mode === 'legacy'}
   <section class="panel">
-    <p>{t('desktop_setup_certificate_shared_hint')}</p>
+    <p>{t('apps_certificate_shared_hint')}</p>
   </section>
 {/if}
 
@@ -143,24 +128,24 @@
       <Fingerprint label={t('thumbprint_sha_1')} value={status.certificate.thumbprint} />
       <Fingerprint label={t('fingerprint_sha_256')} value={status.certificate.fingerprint256} />
     </div>
-    <p class="hint">{t('valid_until', { value1: day(status.certificate.notAfter) })}</p>
+    <p class="hint">{t('valid_until', { value1: longDay(status.certificate.notAfter) })}</p>
 
     {#if target}
       <h2>{t('hosts_file')}</h2>
       <p>{t('desktop_setup_hosts_edit_hint')}</p>
-      {@render line(hostsLine)}
+      <Command text={hostsLine} />
       <p class="hint">{t('desktop_setup_hosts_path_hint')}</p>
     {/if}
   </section>
 {:else if status && installable && status.certificate && platform}
-  <section class="panel" aria-label={`${platform.name} setup steps`}>
+  <section class="panel" aria-label={t('desktop_setup_steps_label', { value1: platform.name })}>
     <ol class="walk">
       <li>
         <div class="setup-actions">
           {#if addressError}
             <button class="primary" type="button" disabled>{t('download_setup_script')}</button>
           {:else}
-            <a class="download" href={script} download>{t('download_setup_script')}</a>
+            <a class="primary" href={script} download>{t('download_setup_script')}</a>
           {/if}
           <button
             class="advanced-toggle"
@@ -216,7 +201,7 @@
           <p>
             {platform.id === 'macos' ? t('macos_terminal_command_hint') : t('terminal_command_hint')}
           </p>
-          {@render line(command)}
+          <Command text={command} />
           <p class="hint">
             {platform.id === 'macos'
               ? t('desktop_setup_macos_permission_hint')
@@ -241,22 +226,9 @@
   </section>
 {/if}
 
-{#snippet line(text: string)}
-  <div class="command">
-    <code>{text}</code>
-    <CopyButton {text} />
-  </div>
-{/snippet}
-
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .hint {
     color: var(--muted);
@@ -267,10 +239,6 @@
   }
   .hint.failed {
     color: var(--alarm);
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
   }
 
   label.check {
@@ -284,25 +252,6 @@
     border-color: #ff6b57;
   }
 
-  a.download {
-    display: inline-block;
-    padding: 0.65rem 1.4rem;
-    border-radius: 10px;
-    background: var(--orange);
-    box-shadow: 0 3px 0 var(--orange-deep);
-    font-weight: 800;
-    font-size: 0.875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    text-decoration: none;
-  }
-  a.download:hover {
-    background: #f06a1e;
-  }
-  a.download:active {
-    transform: translateY(2px);
-    box-shadow: 0 1px 0 var(--orange-deep);
-  }
   .setup-actions {
     display: flex;
     flex-wrap: wrap;
@@ -351,77 +300,8 @@
     padding: 0.45rem 0.9rem;
     font-size: 0.75rem;
   }
-  .walk {
-    counter-reset: step;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .walk > li {
-    counter-increment: step;
-    position: relative;
-    padding: 0 0 1.5rem 3.25rem;
-  }
-  .walk > li:last-child {
-    padding-bottom: 0;
-  }
-  .walk > li::before {
-    content: counter(step);
-    position: absolute;
-    left: 0;
-    top: -0.2rem;
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 50%;
-    background: var(--orange);
-    font-weight: 800;
-  }
-  .walk > li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: calc(1.05rem - 1px);
-    top: 2.2rem;
-    bottom: 0.3rem;
-    border-left: 2px solid var(--line);
-  }
-  .walk h2 {
-    margin-bottom: 0.5rem;
-    padding-top: 0.15rem;
-  }
-  .walk p {
-    margin: 0 0 0.4rem;
-  }
   .walk label.check:first-of-type {
     margin-top: 0;
-  }
-  .command {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0.5rem 0;
-    padding: 0.55rem 0.55rem 0.55rem 1rem;
-    border-radius: 8px;
-    background: var(--well);
-  }
-  .command code {
-    flex: 1 1 16rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font:
-      600 0.9375rem/1.5 ui-monospace,
-      'Cascadia Mono',
-      'DejaVu Sans Mono',
-      monospace;
-    user-select: all;
-  }
-  .command :global(button.copy) {
-    flex: none;
-    margin: 0 0 0 auto;
-    padding: 0.35rem 0.8rem;
-    font-size: 0.75rem;
   }
 
   .lede {

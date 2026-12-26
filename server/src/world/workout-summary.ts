@@ -1,4 +1,3 @@
-import { t } from '#src/i18n/index';
 import { XMLParser } from 'fast-xml-parser';
 import { Schema } from 'effect';
 
@@ -27,7 +26,7 @@ export type WorkoutSummary = {
 
 const MAX_DURATION_SECONDS = 604_800;
 const MAX_REPEATS = 1000;
-const ZONE_LIMITS = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
+export const ZONE_LIMITS = [0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
 const UNKNOWN_FRACTION = 0.55;
 
 const parser = new XMLParser({
@@ -35,6 +34,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
+  parseTagValue: false,
 });
 
 type Attributes = Record<string, string>;
@@ -137,7 +137,7 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
     return built;
   };
 
-  if ([t('warmup'), t('cooldown'), t('ramp')].includes(tag)) {
+  if (/^(?:Warmup|Cooldown|Ramp)$/.test(tag)) {
     const one = segment(
       num(attributes, '@_Duration'),
       num(attributes, '@_PowerLow') ?? 0,
@@ -175,14 +175,10 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
     const offDuration = num(attributes, '@_OffDuration');
     const onPower = num(attributes, '@_OnPower') ?? 0;
     const offPower = num(attributes, '@_OffPower') ?? 0;
-    const onCadence = cadenceOf(attributes, '@_Cadence');
     const offCadence = cadenceOf(attributes, '@_CadenceResting');
     const on = segment(onDuration, onPower, onPower);
     const off = segment(offDuration, offPower, offPower);
 
-    if (on && onCadence !== null) {
-      on.cadence = onCadence;
-    }
     if (off && offCadence !== null) {
       off.cadence = offCadence;
     }
@@ -208,19 +204,20 @@ function segmentsOf(step: ElementNode): Array<WorkoutSegment> | null {
 }
 
 function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
-  const total = segments.reduce((sum, segment) => sum + segment.duration, 0);
-  const series = Array.from<number>({ length: total });
-  let start = 0;
+  const series: Array<number> = [];
+  let elapsed = 0;
 
   for (const segment of segments) {
     const span = segment.to - segment.from;
 
-    for (let second = 0; second < segment.duration; second += 1) {
-      const progress = span === 0 ? 0 : (second + 0.5) / segment.duration;
+    elapsed += segment.duration;
+    const seconds = Math.round(elapsed) - series.length;
 
-      series[start + second] = segment.from + span * progress;
+    for (let second = 0; second < seconds; second += 1) {
+      const progress = span === 0 ? 0 : (second + 0.5) / seconds;
+
+      series.push(segment.from + span * progress);
     }
-    start += segment.duration;
   }
 
   return series;
@@ -229,19 +226,11 @@ function seriesOf(segments: Array<WorkoutSegment>): Array<number> {
 function zoneOf(fraction: number, limits: ReadonlyArray<number>): number {
   let zone = 0;
 
-  while (zone < limits.length && fraction >= (limits[zone] ?? Infinity)) {
+  while (zone < limits.length && fraction > (limits[zone] ?? Infinity)) {
     zone += 1;
   }
 
   return zone;
-}
-
-function limitsOf(limits: ReadonlyArray<number> | undefined): ReadonlyArray<number> {
-  if (!limits || limits.length !== 6 || limits.some((limit) => !(Number.isFinite(limit) && limit > 0))) {
-    return ZONE_LIMITS;
-  }
-
-  return limits.every((limit, index) => index === 0 || limit > (limits[index - 1] ?? 0)) ? limits : ZONE_LIMITS;
 }
 
 type SeriesStats = Pick<WorkoutSummary, 'avgFraction' | 'normalizedFraction' | 'variabilityIndex' | 'zoneSeconds'>;
@@ -285,7 +274,7 @@ function summarizeSeries(series: Array<number>, limits: ReadonlyArray<number>): 
   };
 }
 
-export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>): WorkoutSummary | null {
+export function summarizeWorkout(zwo: string, zoneLimits: ReadonlyArray<number> = ZONE_LIMITS): WorkoutSummary | null {
   let document: unknown;
 
   try {
@@ -333,12 +322,12 @@ export function summarizeWorkout(zwo: string, zoneLimits?: ReadonlyArray<number>
   const segments = raw.map((segment) => ({ ...segment, start: (start += segment.duration) - segment.duration }));
   const durationSeconds = start;
 
-  if (durationSeconds <= 0 || durationSeconds > MAX_DURATION_SECONDS) {
+  if (durationSeconds < 0.5 || durationSeconds > MAX_DURATION_SECONDS) {
     return null;
   }
 
   const name = children.find((node) => tagOf(node) === 'name');
-  const stats = summarizeSeries(seriesOf(segments), limitsOf(zoneLimits));
+  const stats = summarizeSeries(seriesOf(segments), zoneLimits);
 
   return {
     name: name ? textOf(name) : '',

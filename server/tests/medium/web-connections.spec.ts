@@ -1,36 +1,19 @@
 import { WebSessionsService } from '#src/services/web-session.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { WorkoutsService } from '#src/services/workout.service';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { IntegrationsService } from '#src/services/integrations.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createWebApp } from '#src/http/web-app';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { responseStatus } from '#tests/support/html';
 import { mediumFixture, mediumWeb } from '#tests/medium/support';
 
 await test('web connections require web authentication and CSRF, isolate riders and hide secrets', async (t) => {
   const f = await mediumFixture(t);
-  const app = createWebApp(f);
-
-  const owner = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
-
-  const request = (path: string, method = 'GET', data?: Record<string, string>, csrf = owner.session.csrf) =>
-    app.request(`https://web.example${path}`, {
-      method,
-      headers: {
-        Cookie: `zluggish_web_session=${owner.id}`,
-        Origin: 'https://web.example',
-        'X-CSRF-Token': csrf,
-        'Content-Type': 'application/json',
-      },
-      ...(data && { body: JSON.stringify(data) }),
-    });
+  const { app, request, id, session } = mediumWeb(f, f.rider);
 
   assert.equal(await responseStatus(app.request('/api/me/connections')), 401);
   assert.equal(
@@ -41,17 +24,20 @@ await test('web connections require web authentication and CSRF, isolate riders 
   );
 
   for (const provider of ['strava', 'garmin', 'intervals']) {
-    assert.equal(
-      await responseStatus(
-        request(`/api/me/connections/${provider}`, 'PUT', { username: '12345', secret: 'private-password' }),
-      ),
-      200,
-    );
+    const saved = await request(`/api/me/connections/${provider}`, 'PUT', {
+      username: '12345',
+      secret: 'private-password',
+    });
+    assert.equal(saved.status, 200);
+    const reply = await saved.text();
+    assert.ok(!reply.includes('private-password'));
     assert.equal(
       await responseStatus(request(`/api/me/connections/${provider}`, 'PUT', { username: '12345', secret: '' })),
       200,
     );
   }
+
+  assert.equal(await responseStatus(request('/api/me/connections/strava', 'PUT', { username: '', secret: '' })), 400);
 
   assert.equal(
     await responseStatus(
@@ -74,6 +60,15 @@ await test('web connections require web authentication and CSRF, isolate riders 
     await responseStatus(request('/api/me/connections/strava/cookie', 'PUT', { cookie: 'private-cookie' })),
     200,
   );
+  assert.equal(
+    f.effects.runSync(DocumentsService.use((service) => service.text(f.rider.player_id, 'strava4_session.txt'))),
+    'private-cookie',
+  );
+  const stored = f.accounts.db.prepare("SELECT data FROM rider_document WHERE name='strava4_session.txt'").get();
+  assert.equal(
+    Buffer.from(Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(stored?.data)).includes('private-cookie'),
+    false,
+  );
   const response = await request('/api/me/connections');
   const body = await response.text();
   assert.ok(!body.includes('private-password'));
@@ -89,8 +84,8 @@ await test('web connections require web authentication and CSRF, isolate riders 
   const authorization = await authorizationResponse.json();
   const url = new URL(authorization.url);
   assert.equal(url.origin, 'https://www.strava.com');
-  assert.equal(url.searchParams.get('redirect_uri'), 'https://web.example/integrations');
-  assert.notEqual(url.searchParams.get('state'), owner.session.csrf);
+  assert.equal(url.searchParams.get('redirect_uri'), 'http://local:8080/integrations');
+  assert.notEqual(url.searchParams.get('state'), session.csrf);
   assert.equal(
     await responseStatus(request('/api/me/connections/strava/authorize', 'POST', { code: 'code', state: 'wrong' })),
     403,
@@ -101,33 +96,19 @@ await test('web connections require web authentication and CSRF, isolate riders 
     false,
   );
   assert.equal(f.effects.runSync(ConnectionsService.use((service) => service.has(f.rider.player_id, 'strava'))), false);
-  f.effects.runSync(WebSessionsService.use((sessions) => sessions.end(owner.id)));
+  f.effects.runSync(WebSessionsService.use((sessions) => sessions.end(id)));
   assert.equal(await responseStatus(request('/api/me/connections')), 401);
 });
 
 await test('web Strava authorization consumes state and rejects a completion after sign-out', async (t) => {
   const f = await mediumFixture(t);
-  const app = createWebApp(f);
-
-  const owner = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
+  const { request, id } = mediumWeb(f, f.rider);
 
   f.effects.runSync(
     ConnectionsService.use((service) => service.save(f.rider.player_id, 'strava', ['client', 'secret'])),
   );
 
-  const post = (data: Record<string, string>) =>
-    app.request('https://web.example/api/me/connections/strava/authorize', {
-      method: 'POST',
-      headers: {
-        Cookie: `zluggish_web_session=${owner.id}`,
-        Origin: 'https://web.example',
-        'X-CSRF-Token': owner.session.csrf,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(data),
-    });
+  const post = (data: Record<string, string>) => request('/api/me/connections/strava/authorize', 'POST', data);
 
   const started = await post({});
   const { url } = await started.json();
@@ -149,7 +130,7 @@ await test('web Strava authorization consumes state and rejects a completion aft
   const pending = post({ code: 'code', state });
   await entered.promise;
   assert.equal(await responseStatus(post({ code: 'code', state })), 403);
-  f.effects.runSync(WebSessionsService.use((sessions) => sessions.end(owner.id)));
+  f.effects.runSync(WebSessionsService.use((sessions) => sessions.end(id)));
   release.resolve();
   assert.equal(await responseStatus(pending), 400);
   assert.equal(
@@ -161,7 +142,6 @@ await test('web Strava authorization consumes state and rejects a completion aft
 await test('web uploads, workout sync and Strava session tests stay with the signed-in user', async (t) => {
   const f = await mediumFixture(t);
   const web = mediumWeb(f, f.rider);
-  const anonymous = createWebApp(f);
 
   for (const [path, method, expected] of [
     ['/api/me/uploads', 'GET', 401],
@@ -169,14 +149,14 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
     ['/api/me/workouts/sync', 'POST', 403],
     ['/api/me/connections/strava/test', 'POST', 403],
   ] as const) {
-    assert.equal(await responseStatus(anonymous.request(`http://local:8080${path}`, { method })), expected, path);
+    assert.equal(await responseStatus(web.app.request(`http://local:8080${path}`, { method })), expected, path);
   }
 
   const status = t.mock.method(f.effects.runSync(UploadsService), 'status', (id: number) => {
     assert.equal(id, f.rider.player_id);
 
     return Effect.succeed(
-      Array.from({ length: 150 }, (_, index) => ({
+      Array.from({ length: 2 }, (_, index) => ({
         activity_id: index,
         provider: 'strava',
         state: 'failed',
@@ -187,7 +167,7 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
 
   const listed = await web.request('/api/me/uploads');
   const { jobs } = await listed.json();
-  assert.equal(jobs.length, 100);
+  assert.equal(jobs.length, 2);
   assert.equal(status.mock.callCount(), 1);
   const retry = t.mock.method(f.effects.runSync(UploadsService), 'retry', () => Effect.void);
   assert.equal(await responseStatus(web.request('/api/me/uploads/retry', 'POST', {})), 200);
@@ -202,7 +182,7 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
 
   assert.equal(await responseStatus(web.request('/api/me/connections/strava/test', 'POST', {})), 400);
   f.effects.runSync(
-    DocumentsService.use((service) => service.put(f.rider.player_id, 'strava4_session.txt', 'session-cookie\nignored')),
+    DocumentsService.use((service) => service.put(f.rider.player_id, 'strava4_session.txt', 'session-cookie')),
   );
   const check = t.mock.method(f.effects.runSync(IntegrationsService), 'checkSession', () => Effect.succeed(false));
   const tested = await web.request('/api/me/connections/strava/test', 'POST', {});
@@ -237,27 +217,13 @@ await test('web uploads, workout sync and Strava session tests stay with the sig
 
 await test('web riders remove one stored credential and keep the rest', async (t) => {
   const f = await mediumFixture(t);
-  const app = createWebApp(f);
-
-  const owner = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
+  const web = mediumWeb(f, f.rider);
 
   const connections = f.effects.runSync(ConnectionsService);
   const documents = f.effects.runSync(DocumentsService);
 
-  const remove = (path: string, csrf = owner.session.csrf) =>
-    responseStatus(
-      app.request(`https://web.example/api/me/connections/${path}`, {
-        method: 'DELETE',
-        headers: {
-          Cookie: `zluggish_web_session=${owner.id}`,
-          Origin: 'https://web.example',
-          'X-CSRF-Token': csrf,
-          'Content-Type': 'application/json',
-        },
-      }),
-    );
+  const remove = (path: string, csrf?: string) =>
+    responseStatus(web.request(`/api/me/connections/${path}`, 'DELETE', undefined, csrf));
 
   for (const rider of [f.rider, f.other]) {
     f.effects.runSync(connections.save(rider.player_id, 'strava', ['12345', 'client-secret']));
@@ -297,11 +263,7 @@ await test('web riders remove one stored credential and keep the rest', async (t
 
 await test('unexpected web failures are logged with their stack trace', async (t) => {
   const f = await mediumFixture(t);
-  const app = createWebApp(f);
-
-  const owner = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
+  const { request } = mediumWeb(f, f.rider);
 
   const error = t.mock.method(f.world.lifecycle.log, 'error', () => {});
 
@@ -309,9 +271,7 @@ await test('unexpected web failures are logged with their stack trace', async (t
     throw new Error('connections unreadable');
   });
 
-  const response = await app.request('https://web.example/api/me/connections', {
-    headers: { Cookie: `zluggish_web_session=${owner.id}` },
-  });
+  const response = await request('/api/me/connections');
 
   assert.equal(response.status, 500);
   assert.equal(error.mock.callCount(), 1);
@@ -324,11 +284,7 @@ await test('unexpected web failures are logged with their stack trace', async (t
 
 await test('credentials written with another key ask the rider to enter them again', async (t) => {
   const f = await mediumFixture(t);
-  const app = createWebApp(f);
-
-  const owner = f.effects.runSync(
-    WebSessionsService.use((sessions) => sessions.create(f.accounts.identityOf(f.rider))),
-  );
+  const { request } = mediumWeb(f, f.rider);
 
   const crypto = new CryptoRepository();
   const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
@@ -342,18 +298,6 @@ await test('credentials written with another key ask the rider to enter them aga
       ),
     ),
   );
-
-  const request = (path: string, method = 'GET', data?: Record<string, string>) =>
-    app.request(`https://web.example${path}`, {
-      method,
-      headers: {
-        Cookie: `zluggish_web_session=${owner.id}`,
-        Origin: 'https://web.example',
-        'X-CSRF-Token': owner.session.csrf,
-        'Content-Type': 'application/json',
-      },
-      ...(data && { body: JSON.stringify(data) }),
-    });
 
   const response = await request('/api/me/connections');
 

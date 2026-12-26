@@ -39,8 +39,10 @@ const make = Effect.gen(function* () {
       pending++;
       void transport
         .deliver(content, sender)
-        .catch(() => {
-          context.world.lifecycle.log.warn(`${name.toLowerCase()}.delivery_failed`, `${name} delivery failed`);
+        .catch((error: unknown) => {
+          context.world.lifecycle.log.warn(`${name.toLowerCase()}.delivery_failed`, `${name} delivery failed`, {
+            error: error instanceof Error ? error.name : typeof error,
+          });
         })
         .finally(() => {
           pending--;
@@ -56,7 +58,8 @@ const make = Effect.gen(function* () {
         const current = settings();
 
         if (content === '!online') {
-          send(t('riders_online', { value1: context.world.online.size }));
+          const count = context.world.online.size;
+          send(t('rider_online', { value1: count, value2: count === 1 ? '' : 's' }));
         } else if (content === '!ping') {
           send('pong');
         } else if (content === '!help' && current.helpMessage) {

@@ -1,20 +1,15 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import { onMount } from 'svelte';
   import Avatar from '../components/Avatar.svelte';
   import SlowLoading from '../components/SlowLoading.svelte';
+  import { ago } from '../lib/ago';
   import type { Api } from '../lib/api';
-  import type { User } from './schemas';
-  import { accessOverview, createdGroup } from './access';
+  import type { Confirmation, User } from './schemas';
+  import { initials, label, photo } from './users';
+  import { accessOverview } from './access';
   import type { AccessOverview } from './access';
-
-  type Confirmation = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    confirm: () => Promise<void>;
-  };
 
   let {
     api,
@@ -42,40 +37,27 @@
 
   const enabled = $derived(users.filter((user) => user.enabled));
   const byId = $derived(new Map(users.map((user) => [user.player_id, user])));
-  const name = (user: User) => `${user.first_name} ${user.last_name}`.trim() || user.username;
-  const initials = (user: User) => `${user.first_name.charAt(0)}${user.last_name.charAt(0)}`.toUpperCase();
-  const photo = (user: User) =>
-    user.avatar !== null ? `/api/manage/users/${user.player_id}/avatar?v=${user.avatar}` : null;
   const riderName = (player: number) => {
     const user = byId.get(player);
 
-    return user ? name(user) : t('player_id', { value1: player });
+    return user ? label(user) : t('player_id', { value1: player });
   };
 
-  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-
-  function ago(at: number) {
-    const minutes = Math.round((at - Date.now()) / 60_000);
-
-    if (Math.abs(minutes) < 60) {
-      return relative.format(minutes, 'minute');
-    }
-
-    const hours = Math.round(minutes / 60);
-
-    return Math.abs(hours) < 24 ? relative.format(hours, 'hour') : relative.format(Math.round(hours / 24), 'day');
-  }
+  const choice = (draft: string | undefined, ids: Array<number>) =>
+    draft && ids.includes(Number(draft)) ? draft : String(ids[0] ?? '');
 
   function strandedBy(id: number) {
     if (!overview) {
       return [];
     }
 
-    const elsewhere = new Set(overview.groups.filter((group) => group.id !== id).flatMap((group) => group.riders));
-    const own = new Set(overview.ownEmail.map((row) => row.playerId));
+    const visible = new Set([
+      ...overview.ownEmailRiders,
+      ...overview.groups.filter((group) => group.id !== id && group.emails.length).flatMap((group) => group.riders),
+    ]);
     const group = overview.groups.find((item) => item.id === id);
 
-    return (group?.riders ?? []).filter((player) => !elsewhere.has(player) && !own.has(player));
+    return (group?.riders ?? []).filter((player) => !visible.has(player));
   }
 
   async function change(work: () => Promise<AccessOverview>, message = '') {
@@ -92,7 +74,7 @@
 
       return true;
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
 
       return false;
     } finally {
@@ -113,7 +95,7 @@
 
     if (
       await change(
-        () => api(createdGroup, '/api/manage/access/groups', 'POST', { name: newName }),
+        () => api(accessOverview, '/api/manage/access/groups', 'POST', { name: newName }),
         t('access_group_created', { value1: newName.trim() }),
       )
     ) {
@@ -150,28 +132,22 @@
       overview = await api(accessOverview, '/api/manage/access');
       onoverview?.(overview);
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
+      failure = errorText(error);
     }
   });
 </script>
 
 {#snippet addToGroup(key: string, label: string, add: (group: number) => Promise<boolean>)}
   {#if overview && overview.groups.length}
+    {@const ids = overview.groups.map((group) => group.id)}
     <form
       class="inline"
       onsubmit={async (event) => {
         event.preventDefault();
-        const chosen = Number(targets[key] ?? overview?.groups[0]?.id);
-
-        if (chosen) {
-          await add(chosen);
-        }
+        await add(Number(choice(targets[key], ids)));
       }}
     >
-      <select
-        aria-label={label}
-        bind:value={() => targets[key] ?? String(overview?.groups[0]?.id), (v) => (targets[key] = v)}
-      >
+      <select aria-label={label} bind:value={() => choice(targets[key], ids), (v) => (targets[key] = v)}>
         {#each overview.groups as group (group.id)}<option value={String(group.id)}>{group.name}</option>{/each}
       </select>
       <button type="submit" disabled={saving}>{t('access_add_to_group')}</button>
@@ -315,24 +291,20 @@
               </ul>
             {:else}<p class="hint">{t('access_no_riders')}</p>{/if}
             {#if candidates.length}
+              {@const ids = candidates.map((user) => user.player_id)}
               <form
                 class="inline"
                 onsubmit={async (event) => {
                   event.preventDefault();
-                  const player = Number(riderDrafts[group.id] ?? candidates[0]?.player_id);
-
-                  if (player) {
-                    await addRider(group.id, player);
-                  }
+                  await addRider(group.id, Number(choice(riderDrafts[group.id], ids)));
                 }}
               >
                 <select
                   aria-label={t('access_add_rider_to', { value1: group.name })}
-                  bind:value={
-                    () => riderDrafts[group.id] ?? String(candidates[0]?.player_id), (v) => (riderDrafts[group.id] = v)
-                  }
+                  bind:value={() => choice(riderDrafts[group.id], ids), (v) => (riderDrafts[group.id] = v)}
                 >
-                  {#each candidates as user (user.player_id)}<option value={String(user.player_id)}>{name(user)}</option
+                  {#each candidates as user (user.player_id)}<option value={String(user.player_id)}
+                      >{label(user)}</option
                     >{/each}
                 </select>
                 <button type="submit" disabled={saving}>{t('access_add_rider')}</button>
@@ -366,7 +338,7 @@
               >
               {@render addToGroup(
                 `email-${row.email}`,
-                t('access_add_email_to_group', { value1: row.email }),
+                t('access_add_rider_to_group', { value1: row.email }),
                 (group) => addEmail(group, row.email),
               )}
             </li>

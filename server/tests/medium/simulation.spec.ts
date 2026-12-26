@@ -181,6 +181,7 @@ await test('riding, ghost and bookmark loads, blobs, recovery and logout make no
   t.after(() => Effect.runPromise(recovery.close()));
 
   const calls: Array<string> = [];
+  const blobRiders: Array<bigint> = [];
 
   const names = [
     'readFileSync',
@@ -219,8 +220,13 @@ await test('riding, ghost and bookmark loads, blobs, recovery and logout make no
     }
 
     assert.equal(simulation.command(id, 'blob 4'), 'Blob settings saved.');
+    blobRiders.push(...simulation.blobs.get(id)!.riders.map((bot) => bot.profile.id));
+
+    for (const blobRider of blobRiders) {
+      f.world.synthetic.set(blobRider, state(0));
+    }
     simulation.command(id, 'bookmark Home');
-    await simulation.loadBookmarks(id);
+    simulation.loadBookmarks(id);
     await f.effects.runPromise(RideRecoveryService.use((service) => service.checkpoint()));
     await simulation.idle();
     f.world.logout(id);
@@ -235,6 +241,10 @@ await test('riding, ghost and bookmark loads, blobs, recovery and logout make no
 
   assert.deepEqual(calls, []);
   assert.equal(simulation.ghosts.has(id), false);
+  assert.deepEqual(
+    blobRiders.filter((rider) => f.world.synthetic.has(rider)),
+    [],
+  );
   assert.equal(simulation.bookmarks.get(id)?.size, 2, 'the command bookmark and the last ride bookmark');
 });
 
@@ -413,4 +423,52 @@ await test('.blob keeps four slots and refuses a fifth without saving it', async
   assert.equal(simulation.command(ids[0]!, 'blob off'), 'Blob off.');
   assert.equal(simulation.command(fifth, 'blob 6'), 'Blob settings saved.');
   assert.ok(simulation.blobs.has(fifth));
+});
+
+await test('.bookmark keeps the typed name and says when nothing was saved', async (t) => {
+  const f = runtimeFixture(t);
+  const rider = await f.accounts.create('Bookmark Rider', 'test-password');
+  const id = BigInt(rider.player_id);
+  const simulation = new Simulation(f, () => 100);
+  t.after(() => simulation.close());
+  await simulation.ready;
+  const names = () =>
+    simulation
+      .loadBookmarks(id)
+      .values()
+      .map((bookmark) => bookmark.name)
+      .toArray()
+      .toSorted();
+
+  assert.equal(simulation.command(id, 'bookmark Home'), 'Start riding first.');
+  f.world.login(id, new Uint8Array(16));
+  f.world.receive(id, create(PlayerStateSchema, { id, f19: 6 << 16, roadTime: 1000, worldTime: worldTime() }));
+  assert.equal(simulation.command(id, 'bookmark'), 'Usage: .bookmark <name>');
+  assert.deepEqual(names(), []);
+
+  for (const name of ['Zu\u{0308}rich Côte', '富士', '東京']) {
+    assert.equal(simulation.command(id, `Bookmark ${name}`), 'Bookmark saved.');
+  }
+  assert.deepEqual(names(), ['Zürich Côte', '富士', '東京'].toSorted());
+
+  f.accounts.db.exec(
+    "CREATE TEMP TRIGGER full BEFORE INSERT ON main.bookmark BEGIN SELECT RAISE(ABORT, 'disk is full'); END",
+  );
+  assert.equal(simulation.command(id, 'bookmark Lost'), 'The bookmark could not be saved.');
+  assert.equal(names().length, 3);
+});
+
+await test('a widely spaced scattered blob has a slot for every rider', async (t) => {
+  const f = runtimeFixture(t);
+  const rider = await f.accounts.create('Wide Rider', 'test-password');
+  const id = BigInt(rider.player_id);
+  const simulation = new Simulation(f, () => 100);
+  t.after(() => simulation.close());
+  await simulation.ready;
+  f.settings.saveWorld(`blob:${id}`, { enabled: true, riders: 30, scatter: true, scatterGap: 8 });
+  simulation.loadBlob(id);
+
+  const blob = simulation.blobs.get(id)!;
+  assert.equal(blob.slots.length, 30);
+  assert.equal(new Set(blob.riders.map((bot) => bot.slot)).size, 30);
 });

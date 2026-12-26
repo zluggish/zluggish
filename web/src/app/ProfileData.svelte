@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
+  import { follow } from '../lib/links';
   import { onMount } from 'svelte';
   import { z } from 'zod';
   import { ignored } from '../lib/api';
@@ -83,7 +85,7 @@
       await work();
     } catch (error) {
       failed = true;
-      message = error instanceof Error ? error.message : t('request_failed');
+      message = errorText(error);
     } finally {
       busy = false;
     }
@@ -118,36 +120,18 @@
 
 {#if path === '/profile-data'}
   <nav class="import-options" aria-label={t('import_source')}>
-    <a
-      href="/profile-data/local"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/profile-data/local');
-      }}
-    >
+    <a href="/profile-data/local" onclick={(e) => follow(e, '/profile-data/local', navigate)}>
       <span class="option-title">{t('import_from_local_files')}</span>
       <span class="option-description">{t('profile_data_import_description')}</span>
     </a>
-    <a
-      href="/zwift"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/zwift');
-      }}
-    >
+    <a href="/zwift" onclick={(e) => follow(e, '/zwift', navigate)}>
       <span class="option-title">{t('import_from_zwift')}</span>
       <span class="option-description">{t('profile_data_download_description')}</span>
     </a>
   </nav>
 {:else if path === '/profile-data/local' || path === '/zwift'}
   <nav aria-label={t('profile_data')}>
-    <a
-      href="/profile-data"
-      onclick={(e) => {
-        e.preventDefault();
-        void navigate('/profile-data');
-      }}>{t('profile_data_import_export')}</a
-    >
+    <a href="/profile-data" onclick={(e) => follow(e, '/profile-data', navigate)}>{t('profile_data_import_export')}</a>
   </nav>
 {/if}
 {#if message}<p class="notice" class:failed role={failed ? 'alert' : 'status'}>{message}</p>{/if}
@@ -177,7 +161,7 @@
         await request(ignored, '/api/me/import/confirm', 'POST', { stage: review!.stage, keepName, confirmSource });
         review = null;
         await onuser();
-        message = 'Profile data imported.';
+        message = t('profile_data_imported');
       });
     }}
   >
@@ -197,7 +181,7 @@
         run(async () => {
           await request(ignored, '/api/me/import/confirm', 'POST', { stage: review!.stage, cancel: true });
           review = null;
-          message = 'Import canceled. Your user data is unchanged.';
+          message = t('profile_data_import_canceled');
         })}>{t('cancel')}</button
     >
   </form>
@@ -234,7 +218,7 @@
         });
         username = '';
         password = '';
-        message = 'Connection settings saved.';
+        message = t('profile_data_connection_saved');
       });
     }}
   >
@@ -273,7 +257,7 @@
             run(async () => {
               connection = await request(connectionResponse, '/api/me/zwift', 'DELETE', {});
               removing = false;
-              message = 'Credentials removed.';
+              message = t('profile_data_credentials_removed');
             })}>{t('remove_credentials')}</button
         >
         <button disabled={busy} onclick={() => (removing = false)}>{t('cancel')}</button>
@@ -347,8 +331,5 @@
   }
   input[type='file'] {
     width: 100%;
-  }
-  .failed {
-    color: var(--alarm);
   }
 </style>

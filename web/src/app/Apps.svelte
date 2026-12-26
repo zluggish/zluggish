@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import type { z } from 'zod';
   import { onMount } from 'svelte';
@@ -32,6 +34,7 @@
   let android = $state<ZwiftAndroidStatus | null>(null);
   let tlsFailure = $state('');
   let companionFailure = $state('');
+  let androidFailure = $state('');
   let loaded = $state(false);
 
   const mark = (device: string, tag: string) => (here === device ? tag : undefined);
@@ -58,11 +61,13 @@
     {
       to: '/install/android',
       name: t('android'),
-      detail: !android?.app
-        ? t('not_added_yet')
-        : android.app.current
-          ? t('apps_zwift', { value1: android.app.versionName })
-          : t('zwift_needs_a_rebuild', { value1: android.app.versionName }),
+      detail:
+        androidFailure ||
+        (!android?.app
+          ? t('not_added_yet')
+          : android.app.current
+            ? t('apps_zwift', { value1: android.app.versionName })
+            : t('zwift_needs_a_rebuild', { value1: android.app.versionName })),
       tag: mark('android', t('this_device')),
     },
     {
@@ -102,13 +107,6 @@
   const featured = $derived(systems.find((row) => row.tag && !row.unavailable) ?? null);
   let others = $state(false);
 
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
-  const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-
   onMount(async () => {
     const [certificate, app, zwift] = await Promise.allSettled([
       api(tlsStatus, '/api/tls'),
@@ -118,18 +116,20 @@
 
     if (zwift.status === 'fulfilled') {
       android = zwift.value;
+    } else {
+      androidFailure = errorText(zwift.reason);
     }
 
     if (certificate.status === 'fulfilled') {
       tls = certificate.value;
     } else {
-      tlsFailure = reason(certificate.reason, t('apps_setup_load_error'));
+      tlsFailure = errorText(certificate.reason);
     }
 
     if (app.status === 'fulfilled') {
       companion = app.value;
     } else {
-      companionFailure = reason(app.reason, t('apps_companion_load_error'));
+      companionFailure = errorText(app.reason);
     }
 
     loaded = true;
@@ -145,7 +145,7 @@
           class:here={!!row.tag}
           class:unavailable={row.unavailable}
           href={row.to}
-          onclick={(event) => go(event, row.to)}
+          onclick={(event) => follow(event, row.to, navigate)}
         >
           <span class="line">
             <span class="name">{row.name}</span>
@@ -171,7 +171,7 @@
           <path class="body" d="M24 30v6M16 37.5h16" />
         </svg>
         <div>
-          <h2 id="apps-zwift">{t('apps_zwift_title')}</h2>
+          <h2 id="apps-zwift">{t('zwift')}</h2>
           <p class="where">{t('apps_zwift_device_hint')}</p>
         </div>
       </header>
@@ -183,7 +183,7 @@
       {:else if tls}
         <p class="lead">{t('apps_description')}</p>
         {#if featured}
-          <a class="setup" href={featured.to} onclick={(event) => go(event, featured.to)}
+          <a class="setup" href={featured.to} onclick={(event) => follow(event, featured.to, navigate)}
             >{t('set_up', { value1: featured.name })}</a
           >
           <p class="featured-detail">{featured.detail}</p>
@@ -227,7 +227,8 @@
           <p class="hint">
             {#if administrator}
               {t('app_upload_hint_prefix')}
-              <a href="/manage/companion" onclick={(event) => go(event, '/manage/companion')}>{t('manage_companion')}</a
+              <a href="/manage/companion" onclick={(event) => follow(event, '/manage/companion', navigate)}
+                >{t('manage_companion')}</a
               >.
             {:else}
               {t('apps_app_unavailable_hint')}
@@ -316,10 +317,6 @@
     transform: translateY(2px);
     box-shadow: 0 1px 0 var(--orange-deep);
   }
-  a.setup:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 3px;
-  }
   .featured-detail {
     margin: 0.75rem 0 0;
     color: var(--muted);
@@ -364,11 +361,6 @@
   }
   #apps-other-systems {
     margin-top: 0.75rem;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    button.others svg {
-      transition: none;
-    }
   }
 
   .hint {

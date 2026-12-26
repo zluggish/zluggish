@@ -1,6 +1,6 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
-import { filenameSchema, manifestSchema } from '#src/dtos/profile-import.dto';
+import { importFilenameSchema, manifestSchema } from '#src/dtos/profile-import.dto';
 
 import type { ImportFile, ImportFiles, ImportManifest } from '#src/dtos/profile-import.dto';
 
@@ -32,13 +32,12 @@ const make = Effect.gen(function* () {
     }
 
     if (world.active(rider.player_id)) {
-      throw new Error(t('profile_import_active_ride_blocked'));
+      throw new Error(t('web_profile_active_ride_blocked'));
     }
     let profile = null;
     const names: Array<ImportFile> = [];
 
-    for (const name of Object.values(filenameSchema.enums)) {
-      const key = Schema.decodeUnknownSync(filenameSchema)(name);
+    for (const key of Object.values(importFilenameSchema.enums)) {
       const bytes = files[key];
 
       if (!bytes) {
@@ -110,12 +109,6 @@ const make = Effect.gen(function* () {
       firstName: profile?.firstName ?? '',
       lastName: profile?.lastName ?? '',
       files: names,
-      before: {
-        firstName: rider.first_name,
-        lastName: rider.last_name,
-        officialPlayerId: rider.official_player_id,
-      },
-      state: 'staged',
     };
 
     try {
@@ -143,11 +136,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    if (
-      manifest.playerId !== rider.player_id ||
-      manifest.authVersion !== rider.auth_version ||
-      manifest.state !== 'staged'
-    ) {
+    if (manifest.playerId !== rider.player_id || manifest.authVersion !== rider.auth_version) {
       throw new Error(t('profile_import_import_conflict'));
     }
 
@@ -156,10 +145,10 @@ const make = Effect.gen(function* () {
 
   const publish = Effect.fn('ImportsService.publish')(function* (rider: User, stage: string, keepName: boolean) {
     if (world.active(rider.player_id)) {
-      throw new Error(t('profile_import_active_ride_blocked'));
+      throw new Error(t('web_profile_active_ride_blocked'));
     }
 
-    if (!accounts.identity(`${rider.player_id}:${rider.auth_version}`)) {
+    if (!accounts.identity(accounts.identityOf(rider))) {
       throw new Error(t('import_identity_changed'));
     }
     const folder = yield* stageFolder(rider, stage);
@@ -238,10 +227,6 @@ const make = Effect.gen(function* () {
           continue;
         }
 
-        if (entry.name.startsWith('.import-')) {
-          throw new Error(t('profile_import_legacy_recovery_required'));
-        }
-
         if (!/^\.ts-import-[a-f0-9]{32}$/.test(entry.name)) {
           continue;
         }
@@ -260,9 +245,7 @@ const make = Effect.gen(function* () {
           throw new Error(t('import_journal_rider_mismatch'));
         }
 
-        if (manifest.state !== 'staged' || repositories.riderDocuments.imported(entry.name)) {
-          repositories.filesRepository.rmSync(folder, { recursive: true });
-        }
+        repositories.filesRepository.rmSync(folder, { recursive: true });
       }
     }
   });

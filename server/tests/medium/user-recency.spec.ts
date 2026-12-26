@@ -1,11 +1,9 @@
 import { Schema } from 'effect';
-import { ManagementService } from '#src/services/management.service';
-import { mediumWeb } from '#tests/medium/support';
+import { administrator, anonymousPost, mediumWeb } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const origin = 'http://local:8080';
 const tokenPath = '/auth/realms/zwift/protocol/openid-connect/token';
 
 const listed = Schema.Struct({
@@ -21,18 +19,7 @@ const listed = Schema.Struct({
 
 await test('the user list shows when each user last signed in and last rode', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'Owen',
-      last_name: 'Owner',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f, { first_name: 'Owen', last_name: 'Owner' });
   const rider = await f.accounts.create('Olle Berg', 'test-password', 'olle');
   const admin = mediumWeb(f, owner);
 
@@ -67,14 +54,8 @@ await test('the user list shows when each user last signed in and last rode', as
   assert.equal(refreshed.status, 200);
   assert.equal((await list())(rider.player_id).last_login, 1000);
 
-  const anonymous = await admin.app.request(`${origin}/api/setup`);
-  const cookie = anonymous.headers.getSetCookie()[0]!.split(';', 1)[0]!;
-  const { csrf } = Schema.decodeUnknownSync(Schema.Struct({ csrf: Schema.String }))(await anonymous.json());
-  const web = await admin.app.request(`${origin}/api/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrf, Origin: origin },
-    body: JSON.stringify({ username: 'owner', password: 'test-password' }),
-  });
+  const post = await anonymousPost(admin.app);
+  const web = await post('/api/session', { username: 'owner', password: 'test-password' });
   assert.equal(web.status, 200);
   assert.ok(((await list())(owner.player_id).last_login ?? 0) >= started);
 

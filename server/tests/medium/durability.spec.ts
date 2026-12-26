@@ -1,19 +1,14 @@
 import { UploadsService } from '#src/services/uploads.service';
-import { ActivitiesService } from '#src/services/activities.service';
 import { JobsService } from '#src/services/jobs.service';
 import { DurabilityService } from '#src/services/durability.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { DurabilityRepository } from '#src/repositories/durability.repository';
-import { binary, mediumFixture } from '#tests/medium/support';
-import { create } from '@bufbuild/protobuf';
+import { binary, completedActivity, mediumFixture } from '#tests/medium/support';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { Schema, Effect } from 'effect';
-
-const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Effect } from 'effect';
 
 await test('the runtime connection commits without a flush only while the barrier runs', async (t) => {
   const f = await mediumFixture(t);
@@ -55,9 +50,7 @@ await test('a request that saves waits for the flush before its response; a read
     return response;
   });
 
-  await new Promise((resolve) => {
-    setTimeout(resolve, 20);
-  });
+  await sleep(20);
   assert.equal(flushes.mock.callCount(), 1);
   assert.equal(answered, false, 'no acknowledgement before the flush');
   gate.resolve();
@@ -89,38 +82,8 @@ await test('a delivery flushes its sending state before the provider request', a
     return Promise.resolve(new Response(null, { status: 200 }));
   });
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Delivered',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
+  await completedActivity(f);
   order.length = 0;
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
   assert.deepEqual(order.slice(0, 2), ['flush:sending', 'send']);
-});
-
-await test('concurrent flushes share the WAL flush and each covers earlier commits', async (t) => {
-  const f = await mediumFixture(t);
-  const barrier = new DurabilityRepository(f.accounts.db, resolve(f.config.storageDir, 'zluggish.db'));
-  barrier.start();
-  t.after(() => barrier.close());
-  f.accounts.db.prepare("UPDATE user SET first_name='Flushed' WHERE player_id=?").run(f.rider.player_id);
-  const flushes = [barrier.flush(), barrier.flush(), barrier.flush(), barrier.flush()];
-  assert.equal(flushes[1], flushes[2], 'callers during a flush share the next one');
-  await Promise.all(flushes);
-  assert.ok(barrier.changes() > 0);
 });

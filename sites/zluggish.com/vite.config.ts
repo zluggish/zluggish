@@ -1,9 +1,24 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 
 const root = import.meta.dirname;
+const repository = normalizePath(resolve(root, '../..'));
 
 export default defineConfig({
+  plugins: [
+    {
+      name: 'serve-media',
+      configureServer({ middlewares }) {
+        middlewares.use((request, _response, next) => {
+          if (request.url?.startsWith('/media/')) {
+            request.url = `/@fs/${repository}${request.url}`;
+          }
+
+          next();
+        });
+      },
+    },
+  ],
   build: {
     outDir: 'build',
     emptyOutDir: true,
@@ -14,5 +29,4 @@ export default defineConfig({
       },
     },
   },
-  server: { fs: { allow: [resolve(root, '../..')] } },
 });

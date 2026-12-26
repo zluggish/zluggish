@@ -1,5 +1,6 @@
 import { openDatabase, SCHEMA_VERSION } from '#src/db/open';
 import { migrateAccounts } from '#src/migrations/accounts';
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import { SettingsStore } from '#src/repositories/settings.repository';
 import { legacyDatabase } from '#tests/support/legacy';
 import assert from 'node:assert/strict';
@@ -21,7 +22,7 @@ for (const upgrade of ['startup', 'accounts migrate'] as const) {
       VALUES (1, 'first', 'First', 'Rider', 1, 0), (2, 'second', 'Second', 'Rider', 0, 1);
       UPDATE version SET version=4;`);
     db.close();
-    const settings = SettingsStore.legacy(storage);
+    const settings = MigrationSettings.legacy(storage);
     settings.save(2, { 'ghosts.enabled': false });
     settings.close();
 

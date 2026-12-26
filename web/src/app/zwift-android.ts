@@ -1,14 +1,7 @@
 import { z } from 'zod';
+import { androidApp } from './companion';
 
-const app = z.object({
-  versionName: z.string(),
-  versionCode: z.number(),
-  bytes: z.number(),
-  createdAt: z.string(),
-  current: z.boolean(),
-});
-
-export const zwiftAndroidStatus = z.object({ app: app.nullable() });
+export const zwiftAndroidStatus = z.object({ app: androidApp.nullable() });
 
 const step = z.enum([
   'download',

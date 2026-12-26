@@ -5,7 +5,7 @@ description: Back up, restore and clean the storage, and control activity upload
 
 # Storage and upload commands
 
-These commands run offline. Stop the server first. They use the storage of the selected config, or `--storage-dir`.
+These commands run offline. Stop the server first. They use the storage of the selected config, or `--storage-dir`. If you select a config with `--config` or `ZLUGGISH_CONFIG`, that file must exist.
 
 | Command                                        | Result                                                                                                                                                                                |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

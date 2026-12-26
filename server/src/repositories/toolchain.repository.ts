@@ -1,6 +1,8 @@
 import { t } from '#src/i18n/index';
+import { ApplicationError } from '#src/errors';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { arch, platform, totalmem } from 'node:os';
@@ -234,6 +236,10 @@ function assess(heapBytes: number, memory: number): JavaMemory['risk'] {
 export class ToolchainRepository {
   private system: Promise<JavaRuntime | null> | null = null;
 
+  private changing: Promise<void> = Promise.resolve();
+
+  private users = 0;
+
   private readonly heaps = new Map<string, Promise<{ bytes: number; set: boolean } | null>>();
 
   constructor(
@@ -368,7 +374,30 @@ export class ToolchainRepository {
     };
   }
 
+  async use<T>(action: () => Promise<T>) {
+    this.users++;
+
+    try {
+      return await action();
+    } finally {
+      this.users--;
+    }
+  }
+
+  private change(action: () => Promise<void>) {
+    const changed = this.changing.then(action);
+    this.changing = changed.catch(() => {});
+
+    return changed;
+  }
+
   async install(signal: AbortSignal, progress: ToolchainProgress) {
+    await Promise.race([this.change(() => this.installMissing(signal, progress)), once(signal, 'abort')]);
+    signal.throwIfAborted();
+  }
+
+  private async installMissing(signal: AbortSignal, progress: ToolchainProgress) {
+    signal.throwIfAborted();
     await mkdir(this.folder, { recursive: true });
 
     if (!(await this.java())) {
@@ -417,8 +446,14 @@ export class ToolchainRepository {
   }
 
   async remove() {
-    await rm(this.folder, { recursive: true, force: true });
-    this.system = null;
+    if (this.users > 0) {
+      throw new ApplicationError({ status: 409, message: t('toolchain_in_use') });
+    }
+
+    await this.change(async () => {
+      await rm(this.folder, { recursive: true, force: true });
+      this.system = null;
+    });
   }
 
   async editor(args: ReadonlyArray<string>, options: { cwd: string; signal: AbortSignal }) {
@@ -454,7 +489,6 @@ export class ToolchainRepository {
       },
     });
 
-    // SAFETY: fetch returns a WHATWG byte stream; Node and DOM stream declarations differ in their BYOB overloads.
     await pipeline(Readable.from(response.body), count, createWriteStream(target, { mode: 0o644 }), {
       signal,
     });

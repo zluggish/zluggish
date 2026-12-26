@@ -1,4 +1,5 @@
 import { t } from '#src/i18n/index';
+import { parseArguments } from '#src/cli/arguments';
 import { ConfigError } from '#src/config/index';
 import type { PlayerProfile } from '#src/protocol/generated/profile_pb';
 import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
@@ -44,15 +45,15 @@ import { fromBinary, toBinary } from '@bufbuild/protobuf';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import type { parseArgs } from 'node:util';
 
-export interface RobopacerContext {
+interface RobopacerContext {
   assets: string;
   robopacers: (config: string | undefined, storageDir: string | undefined) => Promise<string>;
   output: (message: string) => void;
 }
 
-export const ROBOPACER_OPTIONS = {
+const ROBOPACER_OPTIONS = {
   route: { type: 'string' },
   world: { type: 'string' },
   assets: { type: 'string' },
@@ -234,11 +235,15 @@ function filesUnder(directory: string): Array<string> {
     .flatMap((entry) => (entry.isDirectory() ? filesUnder(join(directory, entry.name)) : join(directory, entry.name)));
 }
 
-function findRouteXml(spec: string, routesDir: string) {
+function findRouteXml(spec: string, routesDir: string, world: string | undefined) {
   const candidates: Array<Candidate<string>> = [];
 
   for (const path of filesUnder(routesDir)) {
     if (!/^routes\d+\.xml$/.test(basename(path))) {
+      continue;
+    }
+
+    if (world !== undefined && (worldOf(resolve(path)) ?? world) !== world) {
       continue;
     }
     const head = routeHead(readFileSync(path, 'utf8').slice(0, 4096));
@@ -486,13 +491,13 @@ function loadRoute(values: Values, spec: string, worlds: WorldFiles): LoadedRout
   const world = values.world ? worldNumber(values.world) : undefined;
 
   if (isFile(spec)) {
-    return { route: loadRouteXml(spec), world: worldOf(resolve(spec)), xmlPath: spec };
+    return { route: loadRouteXml(spec), world: world ?? worldOf(resolve(spec)), xmlPath: spec };
   }
 
   if (values['routes-dir']) {
-    const xmlPath = findRouteXml(spec, values['routes-dir']);
+    const xmlPath = findRouteXml(spec, values['routes-dir'], world);
 
-    return { route: loadRouteXml(xmlPath), world: worldOf(resolve(xmlPath)), xmlPath };
+    return { route: loadRouteXml(xmlPath), world: world ?? worldOf(resolve(xmlPath)), xmlPath };
   }
   const assets = findAssets(values.assets);
   const picked = pickRoute(
@@ -666,18 +671,11 @@ async function createPacers(values: Values, context: RobopacerContext) {
     );
 
     if (values.compare) {
-      try {
-        reportComparison(
-          output,
-          values.compare,
-          compareWithRecording(polyline, ghost, duration, fromBinary(GhostSchema, readFileSync(values.compare))),
-        );
-      } catch (error) {
-        if (error instanceof RoutePacerError) {
-          throw new ConfigError(error.message);
-        }
-        throw error;
-      }
+      reportComparison(
+        output,
+        values.compare,
+        compareWithRecording(polyline, ghost, duration, fromBinary(GhostSchema, readFileSync(values.compare))),
+      );
     }
 
     if (dryRun) {
@@ -702,7 +700,7 @@ async function createPacers(values: Values, context: RobopacerContext) {
 }
 
 export async function robopacerCommand(argv: Array<string>, context: RobopacerContext) {
-  const { values, positionals } = parseArgs({
+  const { values, positionals } = parseArguments({
     args: argv,
     allowPositionals: true,
     strict: true,

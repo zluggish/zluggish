@@ -2,7 +2,6 @@ import { RuntimeContext } from '#src/context';
 import { goalSchema } from '#src/dtos/fitness.dto';
 
 import { BestEffortPointMsgSchema, PowerCurveAggregationMsgSchema } from '#src/protocol/generated/profile_pb';
-import type { FitnessRepository } from '#src/repositories/fitness.repository';
 import { StreakService } from '#src/services/streak.service';
 import { create } from '@bufbuild/protobuf';
 import { Context, Effect, Layer, Schema } from 'effect';
@@ -12,32 +11,21 @@ const make = Effect.gen(function* () {
   const repositories = context.accounts.repositories;
   const streakService = yield* StreakService;
 
-  const findActivity = Effect.fn('FitnessService.findActivity')(function* (
-    ...values: Parameters<FitnessRepository['findActivity']>
-  ) {
-    return repositories.fitnessRepository.findActivity(...values);
-  });
-
   function totals(id: number, start: number, end: number) {
-    const row = Schema.decodeUnknownSync(
-      Schema.Struct({
-        distance: Schema.NullOr(Schema.Finite),
-        elevation: Schema.NullOr(Schema.Finite),
-        moving: Schema.NullOr(Schema.Finite),
-        work: Schema.NullOr(Schema.Finite),
-        calories: Schema.NullOr(Schema.Finite),
-        tss: Schema.NullOr(Schema.Finite),
-      }),
-    )(repositories.fitnessRepository.findActivity(id, new Date(start).toISOString(), new Date(end).toISOString()));
+    const row = repositories.fitnessRepository.findActivity(
+      id,
+      new Date(start).toISOString(),
+      new Date(end).toISOString(),
+    );
 
     return {
-      distance: row.distance ?? 0,
-      elevation: Math.trunc(row.elevation ?? 0),
-      movingTime: Math.round((row.moving ?? 0) / 10_000) * 10_000,
-      work: Math.trunc(row.work ?? 0),
-      calories: Math.trunc(row.calories ?? 0),
-      tss: row.tss ?? 0,
-      duration: row.moving ?? 0,
+      distance: row?.distance ?? 0,
+      elevation: Math.trunc(row?.elevation ?? 0),
+      movingTime: Math.round((row?.moving ?? 0) / 10_000) * 10_000,
+      work: Math.trunc(row?.work ?? 0),
+      calories: Math.trunc(row?.calories ?? 0),
+      tss: row?.tss ?? 0,
+      duration: row?.moving ?? 0,
     };
   }
 
@@ -93,9 +81,7 @@ const make = Effect.gen(function* () {
           continue;
         }
 
-        const incoming = Schema.decodeUnknownSync(Schema.Array(Schema.Finite))(
-          JSON.parse(Schema.decodeUnknownSync(Schema.String)(row.power_zones)),
-        );
+        const incoming = Schema.decodeUnknownSync(Schema.Array(Schema.Finite))(JSON.parse(row.power_zones));
 
         for (let zone = 0; zone < 7; zone++) {
           zones[zone] = (zones[zone] ?? 0) + (incoming[zone] ?? 0);
@@ -124,10 +110,6 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const streaks = Effect.fn('FitnessService.streaks')(function* (id: number) {
-    return yield* streakService.streaksFor(id);
-  });
-
   const metrics = Effect.fn('FitnessService.metrics')(function* (id: number, date: number, historical: boolean) {
     const weeks = [yield* week(id, date), yield* week(id, date - 604_800_000)];
 
@@ -141,13 +123,13 @@ const make = Effect.gen(function* () {
     return {
       weeks,
       goals,
-      streak: (yield* streaks(id)).curStreak,
+      streak: (yield* streakService.streaksFor(id)).curStreak,
       useMetric: repositories.profileRepository.get(id).useMetric,
     };
   });
 
   const saveGoals = Effect.fn('FitnessService.saveGoals')(function* (id: number, input: (typeof goalSchema)['Type']) {
-    const goals = { ...Schema.decodeUnknownSync(goalSchema)(input), lastUpdated: new Date().toISOString() };
+    const goals = { ...input, lastUpdated: new Date().toISOString() };
     repositories.fitnessRepository.insertGoalMetrics(
       id,
       goals.weekGoalTSS,
@@ -171,7 +153,7 @@ const make = Effect.gen(function* () {
 
       if (row) {
         response.watts[time] = create(BestEffortPointMsgSchema, {
-          power: Schema.decodeUnknownSync(Schema.Finite)(row.power),
+          power: row.power,
         });
       }
     }
@@ -179,7 +161,7 @@ const make = Effect.gen(function* () {
     return response;
   });
 
-  return { findActivity, week, streaks, metrics, saveGoals, powerCurve };
+  return { week, metrics, saveGoals, powerCurve };
 });
 
 export class FitnessService extends Context.Service<FitnessService, Effect.Success<typeof make>>()(

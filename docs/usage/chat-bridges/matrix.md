@@ -26,6 +26,8 @@ The Matrix bridge runs in the Zluggish server, also in Docker. It connects the i
    password = YOUR_BOT_PASSWORD
    ```
 
+   If the password contains a backslash, or a space before `#` or `;`, put it in single quotes.
+
    If the homeserver does not allow password login, use an access token for the bot:
 
    ```ini

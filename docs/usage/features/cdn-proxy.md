@@ -17,6 +17,4 @@ Set `proxy.mode` in `zluggish.config.ts` to one of these values:
 
 To find the Zwift servers, the proxy uses Google public DNS. It does not use the host redirects of the client.
 
-Live proxy behavior is part of the manual verification.
-
 The old `get_gameassets.py` downloader is not included. Keep an existing asset cache in the new CDN asset directory. Build the image again after you change the bundled files.

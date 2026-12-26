@@ -2,7 +2,6 @@ import { t } from '#src/i18n/index';
 import type { RepositoryContext as Runtime } from '#src/context';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
-import { parse } from 'ini';
 import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -81,6 +80,37 @@ function localpart(user: string) {
   return user.replace(/^@/, '').replace(/:.*$/, '');
 }
 
+function credentialValue(value: string) {
+  if (/^(["']).*\1$/.test(value)) {
+    try {
+      return Schema.decodeUnknownSync(Schema.String)(JSON.parse(value));
+    } catch {
+      return value.slice(1, -1);
+    }
+  }
+
+  return value
+    .replace(/\s[#;].*$/, '')
+    .trimEnd()
+    .replaceAll(/\\([\\#;])/g, '$1');
+}
+
+function matrixCredentials(file: string) {
+  const values: Record<string, string> = {};
+  let section = '';
+
+  for (const line of file.split(/[\r\n]+/)) {
+    section = /^\[([^\]]*)\]\s*$/.exec(line)?.[1]?.trim() ?? section;
+    const [, key, value] = /^\s*(password|access_token)\s*=(.*)$/.exec(line) ?? [];
+
+    if (section === 'matrix' && key !== undefined && value !== undefined) {
+      values[key] = credentialValue(value.trim());
+    }
+  }
+
+  return values;
+}
+
 export class MatrixRepository {
   openMatrixTransport(
     settings: Runtime['config']['integrations']['matrix'],
@@ -94,7 +124,7 @@ export class MatrixRepository {
           Schema.Struct({ password: Schema.String.check(Schema.isMinLength(1)) }),
         ]),
       }),
-    )(parse(readFileSync(settings.credentialsFile, 'utf8'))).matrix;
+    )({ matrix: matrixCredentials(readFileSync(settings.credentialsFile, 'utf8')) }).matrix;
 
     const homeserver = settings.homeserver.replace(/\/+$/, '');
     const sessionFile = resolve(storageDir, 'matrix-session.json');
@@ -117,7 +147,7 @@ export class MatrixRepository {
       const response = await fetch(`${homeserver}/_matrix/client/v3${path}`, {
         method,
         headers: {
-          ...(token && { Authorization: t('matrix_bearer', { value1: token }) }),
+          ...(token && { Authorization: `Bearer ${token}` }),
           ...(body !== undefined && { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? null : JSON.stringify(body),

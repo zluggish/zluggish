@@ -1,5 +1,6 @@
 import { packageRoot } from '#src/config/load';
-import { ApkRepository, isJarSignature } from '#src/repositories/apk.repository';
+import { ApkRepository } from '#src/repositories/apk.repository';
+import type { ApkSigner } from '#src/repositories/apk.repository';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import assert from 'node:assert/strict';
@@ -9,20 +10,38 @@ import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
-import { binaryManifest, contents, listEntries, u32, zip } from '#tests/support/apk';
+import { binaryManifest, contents, listEntries, u16, u32, zip } from '#tests/support/apk';
 
 const repository = new ApkRepository();
 const launcherIcon = readFileSync(resolve(packageRoot(), '../assets/android/zluggish-launcher.xml'));
 const crypto = new CryptoRepository();
 const certificates = new CertificateRepository();
 const signerMaterial = await certificates.createApkSigner({ serverId: '0123456789ab', years: 50, now: new Date() });
+const signer = certificates.signer(signerMaterial);
 const server = await certificates.create({ serverId: '0123456789ab', years: 5, now: new Date() });
 
-const signer = {
-  key: signerMaterial.key,
-  certificate: Buffer.from(signerMaterial.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
-  publicKey: crypto.certificatePublicKey(signerMaterial.cert),
-};
+function contentDigest(algorithm: 'sha256' | 'sha512', sections: Array<Buffer>) {
+  const chunks: Array<Buffer> = [];
+
+  for (const section of sections) {
+    for (let at = 0; at < section.length; at += 1024 * 1024) {
+      const chunk = section.subarray(at, at + 1024 * 1024);
+      chunks.push(
+        createHash(algorithm)
+          .update(Buffer.from([0xa5]))
+          .update(u32(chunk.length))
+          .update(chunk)
+          .digest(),
+      );
+    }
+  }
+
+  return createHash(algorithm)
+    .update(Buffer.from([0x5a]))
+    .update(u32(chunks.length))
+    .update(Buffer.concat(chunks))
+    .digest();
+}
 
 function verifyV2(archive: Buffer) {
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
@@ -52,27 +71,7 @@ function verifyV2(archive: Buffer) {
   const digest = prefixed(prefixed(prefixed(signedData.value, 0).value, 0).value, 4).value;
   const end = Buffer.from(archive.subarray(eocd));
   end.writeUInt32LE(block, 16);
-  const chunks: Array<Buffer> = [];
-
-  for (const section of [archive.subarray(0, block), archive.subarray(directory, eocd), end]) {
-    for (let at = 0; at < section.length; at += 1024 * 1024) {
-      const chunk = section.subarray(at, at + 1024 * 1024);
-      chunks.push(
-        createHash('sha256')
-          .update(Buffer.from([0xa5]))
-          .update(u32(chunk.length))
-          .update(chunk)
-          .digest(),
-      );
-    }
-  }
-
-  const expected = createHash('sha256')
-    .update(Buffer.from([0x5a]))
-    .update(u32(chunks.length))
-    .update(Buffer.concat(chunks))
-    .digest();
-
+  const expected = contentDigest('sha256', [archive.subarray(0, block), archive.subarray(directory, eocd), end]);
   assert.deepEqual(digest, expected, 'the digest covers the archive');
 
   return publicKey;
@@ -135,7 +134,7 @@ await test('tells a bundle of split APKs from an APK and from other files', asyn
   });
   assert.deepEqual(await repository.inspect(other), { kind: 'unknown' });
 
-  await repository.extractApks(bundle, resolve(space.folder, 'splits'));
+  await repository.extractApks(bundle, resolve(space.folder, 'splits'), new AbortController().signal);
   assert.deepEqual(readFileSync(resolve(space.folder, 'splits', 'split_config.arm64_v8a.apk')), patched);
 });
 
@@ -157,7 +156,7 @@ await test('swaps the trusted certificate, aligns stored entries and signs with 
   assert.deepEqual(contents(archive, 'AndroidManifest.xml'), manifest);
   assert.deepEqual(contents(archive, 'lib/arm64-v8a/libapp.so'), library);
   assert.ok(
-    entries.keys().every((name) => !isJarSignature(name)),
+    entries.keys().every((name) => !name.startsWith('META-INF/')),
     'the v1 signature is gone',
   );
   assert.ok(entries.has('res/raw/ride_on.wav'));
@@ -508,32 +507,13 @@ const lengthPrefix = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-function signV3(key: { key: string; certificate: Buffer; publicKey: Uint8Array }) {
-  const archive = original;
+function signV3(key: ApkSigner, archive = original) {
   const eocd = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   const directory = archive.readUInt32LE(eocd + 16);
   const entries = archive.subarray(0, directory);
   const central = archive.subarray(directory, eocd);
   const end = Buffer.from(archive.subarray(eocd));
-  const chunks: Array<Buffer> = [];
-
-  for (const section of [entries, central, end]) {
-    for (let at = 0; at < section.length; at += 1024 * 1024) {
-      const chunk = section.subarray(at, at + 1024 * 1024);
-      chunks.push(
-        createHash('sha512')
-          .update(Buffer.from([0xa5]))
-          .update(u32(chunk.length))
-          .update(chunk)
-          .digest(),
-      );
-    }
-  }
-  const digest = createHash('sha512')
-    .update(Buffer.from([0x5a]))
-    .update(u32(chunks.length))
-    .update(Buffer.concat(chunks))
-    .digest();
+  const digest = contentDigest('sha512', [entries, central, end]);
   const sdk = Buffer.concat([u32(24), u32(0x7f_ff_ff_ff)]);
   const signedData = Buffer.concat([
     lengthPrefix(lengthPrefix(u32(0x02_02), lengthPrefix(digest))),
@@ -588,9 +568,12 @@ await test('reads who signed an APK with v2 and refuses one changed after signin
 await test('checks a v3 signer with SHA-512 digests', async () => {
   using space = workspace();
   const path = resolve(space.folder, 'v3.apk');
-  writeFileSync(path, signV3(signer));
+  const commented = Buffer.concat([original.subarray(0, -2), u16(5), Buffer.from('hello')]);
 
-  assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
+  for (const archive of [original, commented]) {
+    writeFileSync(path, signV3(signer, archive));
+    assert.deepEqual(await repository.signerCertificates(path), [fingerprint(signer.certificate)]);
+  }
 
   const other = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
   const forged = signV3({ ...signer, key: other.key, publicKey: crypto.certificatePublicKey(other.cert) });
@@ -636,12 +619,9 @@ await test('reads the signers of every split in a downloaded bundle', async () =
   );
   await assert.rejects(repository.downloadSigners(bundle, verify, signal), /no APK Signature Scheme/);
 
-  const otherMaterial = await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() });
-  const other = {
-    key: otherMaterial.key,
-    certificate: Buffer.from(otherMaterial.cert.replaceAll(/-----[A-Z ]+-----|\s/g, ''), 'base64'),
-    publicKey: crypto.certificatePublicKey(otherMaterial.cert),
-  };
+  const other = certificates.signer(
+    await certificates.createApkSigner({ serverId: 'ba9876543210', years: 1, now: new Date() }),
+  );
   writeFileSync(
     bundle,
     zip([

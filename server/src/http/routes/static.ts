@@ -2,7 +2,6 @@ import { staticResponseSchema } from '#src/dtos/static.dto';
 
 import { packageRoot } from '#src/config/load';
 import { parseProtobuf } from '#src/http/protobuf';
-import { authenticated } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import {
   SaveStructuredEventRequestSchema,
@@ -27,10 +26,6 @@ export function staticRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
   for (const route of routes) {
     app.on([...route.methods], route.path, (c) => {
-      if (route.authenticated) {
-        authenticated(c);
-      }
-
       if (route.status === 204) {
         return c.body(null, 204);
       }
@@ -47,7 +42,7 @@ export function staticRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     return c.json(path === 'carousels/home-challenges' ? { items: [] } : path === 'crm' ? {} : []);
   });
   app.post('/api/actions-service/structured-events/batch', async (c) => {
-    const request = parseProtobuf(SaveStructuredEventRequestSchema, new Uint8Array(await c.req.arrayBuffer()));
+    const request = parseProtobuf(SaveStructuredEventRequestSchema, await c.req.bytes());
 
     return c.body(
       toBinary(

@@ -31,7 +31,7 @@ function store(f: Awaited<ReturnType<typeof mediumFixture>>, id: number, day: st
 
   new AssetFiles().writeDurable(
     resolve(f.profiles.folder(id), 'intervals_icu_workout.json'),
-    JSON.stringify(entry),
+    JSON.stringify({ workouts: [entry] }),
     true,
   );
 
@@ -63,13 +63,16 @@ await test('today summarises the synced Intervals.icu workout of today and repor
     ConnectionsService.use((service) => service.save(f.rider.player_id, 'intervals', ['i123', 'medium-key'])),
   );
   store(f, f.rider.player_id, today);
+  const profile = f.profiles.get(f.rider.player_id);
+  profile.ftp = 250;
+  f.profiles.save(f.rider.player_id, profile);
 
   const synced = f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
 
   assert.equal(synced.day, today);
   assert.equal(synced.connected, true);
-  assert.equal(synced.ftp, f.profiles.get(f.rider.player_id).ftp);
-  assert.equal(synced.ftpSource, f.profiles.get(f.rider.player_id).ftp > 0 ? 'profile' : 'none');
+  assert.equal(synced.ftp, 250);
+  assert.equal(synced.ftpSource, 'profile');
   assert.deepEqual(synced.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
   assert.equal(synced.syncedAt, `${today}T07:00:00.000Z`);
   assert.deepEqual(synced.otherDays, []);
@@ -101,30 +104,41 @@ await test('stored Intervals.icu settings replace the profile FTP and zone limit
 
   store(f, f.rider.player_id, today);
 
-  new AssetFiles().writeDurable(
-    resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
-    JSON.stringify({
-      provider: 'intervals-icu',
-      workouts: [
-        {
-          provider: 'intervals-icu',
-          event_id: 42,
-          workout_id: workoutId,
-          name: 'Intervals Ride',
-          start_date_local: `${today}T08:00:00`,
-          filename: `${workoutId}.zwo`,
-        },
-      ],
-      settings: { ftp: 280, power_zones: [55, 75, 90, 105, 120, 150, 999] },
-    }),
-    true,
-  );
+  const syncedWith = (powerZones: ReadonlyArray<number>) => {
+    new AssetFiles().writeDurable(
+      resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json'),
+      JSON.stringify({
+        provider: 'intervals-icu',
+        workouts: [
+          {
+            provider: 'intervals-icu',
+            event_id: 42,
+            workout_id: workoutId,
+            name: 'Intervals Ride',
+            start_date_local: `${today}T08:00:00`,
+            icu_training_load: null,
+            filename: `${workoutId}.zwo`,
+          },
+        ],
+        settings: { ftp: 280, power_zones: powerZones },
+      }),
+      true,
+    );
 
-  const synced = f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
+    return f.effects.runSync(WorkoutsService.use((service) => service.today(f.rider.player_id)));
+  };
+
+  const synced = syncedWith([50, 70, 85, 100, 115, 140, 999]);
 
   assert.equal(synced.ftp, 280);
   assert.equal(synced.ftpSource, 'intervals');
-  assert.deepEqual(synced.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
+  assert.equal(synced.workouts[0]?.load, null);
+  assert.deepEqual(synced.zoneLimits, [0.5, 0.7, 0.85, 1, 1.15, 1.4]);
+
+  const unordered = syncedWith([90, 75, 55, 105, 120, 150]);
+
+  assert.equal(unordered.ftp, 280);
+  assert.deepEqual(unordered.zoneLimits, [0.55, 0.75, 0.9, 1.05, 1.2, 1.5]);
 });
 
 await test('the web app reads today workouts only with a session', async (t) => {
@@ -150,4 +164,28 @@ await test('the web app reads today workouts only with a session', async (t) => 
   assert.equal(first?.name, 'Intervals Ride');
   assert.equal(first?.load, 34);
   assert.equal(first?.summary.durationSeconds, 1200);
+});
+
+await test('unreadable workout data is logged by the rider picker and the web app', async (t) => {
+  const f = await mediumFixture(t);
+  const web = mediumWeb(f, f.rider);
+  const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
+  const metadata = resolve(f.profiles.folder(f.rider.player_id), 'intervals_icu_workout.json');
+
+  new AssetFiles().writeDurable(metadata, '{broken', true);
+  const picker = await f.app.request('/login/');
+  assert.equal(picker.status, 200);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0]?.arguments[0], 'workout.unreadable');
+  assert.equal(warn.mock.calls[0]?.arguments[2]?.playerId, f.rider.player_id);
+
+  new AssetFiles().writeDurable(metadata, JSON.stringify({ workouts: 5 }), true);
+  const today = await web.request('/api/me/workouts/today');
+  assert.equal(today.status, 400);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.deepEqual(warn.mock.calls[1]?.arguments, [
+    'web.invalid_data',
+    'Web request or stored data failed validation',
+    { method: 'GET', route: '/api/me/workouts/today', fields: 'workouts' },
+  ]);
 });

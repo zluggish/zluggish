@@ -6,34 +6,19 @@ const gameField: z.ZodType<GameField> = z.object({
   label: z.string(),
   type: z.enum(['text', 'password', 'checkbox', 'hidden', 'select']).optional(),
   value: z.union([z.string(), z.boolean()]).optional(),
-  placeholder: z.string().optional(),
   required: z.boolean().optional(),
-  maxLength: z.number().optional(),
-  pattern: z.string().optional(),
   autocomplete: z.enum(['username', 'new-password', 'current-password', 'one-time-code']).optional(),
-  matches: z.string().optional(),
   autofocus: z.boolean().optional(),
-  when: z.object({ field: z.string(), value: z.union([z.string(), z.boolean()]) }).optional(),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
 });
 
 const gameForm: z.ZodType<GameForm> = z.object({
   id: z.string(),
   action: z.string(),
-  title: z.string().optional(),
   fields: z.array(gameField),
-  buttons: z.array(
-    z.object({
-      label: z.string(),
-      name: z.string().optional(),
-      value: z.string().optional(),
-      skipValidation: z.boolean().optional(),
-    }),
-  ),
+  buttons: z.array(z.object({ label: z.string() })),
   navigation: z.boolean().optional(),
-  confirmation: z.string().optional(),
   primary: z.boolean().optional(),
-  transient: z.boolean().optional(),
   user: z
     .object({
       initials: z.string(),

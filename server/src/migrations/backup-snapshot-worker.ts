@@ -9,11 +9,6 @@ export const snapshotRequest = Schema.Struct({
   snapshot: Schema.String,
 });
 
-export const snapshotResult = Schema.Union([
-  Schema.Struct({ type: Schema.Literal('done') }),
-  Schema.Struct({ type: Schema.Literal('failed'), message: Schema.String }),
-]);
-
 export class BackupSnapshotWorker {
   async run(request: typeof snapshotRequest.Type, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -24,7 +19,6 @@ export class BackupSnapshotWorker {
       workerData: request,
     });
 
-    let result: typeof snapshotResult.Type | undefined;
     let failure: Error | undefined;
     let stop: NodeJS.Timeout | undefined;
 
@@ -33,13 +27,6 @@ export class BackupSnapshotWorker {
       stop = setTimeout(() => void worker.terminate(), 1000);
     }
 
-    worker.on('message', (message) => {
-      const decoded = Schema.decodeUnknownOption(snapshotResult)(message);
-
-      if (decoded._tag === 'Some') {
-        result = decoded.value;
-      }
-    });
     worker.on('error', (error) => {
       failure = error instanceof Error ? error : new Error(t('backup_worker_failed'), { cause: error });
     });
@@ -57,11 +44,7 @@ export class BackupSnapshotWorker {
         throw failure;
       }
 
-      if (result?.type === 'failed') {
-        throw new Error(result.message);
-      }
-
-      if (code !== 0 || result?.type !== 'done') {
+      if (code !== 0) {
         throw new JobError({ code: 'backup_worker_exit' });
       }
     } finally {

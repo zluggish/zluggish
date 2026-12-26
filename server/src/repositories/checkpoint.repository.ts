@@ -12,7 +12,6 @@ export class CheckpointRepository {
     private readonly db: DatabaseSync,
     private readonly path: string,
     private readonly intervalMs = 5000,
-    private readonly thresholdBytes = 4 * 1024 * 1024,
   ) {}
 
   start() {
@@ -23,7 +22,7 @@ export class CheckpointRepository {
     const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
 
     const worker = new Worker(new URL(`checkpoint.worker.${extension}`, import.meta.url), {
-      workerData: { path: this.path, intervalMs: this.intervalMs, thresholdBytes: this.thresholdBytes },
+      workerData: { path: this.path, intervalMs: this.intervalMs },
     });
 
     worker.unref();

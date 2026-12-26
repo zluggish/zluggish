@@ -8,40 +8,15 @@ const entry = (event: number, name: string, day = '2026-05-01') => ({
   start_date_local: `${day}T07:00:00`,
 });
 
-await test('pairing needs a unique workout for the day or an exact unique title', () => {
-  const activity = {
-    name: 'Tempo',
-    startDate: '2026-05-01T06:00:00Z',
-    date: '',
-  };
+await test('pairing needs one workout of the day with the title of the ride', () => {
+  const activity = { name: 'Tempo', startDate: '2026-05-01T06:00:00Z', date: '' };
+  const pair = (entries: Array<ReturnType<typeof entry>>) => UploadsService.pairedEvent(activity, entries);
 
-  assert.equal(UploadsService.pairedEvent(activity, { collection: false, entries: [entry(7, 'Other')] }), 7);
+  assert.equal(pair([entry(7, 'Other')]), null);
+  assert.equal(pair([entry(7, 'Other'), entry(8, 'tempo '), entry(9, 'x', '2026-05-02')]), 8);
+  assert.equal(pair([entry(8, 'Tempo'), entry(9, 'Tempo')]), null);
   assert.equal(
-    UploadsService.pairedEvent(activity, {
-      collection: true,
-      entries: [entry(7, 'Other')],
-    }),
-    null,
-  );
-  assert.equal(
-    UploadsService.pairedEvent(activity, {
-      collection: true,
-      entries: [entry(7, 'Other'), entry(8, 'tempo '), entry(9, 'x', '2026-05-02')],
-    }),
-    8,
-  );
-  assert.equal(
-    UploadsService.pairedEvent(activity, {
-      collection: true,
-      entries: [entry(8, 'Tempo'), entry(9, 'Tempo')],
-    }),
-    null,
-  );
-  assert.equal(
-    UploadsService.pairedEvent(
-      { name: 'Tempo', startDate: 'garbage', date: '' },
-      { collection: false, entries: [entry(7, 'Tempo')] },
-    ),
+    UploadsService.pairedEvent({ name: 'Tempo', startDate: 'garbage', date: '' }, [entry(7, 'Tempo')]),
     null,
   );
 });

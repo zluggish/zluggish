@@ -1,9 +1,10 @@
 import { JobState, JobType } from '#src/enum';
 import { query, SqliteExecutor } from '#src/db/query';
+import type { Database } from '#src/db/schema';
 import { immediate } from '#src/db/transaction';
 import { JobError } from '#src/errors';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
-import { sql } from 'kysely';
+import { expressionBuilder, sql } from 'kysely';
 import type { DatabaseSync } from 'node:sqlite';
 import { Schema } from 'effect';
 
@@ -14,7 +15,6 @@ const payloadSchema = Schema.Record(Schema.String, Schema.Union([Schema.Finite, 
 const jobSchema = Schema.Struct({
   id: Schema.Finite,
   type: Schema.Enum(JobType),
-  payload_version: Schema.Finite,
   payload: Schema.String,
   state: Schema.String,
   attempts: Schema.Finite,
@@ -29,11 +29,26 @@ const jobSchema = Schema.Struct({
 export type Claim = {
   id: number;
   type: JobType;
-  payloadVersion: number;
   payload: JobPayload;
   attempts: number;
   token: string;
 };
+
+const where = expressionBuilder<Database, 'job'>();
+
+const claimable = (now: number) =>
+  where.or([
+    where.and([where('state', '=', 'queued'), where('next_run_at', '<=', now)]),
+    where.and([where('state', '=', 'running'), where('lease_expires_at', '<=', now)]),
+  ]);
+
+const held = (claim: Claim, now: number) =>
+  where.and([
+    where('id', '=', claim.id),
+    where('claim_token', '=', claim.token),
+    where('state', '=', 'running'),
+    where('lease_expires_at', '>', now),
+  ]);
 
 export class JobsRepository {
   private readonly executor: SqliteExecutor;
@@ -79,6 +94,14 @@ export class JobsRepository {
     return queued ? queued.id : this.enqueue(type, payload, delayMs);
   }
 
+  replaceQueued(type: JobType, payload: JobPayload, delayMs = 0) {
+    return immediate(this.db, () => {
+      this.executor.run(query.deleteFrom('job').where('type', '=', type).where('state', '=', 'queued'));
+
+      return this.enqueue(type, payload, delayMs);
+    });
+  }
+
   stateFor(type: JobType, payload: JobPayload): JobState | null {
     const job = this.executor.get(
       query
@@ -94,27 +117,14 @@ export class JobsRepository {
   }
 
   ready(): Set<JobType> {
-    const now = this.now();
-
     return new Set(
       this.executor
-        .all(
-          query
-            .selectFrom('job')
-            .select('type')
-            .distinct()
-            .where(({ eb, or, and }) =>
-              or([
-                and([eb('state', '=', 'queued'), eb('next_run_at', '<=', now)]),
-                and([eb('state', '=', 'running'), eb('lease_expires_at', '<=', now)]),
-              ]),
-            ),
-        )
+        .all(query.selectFrom('job').select('type').distinct().where(claimable(this.now())))
         .map((row) => Schema.decodeUnknownSync(Schema.Enum(JobType))(row.type)),
     );
   }
 
-  claim(type: JobType, leaseMs: number): Claim | null {
+  claim(type: JobType, leaseMs: number, active: Iterable<number> = []): Claim | null {
     const token = new CryptoRepository().randomUUID();
 
     return immediate(this.db, () => {
@@ -125,12 +135,8 @@ export class JobsRepository {
           .selectFrom('job')
           .select('id')
           .where('type', '=', type)
-          .where(({ eb, or, and }) =>
-            or([
-              and([eb('state', '=', 'queued'), eb('next_run_at', '<=', now)]),
-              and([eb('state', '=', 'running'), eb('lease_expires_at', '<=', now)]),
-            ]),
-          )
+          .where('id', 'not in', [...active])
+          .where(claimable(now))
           .orderBy('next_run_at')
           .orderBy('id')
           .limit(1),
@@ -159,7 +165,6 @@ export class JobsRepository {
       return {
         id: job.id,
         type: job.type,
-        payloadVersion: job.payload_version,
         payload: Schema.decodeUnknownSync(payloadSchema)(JSON.parse(job.payload)),
         attempts: job.attempts,
         token,
@@ -168,24 +173,11 @@ export class JobsRepository {
   }
 
   private current(claim: Claim) {
-    return query
-      .updateTable('job')
-      .where('id', '=', claim.id)
-      .where('claim_token', '=', claim.token)
-      .where('state', '=', 'running')
-      .where('lease_expires_at', '>', this.now());
+    return query.updateTable('job').where(held(claim, this.now()));
   }
 
   valid(claim: Claim) {
-    return !!this.executor.get(
-      query
-        .selectFrom('job')
-        .select('id')
-        .where('id', '=', claim.id)
-        .where('claim_token', '=', claim.token)
-        .where('state', '=', 'running')
-        .where('lease_expires_at', '>', this.now()),
-    );
+    return !!this.executor.get(query.selectFrom('job').select('id').where(held(claim, this.now())));
   }
 
   renew(claim: Claim, leaseMs: number) {
@@ -263,12 +255,6 @@ export class JobsRepository {
     }
 
     return this.executor.all(selection).map((job) => Schema.decodeUnknownSync(jobSchema)(job));
-  }
-
-  pending(type: JobType) {
-    return this.executor.all(
-      query.selectFrom('job').select('id').where('type', '=', type).where('state', 'in', ['queued', 'running']),
-    ).length;
   }
 }
 

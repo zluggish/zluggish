@@ -8,7 +8,7 @@ import {
   PropertyChangeSchema,
 } from '#src/protocol/generated/profile_pb';
 import { isFieldSet, toJson } from '@bufbuild/protobuf';
-import { Context, Layer, Schema } from 'effect';
+import { Schema } from 'effect';
 
 function attributes(items: Array<Attribute>) {
   const result: Record<string, string | number> = {};
@@ -30,7 +30,7 @@ function attributes(items: Array<Attribute>) {
   return result;
 }
 
-function profileAge(profile: PlayerProfile) {
+export function profileAge(profile: PlayerProfile) {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(profile.dob);
 
   if (!match) {
@@ -55,7 +55,7 @@ function profileAge(profile: PlayerProfile) {
   );
 }
 
-function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFrameName: string) {
+export function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFrameName: string) {
   const privacy = profile.privacyBits;
 
   const result = {
@@ -65,7 +65,7 @@ function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFra
     preferredLanguage: isFieldSet(profile, PlayerProfileSchema.field.preferredLanguage)
       ? profile.preferredLanguage
       : null,
-    bodyType: isFieldSet(profile, PlayerProfileSchema.field.bodyType) ? profile.bodyType : 0,
+    bodyType: profile.bodyType,
     male: !isFieldSet(profile, PlayerProfileSchema.field.isMale) || profile.isMale,
     imageSrc: avatar,
     imageSrcLarge: avatar,
@@ -98,59 +98,31 @@ function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFra
     connectedToUnderArmour: profile.connectedToUnderArmour,
     connectedToFitbit: profile.connectedToFitbit,
     connectedToGarmin: profile.connectedToGarmin,
-    totalExperiencePoints: isFieldSet(profile, PlayerProfileSchema.field.totalXp) ? profile.totalXp : 0,
-    worldId: isFieldSet(profile, PlayerProfileSchema.field.serverRealm)
-      ? Schema.decodeUnknownSync(Schema.Int)(Number(profile.serverRealm))
-      : null,
-    totalDistance: isFieldSet(profile, PlayerProfileSchema.field.totalDistanceInMeters)
-      ? profile.totalDistanceInMeters
-      : 0,
-    totalDistanceClimbed: isFieldSet(profile, PlayerProfileSchema.field.elevationGainInMeters)
-      ? profile.elevationGainInMeters
-      : 0,
-    totalTimeInMinutes: isFieldSet(profile, PlayerProfileSchema.field.timeRiddenInMinutes)
-      ? profile.timeRiddenInMinutes
-      : 0,
-    achievementLevel: isFieldSet(profile, PlayerProfileSchema.field.achievementLevel) ? profile.achievementLevel : 0,
-    totalWattHours: isFieldSet(profile, PlayerProfileSchema.field.totalWattHours) ? profile.totalWattHours : 0,
-    runTime1miInSeconds: isFieldSet(profile, PlayerProfileSchema.field.runTime1miInSeconds)
-      ? profile.runTime1miInSeconds
-      : 0,
-    runTime5kmInSeconds: isFieldSet(profile, PlayerProfileSchema.field.runTime5kmInSeconds)
-      ? profile.runTime5kmInSeconds
-      : 0,
-    runTime10kmInSeconds: isFieldSet(profile, PlayerProfileSchema.field.runTime10kmInSeconds)
-      ? profile.runTime10kmInSeconds
-      : 0,
-    runTimeHalfMarathonInSeconds: isFieldSet(profile, PlayerProfileSchema.field.runTimeHalfMarathonInSeconds)
-      ? profile.runTimeHalfMarathonInSeconds
-      : 0,
-    runTimeFullMarathonInSeconds: isFieldSet(profile, PlayerProfileSchema.field.runTimeFullMarathonInSeconds)
-      ? profile.runTimeFullMarathonInSeconds
-      : 0,
-    totalInKomJersey: isFieldSet(profile, PlayerProfileSchema.field.totalInKomJersey) ? profile.totalInKomJersey : 0,
-    totalInSprintersJersey: isFieldSet(profile, PlayerProfileSchema.field.totalInSprintersJersey)
-      ? profile.totalInSprintersJersey
-      : 0,
-    totalInOrangeJersey: isFieldSet(profile, PlayerProfileSchema.field.totalInOrangeJersey)
-      ? profile.totalInOrangeJersey
-      : 0,
+    totalExperiencePoints: profile.totalXp,
+    worldId: isFieldSet(profile, PlayerProfileSchema.field.serverRealm) ? Number(profile.serverRealm) : null,
+    totalDistance: profile.totalDistanceInMeters,
+    totalDistanceClimbed: profile.elevationGainInMeters,
+    totalTimeInMinutes: profile.timeRiddenInMinutes,
+    achievementLevel: profile.achievementLevel,
+    totalWattHours: profile.totalWattHours,
+    runTime1miInSeconds: profile.runTime1miInSeconds,
+    runTime5kmInSeconds: profile.runTime5kmInSeconds,
+    runTime10kmInSeconds: profile.runTime10kmInSeconds,
+    runTimeHalfMarathonInSeconds: profile.runTimeHalfMarathonInSeconds,
+    runTimeFullMarathonInSeconds: profile.runTimeFullMarathonInSeconds,
+    totalInKomJersey: profile.totalInKomJersey,
+    totalInSprintersJersey: profile.totalInSprintersJersey,
+    totalInOrangeJersey: profile.totalInOrangeJersey,
     currentActivityId: isFieldSet(profile, PlayerProfileSchema.field.currentActivityId)
       ? Schema.decodeUnknownSync(Schema.Int)(Number(profile.currentActivityId))
       : null,
     enrolledZwiftAcademy: profile.enrolledProgram === PlayerProfile_EnrolledProgram.ZWIFT_ACADEMY,
-    runAchievementLevel: isFieldSet(profile, PlayerProfileSchema.field.runAchievementLevel)
-      ? profile.runAchievementLevel
-      : 0,
-    totalRunDistance: isFieldSet(profile, PlayerProfileSchema.field.totalRunDistance) ? profile.totalRunDistance : 0,
-    totalRunTimeInMinutes: isFieldSet(profile, PlayerProfileSchema.field.totalRunTimeInMinutes)
-      ? profile.totalRunTimeInMinutes
-      : 0,
-    totalRunExperiencePoints: isFieldSet(profile, PlayerProfileSchema.field.totalRunExperiencePoints)
-      ? profile.totalRunExperiencePoints
-      : 0,
-    totalRunCalories: isFieldSet(profile, PlayerProfileSchema.field.totalRunCalories) ? profile.totalRunCalories : 0,
-    totalGold: isFieldSet(profile, PlayerProfileSchema.field.totalGoldDrops) ? profile.totalGoldDrops : 0,
+    runAchievementLevel: profile.runAchievementLevel,
+    totalRunDistance: profile.totalRunDistance,
+    totalRunTimeInMinutes: profile.totalRunTimeInMinutes,
+    totalRunExperiencePoints: profile.totalRunExperiencePoints,
+    totalRunCalories: profile.totalRunCalories,
+    totalGold: profile.totalGoldDrops,
     profilePropertyChanges:
       profile.propertyChanges.length > 0
         ? profile.propertyChanges.map((item) => toJson(PropertyChangeSchema, item))
@@ -190,14 +162,4 @@ function companionProfile(profile: PlayerProfile, avatar: string | null, bikeFra
   };
 
   return result;
-}
-
-export class ProfileJsonService extends Context.Service<ProfileJsonService, Record<never, never>>()(
-  'zluggish/ProfileJsonService',
-) {
-  static readonly layer = Layer.succeed(ProfileJsonService, {});
-
-  static readonly profileAge = profileAge;
-
-  static readonly companionProfile = companionProfile;
 }

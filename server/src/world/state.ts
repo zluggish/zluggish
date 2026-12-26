@@ -12,6 +12,17 @@ export function worldTime() {
   return BigInt(Date.now() - WORLD_TIME_EPOCH_MS);
 }
 
+export function attributeEnvelope(lifetime = 60_000n) {
+  const worldTimeBorn = worldTime();
+
+  return {
+    serverRealm: 1n,
+    worldTimeBorn,
+    worldTimeExpire: worldTimeBorn + lifetime,
+    timestamp: BigInt(Date.now()) * 1000n,
+  };
+}
+
 export function course(state: PlayerState) {
   return (state.f19 & 0xff_00_00) >>> 16;
 }
@@ -24,6 +35,8 @@ export function forward(state: PlayerState) {
   return (state.f19 & 4) !== 0;
 }
 
+export const LEFT_TRAFFIC_COURSES = new Set([7, 11, 13, 17]);
+
 export interface RelayHistory {
   tcp: Array<number>;
   udp: Array<[number, number, number]>;
@@ -31,7 +44,9 @@ export interface RelayHistory {
 
 export const RELAY_CONNECTION_LIMIT = 256;
 
-export class RelayLimitError extends Error {}
+export class RelayRejectedError extends Error {}
+
+export class RelayLimitError extends RelayRejectedError {}
 
 export class Relay {
   tcpConnection = 0;
@@ -43,8 +58,6 @@ export class Relay {
   tcpWrite = 0;
 
   udpRead = 0;
-
-  udpWrite = 0;
 
   private history: RelayHistory = { tcp: [], udp: [] };
 
@@ -60,21 +73,15 @@ export class Relay {
   }
 
   private save() {
-    if (this.failed) {
-      throw new Error(t('relay_persistence_failed'));
-    }
-    try {
-      this.checkpoint?.(this.history);
-    } catch (error) {
-      this.failed = true;
-      throw error;
-    }
+    this.failed = true;
+    this.checkpoint?.(this.history);
+    this.failed = false;
   }
 
-  acceptUdp(connection: number, _explicitConnection?: number, sequence = this.udpRead) {
+  acceptUdp(connection: number, sequence = this.udpRead) {
     const previous = this.history.udp.find(([id]) => id === connection);
     if (previous && sequence <= previous[1]) {
-      throw new Error(t('replayed_udp_packet'));
+      throw new RelayRejectedError(t('replayed_udp_packet'));
     }
     if (!previous && this.history.udp.length >= RELAY_CONNECTION_LIMIT) {
       throw new RelayLimitError(t('relay_connection_limit'));
@@ -87,13 +94,12 @@ export class Relay {
     this.save();
     this.udpConnection = connection;
     this.udpRead = sequence + 1;
-    this.udpWrite = entry[2];
   }
 
   acceptTcp(connection: number, hello: boolean, sequence = hello ? 0 : this.tcpRead) {
     if (hello) {
       if (sequence !== 0 || this.history.tcp.includes(connection)) {
-        throw new Error(t('reused_tcp_connection'));
+        throw new RelayRejectedError(t('reused_tcp_connection'));
       }
       if (this.history.tcp.length >= RELAY_CONNECTION_LIMIT) {
         throw new RelayLimitError(t('relay_connection_limit'));
@@ -105,7 +111,7 @@ export class Relay {
       this.tcpWrite = 0;
     } else {
       if (connection !== this.tcpConnection || sequence !== this.tcpRead) {
-        throw new Error(t('unexpected_tcp_sequence'));
+        throw new RelayRejectedError(t('unexpected_tcp_sequence'));
       }
       this.tcpRead++;
     }
@@ -114,11 +120,10 @@ export class Relay {
   nextUdp() {
     const entry = this.history.udp.find(([id]) => id === this.udpConnection);
     if (!entry || entry[2] > 0xff_ff_ff_ff) {
-      throw new Error(t('udp_nonce_space_exhausted'));
+      throw new RelayRejectedError(t('udp_nonce_space_exhausted'));
     }
     const sequence = entry[2]++;
     this.save();
-    this.udpWrite = entry[2];
     return sequence;
   }
 
@@ -231,7 +236,7 @@ export class World {
 
   receive(playerId: bigint, state: PlayerState) {
     if (state.id && state.id !== playerId) {
-      throw new Error(t('state_relay_identity_mismatch'));
+      throw new RelayRejectedError(t('state_relay_identity_mismatch'));
     }
     const previous = this.online.get(playerId);
 

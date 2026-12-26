@@ -1,6 +1,7 @@
 import { t } from '#src/i18n/index';
 import type { ResolvedConfig } from '#src/config/index';
 import { ConfigError, decodeConfigInput, validateConfig } from '#src/config/index';
+import { hasCode } from '#src/errors';
 import { createJiti } from 'jiti';
 import { accessSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
@@ -63,7 +64,7 @@ export interface LoadedConfig {
 
 export interface LoadOptions {
   path?: string;
-  storageDir?: string;
+  storageDir?: string | undefined;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -81,7 +82,7 @@ export function prepareContainerConfig(options: LoadOptions): LoadOptions {
   try {
     copyFileSync(resolve(packageRoot(), '../examples/container/zluggish.config.ts'), path, constants.COPYFILE_EXCL);
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+    if (!hasCode(error, 'EEXIST')) {
       throw error;
     }
   }
@@ -179,12 +180,7 @@ export async function loadConfig(options: LoadOptions = {}): Promise<LoadedConfi
     if (Predicate.isPromise(evaluated)) {
       throw new ConfigError(t('config_load_async_config_unsupported'));
     }
-    const parsed = decodeConfigInput(evaluated);
-
-    config = validateConfig({
-      ...parsed,
-      storageDir: options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? parsed.storageDir,
-    });
+    config = decodeConfigInput(evaluated);
   } catch (error) {
     if (error instanceof ConfigError) {
       throw error;
@@ -197,9 +193,11 @@ export async function loadConfig(options: LoadOptions = {}): Promise<LoadedConfi
 
   const relative = (p: string) => (p && !isAbsolute(p) ? resolve(dirname(path), p) : p);
 
+  const storageDir = options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? relative(config.storageDir);
+
   const resolved = validateConfig({
     ...config,
-    storageDir: resolve(options.storageDir ?? env.ZLUGGISH_STORAGE_DIR ?? relative(config.storageDir)),
+    storageDir: storageDir.trim() && resolve(storageDir),
     ghosts: {
       ...config.ghosts,
       profileFile: relative(config.ghosts.profileFile),

@@ -15,97 +15,41 @@ const idOf = (decoded: Option.Option<GarminImport>): string | null =>
 const intervalsIdOf = (decoded: Option.Option<IntervalsImport>): string | null =>
   Option.match(decoded, { onNone: () => null, onSome: intervalsActivityId });
 
-await test('garmin: full upload response returns first success internalId', () => {
-  const result = {
-    detailedImportResult: {
-      uploadId: 1,
-      successes: [{ internalId: 123_456_789, externalId: 'x' }],
-      failures: [],
-    },
-  };
-
-  assert.equal(idOf(decodeGarminImport(result)), '123456789');
+const garmin = (...successes: Array<{ internalId: number | string; externalId: string }>) => ({
+  detailedImportResult: { uploadId: 1, successes, failures: [] },
 });
 
-await test('garmin: empty successes returns null', () => {
-  const result = {
-    detailedImportResult: {
-      uploadId: 1,
-      successes: [],
-      failures: [],
-    },
-  };
+for (const [name, input, expected] of [
+  [
+    'full upload response returns first success internalId',
+    garmin({ internalId: 123_456_789, externalId: 'x' }),
+    '123456789',
+  ],
+  ['empty successes returns null', garmin(), null],
+  ['empty object returns null', {}, null],
+  ['null returns null', null, null],
+  ['numeric string internalId is accepted', garmin({ internalId: '987', externalId: 'x' }), '987'],
+  ['negative internalId returns null', garmin({ internalId: -5, externalId: 'x' }), null],
+  [
+    'two successes returns the first',
+    garmin({ internalId: 111, externalId: 'a' }, { internalId: 222, externalId: 'b' }),
+    '111',
+  ],
+] as const) {
+  await test(`garmin: ${name}`, () => {
+    assert.equal(idOf(decodeGarminImport(input)), expected);
+  });
+}
 
-  assert.equal(idOf(decodeGarminImport(result)), null);
-});
-
-await test('garmin: empty object returns null', () => {
-  assert.equal(idOf(decodeGarminImport({})), null);
-});
-
-await test('garmin: null returns null', () => {
-  assert.equal(idOf(decodeGarminImport(null)), null);
-});
-
-await test('garmin: numeric string internalId is accepted', () => {
-  const result = {
-    detailedImportResult: {
-      uploadId: 1,
-      successes: [{ internalId: '987', externalId: 'x' }],
-      failures: [],
-    },
-  };
-
-  assert.equal(idOf(decodeGarminImport(result)), '987');
-});
-
-await test('garmin: negative internalId returns null', () => {
-  const result = {
-    detailedImportResult: {
-      uploadId: 1,
-      successes: [{ internalId: -5, externalId: 'x' }],
-      failures: [],
-    },
-  };
-
-  assert.equal(idOf(decodeGarminImport(result)), null);
-});
-
-await test('garmin: two successes returns the first', () => {
-  const result = {
-    detailedImportResult: {
-      uploadId: 1,
-      successes: [
-        { internalId: 111, externalId: 'a' },
-        { internalId: 222, externalId: 'b' },
-      ],
-      failures: [],
-    },
-  };
-
-  assert.equal(idOf(decodeGarminImport(result)), '111');
-});
-
-await test('intervals: object with string id', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport({ id: 'i123456' })), 'i123456');
-});
-
-await test('intervals: object with numeric id', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport({ id: 42 })), '42');
-});
-
-await test('intervals: array returns first element id', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport([{ id: 'i7' }, { id: 'i8' }])), 'i7');
-});
-
-await test('intervals: empty array returns null', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport([])), null);
-});
-
-await test('intervals: empty id returns null', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport({ id: '' })), null);
-});
-
-await test('intervals: plain text returns null', () => {
-  assert.equal(intervalsIdOf(decodeIntervalsImport('text')), null);
-});
+for (const [name, input, expected] of [
+  ['object with string id', { id: 'i123456' }, 'i123456'],
+  ['object with numeric id', { id: 42 }, '42'],
+  ['array returns first element id', [{ id: 'i7' }, { id: 'i8' }], 'i7'],
+  ['empty array returns null', [], null],
+  ['empty id returns null', { id: '' }, null],
+  ['plain text returns null', 'text', null],
+] as const) {
+  await test(`intervals: ${name}`, () => {
+    assert.equal(intervalsIdOf(decodeIntervalsImport(input)), expected);
+  });
+}

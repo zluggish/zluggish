@@ -1,7 +1,7 @@
-import { Effect, Schema } from 'effect';
-import { ManagementService } from '#src/services/management.service';
+import { Schema } from 'effect';
 import { createWebApp } from '#src/http/web-app';
 import { inputValue } from '#tests/support/html';
+import { administrator } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -18,21 +18,9 @@ const issued = Schema.Struct({
 
 await test('a one-time password only lets the rider choose their own password', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
   const web = createWebApp(f);
 
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
-
+  const { opened: admin } = await administrator(f);
   const post = (cookie: string, csrf: string, body: unknown) => ({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrf, Origin: origin },
@@ -143,20 +131,7 @@ await test('a one-time password only lets the rider choose their own password', 
 
 await test('an administrator setting a password clears a pending one-time password', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
-
+  const { service, opened: admin } = await administrator(f);
   const created = await f.effects.runPromise(
     service.create(
       admin.id,
@@ -188,20 +163,7 @@ await test('an administrator setting a password clears a pending one-time passwo
 
 await test('an administrator can reset a password to a one-time password shown only once', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
-
+  const { service, owner, opened: admin } = await administrator(f);
   const regular = await f.effects.runPromise(
     service.create(
       admin.id,

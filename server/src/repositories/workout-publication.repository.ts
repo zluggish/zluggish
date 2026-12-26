@@ -1,3 +1,4 @@
+import { immediate } from '#src/db/transaction';
 import { t } from '#src/i18n/index';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
@@ -73,18 +74,15 @@ export class WorkoutPublication {
       })
       .toArray();
     this.files.writeDurable(this.journal, JSON.stringify({ token, files }), true);
-    this.db.exec('BEGIN IMMEDIATE');
     try {
-      for (const [path, content] of contents) {
-        this.files.writeDurable(path, content, true);
-      }
-      updateListing?.();
-      this.db.prepare('INSERT OR REPLACE INTO workout_publication (id, token) VALUES (1, ?)').run(token);
-      this.db.exec('COMMIT');
+      immediate(this.db, () => {
+        for (const [path, content] of contents) {
+          this.files.writeDurable(path, content, true);
+        }
+        updateListing?.();
+        this.db.prepare('INSERT OR REPLACE INTO workout_publication (id, token) VALUES (1, ?)').run(token);
+      });
     } catch (error) {
-      if (this.db.isTransaction) {
-        this.db.exec('ROLLBACK');
-      }
       this.recover();
       throw error;
     }

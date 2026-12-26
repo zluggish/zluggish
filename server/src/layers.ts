@@ -3,7 +3,6 @@ import type { RepositoryContext } from '#src/context';
 import { RecordsService } from '#src/services/records.service';
 import { SettingsService } from '#src/services/settings.service';
 import { GoalService } from '#src/services/goals.service';
-import { MetricsService } from '#src/services/metrics.service';
 import { RecordDataService } from '#src/services/record-data.service';
 import { SocialService } from '#src/services/social.service';
 import { FitnessService } from '#src/services/fitness.service';
@@ -19,7 +18,6 @@ import { FitService } from '#src/services/fit.service';
 import { AchievementService } from '#src/services/achievement.service';
 import { MessageService } from '#src/services/message.service';
 import { EventCatalogService } from '#src/services/event-catalog.service';
-import { ProfileJsonService } from '#src/services/profile-json.service';
 import { WorkoutsService } from '#src/services/workout.service';
 import { JobsService } from '#src/services/jobs.service';
 import { ImportsService } from '#src/services/profile-import.service';
@@ -57,7 +55,6 @@ const foundationLayer = Layer.mergeAll(
   AchievementService.layer,
   MessageService.layer,
   EventCatalogService.layer,
-  ProfileJsonService.layer,
   FilesService.layer,
   DocumentsService.layer,
   TlsService.layer,
@@ -87,60 +84,12 @@ const featuresLayer = Layer.mergeAll(
   FitnessService.layer,
   SocialService.layer,
   RecordDataService.layer,
-  MetricsService.layer,
   GoalService.layer,
   SettingsService.layer,
   RecordsService.layer,
 ).pipe(Layer.provideMerge(sharedLayer));
 
 export const servicesLayer = ManagementService.layer.pipe(Layer.provideMerge(featuresLayer));
-
-export type AppServices =
-  | RuntimeContext
-  | AccountsService
-  | SessionsService
-  | ChatService
-  | DiscordService
-  | MatrixService
-  | WebSessionsService
-  | ManagementService
-  | UploadsService
-  | ActivitiesService
-  | RideRecoveryService
-  | RideCompletionService
-  | JobsService
-  | ImportsService
-  | DurabilityService
-  | RetentionService
-  | BackupService
-  | AppReleasesService
-  | CompanionService
-  | ZwiftAndroidService
-  | TlsService
-  | StreakService
-  | FitService
-  | AchievementService
-  | MessageService
-  | EventCatalogService
-  | ProfileJsonService
-  | FilesService
-  | DocumentsService
-  | WorkoutsService
-  | ProfilesService
-  | ConnectionsService
-  | IntegrationsService
-  | EventsService
-  | StorageService
-  | FitnessService
-  | SocialService
-  | RecordDataService
-  | MetricsService
-  | GoalService
-  | SettingsService
-  | ZwiftUpdatesService
-  | SegmentJerseysService
-  | AccessGroupsService
-  | RecordsService;
 
 export function appLayer(context: RepositoryContext) {
   return servicesLayer.pipe(
@@ -162,5 +111,7 @@ export function makeAppRuntime(context: RepositoryContext): AppRuntime {
 
   return ManagedRuntime.make(appLayer(context));
 }
+
+export type AppServices = Layer.Success<ReturnType<typeof appLayer>>;
 
 export type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, never>;

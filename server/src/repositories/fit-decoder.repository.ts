@@ -2,6 +2,7 @@ import { t } from '#src/i18n/index';
 import { FitTooLargeError } from '#src/errors';
 import { Decoder, Stream } from '@garmin/fitsdk';
 import { Schema } from 'effect';
+import type { Types } from 'effect';
 
 const recordSchema = Schema.Struct({
   power: Schema.optional(Schema.Finite),
@@ -17,18 +18,25 @@ const recordSchema = Schema.Struct({
   positionLong: Schema.optional(Schema.Finite),
 });
 
-export type ActivityChart = {
-  powerInWatts: Array<number>;
-  cadencePerMin: Array<number>;
-  heartRate: Array<number>;
-  distanceInCm: Array<number>;
-  speedInCmPerSec: Array<number>;
-  timeInSec: Array<number>;
-  altitudeInCm: Array<number>;
-  latlng: Array<Array<number>>;
-};
+export const chartSchema = Schema.Struct({
+  powerInWatts: Schema.Array(Schema.Finite),
+  cadencePerMin: Schema.Array(Schema.Finite),
+  heartRate: Schema.Array(Schema.Finite),
+  distanceInCm: Schema.Array(Schema.Finite),
+  speedInCmPerSec: Schema.Array(Schema.Finite),
+  timeInSec: Schema.Array(Schema.Finite),
+  altitudeInCm: Schema.Array(Schema.Finite),
+  latlng: Schema.Array(Schema.Array(Schema.Finite)),
+});
 
-export type PowerBests = { timestamp: number; bests: Array<{ time: number; power: number }> };
+export const bestsSchema = Schema.Struct({
+  timestamp: Schema.Finite,
+  bests: Schema.Array(Schema.Struct({ time: Schema.Finite, power: Schema.Finite })),
+});
+
+export type ActivityChart = Types.DeepMutable<typeof chartSchema.Type>;
+
+export type PowerBests = Types.DeepMutable<typeof bestsSchema.Type>;
 
 export const fitLimits = { bytes: 8 * 1024 * 1024, records: 250_000, values: 2_500_000 };
 

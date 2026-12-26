@@ -77,7 +77,7 @@ export class CookieSession {
   }
 }
 
-export class SessionRepository {
+export const SessionRepository = {
   unescapeHtml(text: string) {
     return text.replaceAll(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos);/gi, (match, entity: string) => {
       const lower = entity.toLowerCase();
@@ -106,7 +106,9 @@ export class SessionRepository {
 
       return Number.isSafeInteger(code) && code > 0 && code <= 0x10_ff_ff ? String.fromCodePoint(code) : match;
     });
-  }
+  },
 
-  binaryBlob = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]);
-}
+  binaryBlob(bytes: Uint8Array) {
+    return new Blob([Uint8Array.from(bytes)]);
+  },
+};

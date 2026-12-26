@@ -18,10 +18,9 @@ import {
   profileLetter,
   roadSurfaces,
   RoutePacerError,
-  roundHalfEven,
-  toInt32,
   turnZones,
   worldNumber,
+  worldOf,
   yUnitsPerMeter,
 } from '#src/world/route-pacer';
 import { course, forward, road } from '#src/world/state';
@@ -82,7 +81,7 @@ await test('buildGhost writes one state per second of a lap that a Recording can
   const states = ghost.states;
   const [descent, flat, climb] = powerLevels(2.5 * 65);
 
-  assert.equal(states.length, roundHalfEven(duration));
+  assert.equal(states.length, Math.round(duration));
   assert.deepEqual(new Set(states.map((state) => state.power)), new Set([descent, flat, climb]));
   assert.ok(states.every((state) => course(state) === 6 && road(state) === 5 && forward(state)));
   assert.ok(states.every((state) => state.route === TEST_ROUTE_HASH - 2 ** 32));
@@ -173,11 +172,10 @@ await test('worldNumber accepts names, numbers and world folders', () => {
   assert.throws(() => worldNumber('atlantis'), RoutePacerError);
 });
 
-await test('numeric helpers match the rounding of the original script', () => {
-  assert.deepEqual(
-    [0.5, 1.5, 2.5, -0.5, -1.5, 2.4, 2.6].map((value) => roundHalfEven(value)),
-    [0, 2, 2, 0, -2, 2, 3],
-  );
-  assert.equal(toInt32(TEST_ROUTE_HASH), TEST_ROUTE_HASH - 2 ** 32);
-  assert.equal(toInt32(123), 123);
+await test('worldOf reads the innermost world folder of a path', () => {
+  assert.equal(worldOf('/home/me/world10-backup/world1/routes/routes1.xml'), '1');
+  assert.equal(worldOf('/home/me/world3/world1/r.xml'), '1');
+  assert.equal(worldOf(String.raw`C:\Zwift\assets\Worlds\world9\routes\r.xml`), '9');
+  assert.equal(worldOf('/x/helloworld3/r.xml'), undefined);
+  assert.equal(worldOf('/x/world3.xml'), undefined);
 });

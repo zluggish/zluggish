@@ -13,7 +13,6 @@ export default defineConfig({
     ...cloudflare.rules,
     // Effect.fn and Effect.gen bodies are generators even when a step has nothing to yield.
     'require-yield': 'off',
-    'oxc/no-accumulating-spread': 'error',
     // Profile privacy flags are bigint bitmasks set with |=, which this heuristic reports as a typo for ||=.
     'oxc/bad-bitwise-operator': 'off',
     // Syntax-only: it also flags Readable#push and StateHistory#push, where its autofix changes argument meaning.

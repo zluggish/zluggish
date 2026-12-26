@@ -18,7 +18,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { PageLimit } from '#src/schema';
 
 function social(event: Meetup, id: number) {
   return {
@@ -37,33 +37,27 @@ function social(event: Meetup, id: number) {
   };
 }
 
-const limit = (value: string | undefined) =>
-  Schema.decodeUnknownSync(
-    NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1000)),
-  )(value ?? 100);
+const limit = (value: string | undefined) => Schema.decodeUnknownSync(PageLimit)(value ?? 100);
 
 export function eventRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
 
   appRoutes.get('/api/event-feed', (c) =>
     Effect.gen(function* () {
-      const eventsService = yield* EventsService;
-      const events = yield* eventsService.eventsAt(runtime.assets, limit(c.req.query('limit')), c.req.query('sport'));
-      const data = yield* Effect.forEach(events, (event) =>
-        eventsService.eventJSON(event).pipe(Effect.map((event) => ({ event }))),
-      );
+      const catalog = yield* EventCatalogService;
+      const events = yield* catalog.eventsAt(runtime.assets, limit(c.req.query('limit')), c.req.query('sport'));
 
       return c.json({
-        data,
+        data: events.map((event) => ({ event: EventCatalogService.eventJSON(event) })),
         cursor: null,
       });
     }),
   );
   appRoutes.post('/api/events/search', (c) =>
     Effect.gen(function* () {
-      const eventsService = yield* EventsService;
+      const catalog = yield* EventCatalogService;
 
-      const events = yield* eventsService.eventsAt(runtime.assets, limit(c.req.query('limit')));
+      const events = yield* catalog.eventsAt(runtime.assets, limit(c.req.query('limit')));
 
       return c.req.header('Accept')?.includes('application/json')
         ? c.json(events.map((event) => EventCatalogService.eventJSON(event)))
@@ -72,13 +66,11 @@ export function eventRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   );
   appRoutes.get('/api/events/:id', (c) =>
     Effect.gen(function* () {
-      const eventsService = yield* EventsService;
+      const catalog = yield* EventCatalogService;
 
-      const event = (yield* eventsService.eventsAt(runtime.assets)).find(
-        (item) => item.id === BigInt(c.req.param('id')),
-      );
+      const event = (yield* catalog.eventsAt(runtime.assets)).find((item) => item.id === BigInt(c.req.param('id')));
 
-      return event ? c.json(yield* eventsService.eventJSON(event)) : c.body(null, 200);
+      return event ? c.json(EventCatalogService.eventJSON(event)) : c.body(null, 200);
     }),
   );
   appRoutes.on(['POST', 'DELETE'], ['/api/events/subgroups/signup/:id', '/api/events/signup/:id'], (c) =>

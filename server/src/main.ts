@@ -10,7 +10,7 @@ import { createGameApp } from '#src/http/app';
 import { startCdn } from '#src/node/network/cdn';
 import { startDns } from '#src/node/network/dns';
 import type { HttpListenerOptions } from '#src/node/network/http';
-import { startHttp } from '#src/node/network/http';
+import { closeServer, startHttp } from '#src/node/network/http';
 import { startRideListeners } from '#src/node/network/ride';
 import { openRuntime } from '#src/runtime';
 import { once } from 'node:events';
@@ -58,18 +58,6 @@ const gameInfoHash = Schema.decodeUnknownSync(Schema.Struct({ gameInfoHash: Sche
 
 const variants = readFileSync(resolve(assets, 'data/variants.txt'), 'utf8');
 
-function closeHttp(listener: ReturnType<typeof startHttp>) {
-  return new Promise<void>((resolve, reject) => {
-    listener.close((error) => {
-      if (error && (!('code' in error) || error.code !== 'ERR_SERVER_NOT_RUNNING')) {
-        reject(error);
-      } else {
-        resolve();
-      }
-    });
-  });
-}
-
 const listening = <A>(
   open: () => A,
   close: (listener: A) => void | Promise<void>,
@@ -85,13 +73,7 @@ const serve = Effect.fn('server.start')(function* () {
 
   if (
     webConfig.enabled &&
-    [
-      config.network.api.port,
-      config.network.cdn.port,
-      config.network.tcp.port,
-      config.network.udp.port,
-      ...(config.dns.enabled ? [53] : []),
-    ].includes(webConfig.port)
+    [config.network.api.port, config.network.cdn.port, config.network.tcp.port].includes(webConfig.port)
   ) {
     throw new ConfigError(t('main_web_port_conflict'));
   }
@@ -114,7 +96,7 @@ const serve = Effect.fn('server.start')(function* () {
   }
   listener.tls = material;
 
-  const server = yield* listening(() => startHttp(app, listener), closeHttp);
+  const server = yield* listening(() => startHttp(app, listener), closeServer);
 
   yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -139,11 +121,11 @@ const serve = Effect.fn('server.start')(function* () {
             port: webConfig.port,
             requestTimeout: 2 * 60 * 60 * 1000,
           }),
-        closeHttp,
+        closeServer,
       )
     : null;
 
-  const cdn = yield* listening(() => startCdn(owner.runtime), closeHttp);
+  const cdn = yield* listening(() => startCdn(owner.runtime), closeServer);
 
   const ride = yield* listening(
     () => startRideListeners(owner.runtime),

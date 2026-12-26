@@ -11,10 +11,10 @@ import { ConnectionsService } from '#src/services/connections.service';
 import { IntegrationsService } from '#src/services/integrations.service';
 import { effectRoutes } from '#src/http/effect';
 import { DocumentsService } from '#src/services/documents.service';
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { resolve } from 'node:path';
 import { Cause, Effect, Schema } from 'effect';
-import { NumberFromInput, Strict, withDefault } from '#src/schema';
+import { decodeId, Strict, withDefault } from '#src/schema';
 import { UploadProvider } from '#src/enum';
 import { ApplicationError, UnreadableCredentialsError } from '#src/errors';
 import type { HttpRuntime } from '#src/http/runtime';
@@ -62,6 +62,9 @@ export function providerFailure(runtime: HttpRuntime, cause: unknown, status: 40
   return new ApplicationError({ status, message });
 }
 
+const playerOf = (c: Context<WebEnv>) =>
+  WebSessionsService.use((sessions) => sessions.require(c.get('sessionId'))).pipe(Effect.map((user) => user.player_id));
+
 export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   const appRoutes = effectRoutes(app, runtime);
 
@@ -74,11 +77,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
 
   appRoutes.get('/api/me/connections', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       return c.json({
         strava: {
@@ -98,11 +99,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
 
   appRoutes.get('/api/me/connections/garmin/device', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       const text = yield* documentsService.text(player, 'garmin_device.txt');
 
@@ -112,11 +111,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
 
   appRoutes.put('/api/me/connections/garmin/device', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       const deviceBody = Strict({
         product: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(65_535)),
@@ -138,11 +135,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
 
   appRoutes.delete('/api/me/connections/garmin/device', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       yield* documentsService.remove(player, 'garmin_device.txt');
 
@@ -152,11 +147,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
 
   appRoutes.put('/api/me/connections/:provider', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const connectionsService = yield* ConnectionsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
       const name = Schema.decodeUnknownSync(provider)(c.req.param('provider'));
       const input = Schema.decodeUnknownSync(credentials)(yield* Effect.promise(() => c.req.json()));
 
@@ -189,11 +182,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.put('/api/me/connections/strava/cookie', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       const input = Schema.decodeUnknownSync(
         Strict({
@@ -208,13 +199,11 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/me/connections/:provider', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
       const connectionsService = yield* ConnectionsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
       const name = Schema.decodeUnknownSync(provider)(c.req.param('provider'));
       yield* connectionsService.remove(player, name);
 
@@ -230,13 +219,11 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.delete('/api/me/connections/:provider/:credential', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
       const connectionsService = yield* ConnectionsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
       const name = Schema.decodeUnknownSync(credential)(`${c.req.param('provider')}/${c.req.param('credential')}`);
 
       if (name === 'strava/api') {
@@ -324,14 +311,12 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.post('/api/me/connections/strava/test', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const integrationsService = yield* IntegrationsService;
 
       const documentsService = yield* DocumentsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
-      const cookie = (yield* documentsService.text(player, 'strava4_session.txt'))?.split(/\r?\n/, 1)[0];
+      const player = yield* playerOf(c);
+      const cookie = yield* documentsService.text(player, 'strava4_session.txt');
 
       if (!cookie) {
         throw new ApplicationError({ status: 400, message: t('web_connections_session_cookie_required') });
@@ -348,13 +333,11 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.post('/api/me/connections/kondis/test', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const connectionsService = yield* ConnectionsService;
 
       const uploadsService = yield* UploadsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       if (!(yield* connectionsService.has(player, 'kondis'))) {
         throw new ApplicationError({ status: 400, message: t('web_connections_kondis_credentials_required') });
@@ -369,11 +352,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/workouts/today', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const workoutsService = yield* WorkoutsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       c.header('Cache-Control', 'private, no-store');
 
@@ -417,41 +398,26 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.get('/api/me/uploads', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
-      return c.json({
-        jobs: (yield* uploadsService.status((yield* webSessionsService.require(c.get('sessionId'))).player_id)).slice(
-          0,
-          100,
-        ),
-      });
+      return c.json({ jobs: yield* uploadsService.status(yield* playerOf(c)) });
     }),
   );
-  const activityId = NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0));
   appRoutes.get('/api/me/activities/:id/uploads', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
       return c.json({
-        uploads: yield* uploadsService.forActivity(
-          (yield* webSessionsService.require(c.get('sessionId'))).player_id,
-          Schema.decodeUnknownSync(activityId)(c.req.param('id')),
-        ),
+        uploads: yield* uploadsService.forActivity(yield* playerOf(c), decodeId(c.req.param('id'))),
       });
     }),
   );
   appRoutes.post('/api/me/activities/:id/uploads', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
-      const id = Schema.decodeUnknownSync(activityId)(c.req.param('id'));
+      const player = yield* playerOf(c);
+      const id = decodeId(c.req.param('id'));
 
       const input = Schema.decodeUnknownSync(
         Strict({ provider: Schema.Enum(UploadProvider), again: Schema.Boolean.pipe(withDefault(false)) }),
@@ -464,11 +430,9 @@ export function webConnectionRoutes(app: Hono<WebEnv>, runtime: HttpRuntime) {
   );
   appRoutes.post('/api/me/uploads/retry', (c) =>
     Effect.gen(function* () {
-      const webSessionsService = yield* WebSessionsService;
-
       const uploadsService = yield* UploadsService;
 
-      const player = (yield* webSessionsService.require(c.get('sessionId'))).player_id;
+      const player = yield* playerOf(c);
 
       const input = Schema.decodeUnknownSync(Strict({ ambiguous: Schema.Boolean.pipe(withDefault(false)) }))(
         yield* Effect.promise(() => c.req.json()),

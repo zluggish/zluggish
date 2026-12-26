@@ -15,12 +15,6 @@ const delivery = Schema.Struct({
 
 export type Delivery = (typeof delivery)['Type'];
 
-const remoteIdRow = Schema.Struct({
-  activity_id: Schema.Finite,
-  provider: Schema.String,
-  remote_id: Schema.String,
-});
-
 export class UploadsRepository {
   private readonly executor: SqliteExecutor;
 
@@ -92,67 +86,15 @@ export class UploadsRepository {
     state: 'sent' | 'failed' | 'ambiguous',
     error: string | null,
   ) {
-    return (
-      this.executor.run(
-        query
-          .updateTable('activity_upload')
-          .set({ state, last_error: error, updated_at: this.now() })
-          .where('activity_id', '=', activity)
-          .where('provider', '=', provider)
-          .where('attempt', '=', attempt)
-          .where('state', 'in', ['sending', 'ambiguous']),
-      ).changes !== 0
-    );
+    return this.update(activity, provider, ['sending', 'ambiguous'], { state, last_error: error }, attempt);
   }
 
   progress(activity: number, provider: string, attempt: string, step: string, remoteId: string) {
-    return (
-      this.executor.run(
-        query
-          .updateTable('activity_upload')
-          .set({ step, remote_id: remoteId, updated_at: this.now() })
-          .where('activity_id', '=', activity)
-          .where('provider', '=', provider)
-          .where('attempt', '=', attempt)
-          .where('state', '=', 'sending'),
-      ).changes !== 0
-    );
+    return this.update(activity, provider, ['sending'], { step, remote_id: remoteId }, attempt);
   }
 
   setRemote(activity: number | bigint, provider: string, attempt: string, remoteId: string): boolean {
-    return (
-      this.executor.run(
-        query
-          .updateTable('activity_upload')
-          .set({ remote_id: remoteId, updated_at: this.now() })
-          .where('activity_id', '=', activity)
-          .where('provider', '=', provider)
-          .where('attempt', '=', attempt)
-          .where('state', '=', 'sending'),
-      ).changes !== 0
-    );
-  }
-
-  remoteIds(
-    activities: Array<number>,
-    player: number,
-  ): Array<{ activity_id: number; provider: string; remote_id: string }> {
-    if (activities.length === 0) {
-      return [];
-    }
-
-    const rows = this.executor.all(
-      query
-        .selectFrom('activity_upload as u')
-        .innerJoin('activity as a', 'a.id', 'u.activity_id')
-        .select(['u.activity_id', 'u.provider', 'u.remote_id'])
-        .where('a.player_id', '=', player)
-        .where('u.activity_id', 'in', activities)
-        .where('u.state', '=', 'sent')
-        .where('u.remote_id', 'is not', null),
-    );
-
-    return rows.map((row) => Schema.decodeUnknownSync(remoteIdRow)(row));
+    return this.update(activity, provider, ['sending'], { remote_id: remoteId }, attempt);
   }
 
   private finished(before: number) {
@@ -192,21 +134,11 @@ export class UploadsRepository {
   }
 
   requeue(activity: number, provider: string, from: UploadState) {
-    return (
-      this.executor.run(
-        query
-          .updateTable('activity_upload')
-          .set({
-            state: 'pending',
-            last_error: null,
-            ...(from === 'sent' && { remote_id: null, step: null }),
-            updated_at: this.now(),
-          })
-          .where('activity_id', '=', activity)
-          .where('provider', '=', provider)
-          .where('state', '=', from),
-      ).changes !== 0
-    );
+    return this.update(activity, provider, [from], {
+      state: 'pending',
+      last_error: null,
+      ...(from === 'sent' && { remote_id: null }),
+    });
   }
 
   interrupted() {
@@ -238,20 +170,29 @@ export class UploadsRepository {
   }
 
   private update(
-    activity: number,
+    activity: number | bigint,
     provider: string,
     from: Array<UploadState>,
-    values: { state: UploadState; attempt?: string; last_error?: string | null },
+    values: {
+      state?: UploadState;
+      attempt?: string;
+      last_error?: string | null;
+      remote_id?: string | null;
+      step?: string;
+    },
+    attempt?: string,
   ) {
-    return (
-      this.executor.run(
-        query
-          .updateTable('activity_upload')
-          .set({ ...values, updated_at: this.now() })
-          .where('activity_id', '=', activity)
-          .where('provider', '=', provider)
-          .where('state', 'in', from),
-      ).changes !== 0
-    );
+    let statement = query
+      .updateTable('activity_upload')
+      .set({ ...values, updated_at: this.now() })
+      .where('activity_id', '=', activity)
+      .where('provider', '=', provider)
+      .where('state', 'in', from);
+
+    if (attempt !== undefined) {
+      statement = statement.where('attempt', '=', attempt);
+    }
+
+    return this.executor.run(statement).changes !== 0;
   }
 }

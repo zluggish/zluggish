@@ -1,7 +1,8 @@
 import { t } from '#src/i18n/index';
+import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { ToolchainProcessError, ToolchainRepository } from '#src/repositories/toolchain.repository';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -99,10 +100,8 @@ await test('a tool stopped by a signal says which signal', { skip: !unix }, asyn
         toolchain.editor(['b'], { cwd: folder, signal: new AbortController().signal }),
         (failure) => {
           assert.ok(failure instanceof ToolchainProcessError);
-
-          if (failure.memory === null) {
-            assert.match(failure.message, /SIGKILL/);
-          }
+          assert.equal(failure.memory, null);
+          assert.match(failure.message, /SIGKILL/);
 
           return true;
         },
@@ -111,6 +110,29 @@ await test('a tool stopped by a signal says which signal', { skip: !unix }, asyn
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+await test('overlapping installs download once, and tools in use are not removed', { skip: !unix }, async (t) => {
+  const folder = toolsWithJava();
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const jar = resolve(folder, 'APKEditor-1.4.9.jar');
+  rmSync(jar);
+  const crypto = new CryptoRepository();
+  t.mock.method(crypto, 'sha256FileAsync', () =>
+    Promise.resolve('a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67'),
+  );
+  const fetched = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response('editor')));
+  const toolchain = new ToolchainRepository(folder, crypto);
+  const signal = new AbortController().signal;
+
+  await Promise.all([toolchain.install(signal, () => {}), toolchain.install(signal, () => {})]);
+  assert.equal(fetched.mock.callCount(), 1);
+  assert.ok(existsSync(jar));
+
+  await toolchain.use(() => assert.rejects(toolchain.remove(), { status: 409 }));
+  assert.ok(existsSync(jar));
+  await toolchain.remove();
+  assert.equal(existsSync(folder), false);
 });
 
 await test('the heap comes from Java, and a 256 MB heap is too small for a rebuild', { skip: !unix }, async () => {

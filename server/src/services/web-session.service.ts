@@ -1,13 +1,13 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
 import { ApplicationError } from '#src/errors';
+import { resolve } from 'node:path';
 import { Context, Effect, Layer, Schema } from 'effect';
 
 export interface WebSession {
   csrf: string;
   identity: string;
   expires: number;
-  confirmedUntil: number;
   pendingImport?: string;
   stravaState?: string;
 }
@@ -30,6 +30,20 @@ const make = Effect.gen(function* () {
     return repositories.cryptoRepository.sha256(id);
   }
 
+  function drop(id: string) {
+    const session = sessions.get(id);
+    sessions.delete(id);
+
+    if (!session?.pendingImport) {
+      return;
+    }
+    const [player = ''] = session.identity.split(':', 1);
+    repositories.filesRepository.rmSync(resolve(accounts.storage, player, session.pendingImport), {
+      recursive: true,
+      force: true,
+    });
+  }
+
   function restore(id: string) {
     const row = Schema.decodeUnknownSync(
       Schema.NullOr(Schema.Struct({ csrf: Schema.String, identity: Schema.String, expires: Schema.Finite })),
@@ -44,7 +58,7 @@ const make = Effect.gen(function* () {
 
       return;
     }
-    const session: WebSession = { ...row, confirmedUntil: 0 };
+    const session: WebSession = { ...row };
     sessions.set(id, session);
 
     return session;
@@ -93,7 +107,7 @@ const make = Effect.gen(function* () {
 
       for (const [key, value] of sessions) {
         if (value.identity === identity) {
-          sessions.delete(key);
+          drop(key);
         }
       }
     }
@@ -117,17 +131,17 @@ const make = Effect.gen(function* () {
 
     for (const [key, value] of sessions) {
       if (value.identity === identity && evicted.has(hash(key))) {
-        sessions.delete(key);
+        drop(key);
       }
     }
   }
 
-  function create(identity: string, confirmedUntil = 0) {
+  const create = Effect.fn('WebSessionsService.create')(function* (identity: string) {
     const now = Date.now();
 
     for (const [key, value] of sessions) {
       if (value.expires <= now) {
-        sessions.delete(key);
+        drop(key);
       }
     }
     accounts.db.prepare('DELETE FROM web_session WHERE expires <= ?').run(now);
@@ -147,17 +161,17 @@ const make = Effect.gen(function* () {
       throw new ApplicationError({ status: 503, message: t('too_many_web_sessions') });
     }
     const id = token();
-    const session: WebSession = { csrf: token(), identity, expires: now + 86_400_000, confirmedUntil };
+    const session: WebSession = { csrf: token(), identity, expires: now + 86_400_000 };
     sessions.set(id, session);
     accounts.db
       .prepare('INSERT INTO web_session (id_hash, csrf, identity, expires) VALUES (?, ?, ?, ?)')
       .run(hash(id), session.csrf, identity, session.expires);
 
     return { id, session };
-  }
+  });
 
   function end(id: string) {
-    sessions.delete(id);
+    drop(id);
 
     if (id) {
       accounts.db.prepare('DELETE FROM web_session WHERE id_hash = ?').run(hash(id));
@@ -179,7 +193,7 @@ const make = Effect.gen(function* () {
     return user;
   }
 
-  function requireUser(id: string, manage = false, _confirm = true) {
+  function requireUser(id: string, manage = false) {
     const user = userNow(id);
 
     if (!user) {
@@ -193,9 +207,9 @@ const make = Effect.gen(function* () {
     return user;
   }
 
-  function current(id: string, identity: string) {
+  const current = Effect.fn('WebSessionsService.current')(function* (id: string, identity: string) {
     return !!userNow(id) && sessions.get(id)?.identity === identity;
-  }
+  });
 
   return {
     sessions,
@@ -218,9 +232,7 @@ const make = Effect.gen(function* () {
       return session;
     }),
 
-    create: Effect.fn('WebSessionsService.create')(function* (identity: string, confirmedUntil: number = 0) {
-      return create(identity, confirmedUntil);
-    }),
+    create,
 
     end: Effect.fn('WebSessionsService.end')(function* (id: string) {
       return end(id);
@@ -234,17 +246,11 @@ const make = Effect.gen(function* () {
       return userNow(id);
     }),
 
-    require: Effect.fn('WebSessionsService.require')(function* (
-      id: string,
-      manage: boolean = false,
-      _confirm: boolean = true,
-    ) {
-      return requireUser(id, manage, _confirm);
+    require: Effect.fn('WebSessionsService.require')(function* (id: string, manage: boolean = false) {
+      return requireUser(id, manage);
     }),
 
-    current: Effect.fn('WebSessionsService.current')(function* (id: string, identity: string) {
-      return current(id, identity);
-    }),
+    current,
   };
 });
 

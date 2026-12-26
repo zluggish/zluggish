@@ -1,13 +1,11 @@
+import { ConnectionsService } from '#src/services/connections.service';
 import { DocumentsService } from '#src/services/documents.service';
-import { responseStatus, inputValue } from '#tests/support/html';
-import type { createGameApp } from '#src/http/app';
+import { ZwiftRepository } from '#src/repositories/zwift.repository';
 import { createCdn } from '#src/node/network/cdn';
-import { DeliveryRefusedError } from '#src/errors';
-import { UploadsService } from '#src/services/uploads.service';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { FeatureRequestSchema, FeatureResponseSchema } from '#src/protocol/generated/variants_pb';
 import { runtimeFixture } from '#tests/support/runtime';
-import { mediumWeb } from '#tests/medium/support';
+import { deliver, mediumBrowser, mediumFixture, mediumWeb, storeActivity } from '#tests/medium/support';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,86 +13,6 @@ import { resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import { Schema } from 'effect';
-
-function browser(app: ReturnType<typeof createGameApp>) {
-  let cookie = '';
-  let csrf = '';
-
-  const client = {
-    get csrf() {
-      return csrf;
-    },
-    async request(path: string, init: RequestInit = {}) {
-      const headers = new Headers(init.headers);
-      headers.set('Cookie', cookie);
-      const response = await app.request(path, { ...init, headers });
-      const set = response.headers.getSetCookie().at(-1);
-
-      if (set) {
-        cookie = set.split(';', 1)[0] ?? '';
-      }
-
-      return response;
-    },
-    async form(path: string, fields: Record<string, string>) {
-      return client.request(path, {
-        method: 'POST',
-        body: new URLSearchParams({ ...fields, csrf_token: csrf }),
-      });
-    },
-    async signIn(player: number, username: string) {
-      const response1 = await client.request('/login/');
-      const picker = await response1.text();
-      csrf = inputValue(picker, 'csrf_token') ?? '';
-      await client.form('/login/', { player_id: String(player), step: 'password', password: 'test-password' });
-
-      const response2 = await client.request(`/user/${username}/`);
-      const home = await response2.text();
-      csrf = inputValue(home, 'csrf_token') ?? '';
-    },
-  };
-
-  return client;
-}
-
-await test('Strava credentials are stored encrypted, never echoed, and disconnecting removes them', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('Strava Rider', 'test-password');
-  const web = mediumWeb(f, user);
-
-  const saved = await web.request('/api/me/connections/strava', 'PUT', {
-    username: '12345',
-    secret: 'very-secret-value',
-  });
-
-  assert.equal(saved.status, 200);
-  assert.doesNotMatch(await saved.text(), /very-secret-value/);
-
-  assert.deepEqual(f.accounts.repositories.connectionsRepository.read(user.player_id, 'strava'), [
-    '12345',
-    'very-secret-value',
-  ]);
-
-  const empty = await web.request('/api/me/connections/strava', 'PUT', { username: '', secret: '' });
-  assert.equal(empty.status, 400);
-  await web.request('/api/me/connections/strava/cookie', 'PUT', { cookie: 'cookie-value' });
-  assert.equal(
-    f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava4_session.txt'))),
-    'cookie-value',
-  );
-  const stored = f.accounts.db.prepare("SELECT data FROM rider_document WHERE name='strava4_session.txt'").get();
-  assert.equal(
-    Buffer.from(Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(stored?.data)).includes('cookie-value'),
-    false,
-  );
-  const removed = await web.request('/api/me/connections/strava', 'DELETE');
-  assert.equal(removed.status, 200);
-  assert.equal(
-    f.effects.runSync(DocumentsService.use((service) => service.has(user.player_id, 'strava4_session.txt'))),
-    false,
-  );
-  assert.equal(f.accounts.repositories.connectionsRepository.read(user.player_id, 'strava'), null);
-});
 
 function activityWithFit() {
   return create(ActivitySchema, {
@@ -163,11 +81,12 @@ for (const athlete of ['42', 'i42']) {
             start_date_local: '2026-05-01T18:00:00',
           },
         ],
+        settings: { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140] },
       }),
     );
 
     const calls = stubFetch(t);
-    await f.effects.runPromise(UploadsService.use((service) => service.intervals(user.player_id, activityWithFit())));
+    await deliver(f, user.player_id, storeActivity(f, user.player_id, activityWithFit()), 'intervals');
 
     const upload = calls.find((call) => call.url.includes('intervals.icu'));
     assert.ok(upload);
@@ -176,13 +95,14 @@ for (const athlete of ['42', 'i42']) {
     assert.equal(upload.headers.get('Authorization'), `Basic ${Buffer.from('API_KEY:key').toString('base64')}`);
 
     const remaining = Schema.decodeUnknownSync(
-      Schema.Struct({ workouts: Schema.Array(Schema.Struct({ event_id: Schema.Finite })) }),
+      Schema.Struct({ workouts: Schema.Array(Schema.Struct({ event_id: Schema.Finite })), settings: Schema.Json }),
     )(JSON.parse(readFileSync(resolve(folder, 'intervals_icu_workout.json'), 'utf8')));
 
     assert.deepEqual(
       remaining.workouts.map((item) => item.event_id),
       [6],
     );
+    assert.deepEqual(remaining.settings, { ftp: 280, power_zones: [50, 70, 85, 100, 115, 140] });
     assert.equal(existsSync(resolve(cached, `${first}.zwo`)), false);
     assert.equal(existsSync(resolve(cached, `${second}.zwo`)), true);
   });
@@ -195,7 +115,7 @@ await test('an expired Strava token is saved before an upload whose result is un
     DocumentsService.use((service) => service.put(user.player_id, 'strava_token.txt', '1\nsecret\nold\nrefresh\n1\n')),
   );
   f.effects.runSync(
-    DocumentsService.use((service) => service.put(user.player_id, 'runalyze_token.txt', 'runalyze-token\n')),
+    DocumentsService.use((service) => service.put(user.player_id, 'runalyze_token.txt', 'runalyze-token')),
   );
   const calls: Array<string> = [];
 
@@ -215,41 +135,26 @@ await test('an expired Strava token is saved before an upload whose result is un
     );
   });
 
-  const uploads = f.effects.runSync(UploadsService);
-  await assert.rejects(
-    f.effects.runPromise(uploads.strava(user.player_id, activityWithFit())),
-    (error) => !(error instanceof DeliveryRefusedError),
-  );
+  const id = storeActivity(f, user.player_id, activityWithFit());
+  const { state } = await deliver(f, user.player_id, id, 'strava');
+  assert.equal(state, 'ambiguous');
   assert.equal(
     f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava_token.txt'))),
     '1\nsecret\nnew\nnewer\n9000000000\n',
   );
-  await f.effects.runPromise(uploads.runalyze(user.player_id, activityWithFit()));
-  assert.ok(calls.some((url) => url.includes('runalyze.com')));
-});
-
-await test('game app has no server operations even for the first legacy owner', async (t) => {
-  const f = runtimeFixture(t);
-  const owner = await f.accounts.create('Owner', 'test-password');
-  const client = browser(f.app);
-  await client.signIn(owner.player_id, owner.username);
-
-  for (const path of ['/restart', '/cancelrestart', '/reloadbots']) {
-    assert.equal(await responseStatus(client.form(path, { confirm_action: 'on' })), 404);
-  }
+  await deliver(f, user.player_id, id, 'runalyze');
+  assert.equal(calls.at(-1), 'https://runalyze.com/api/v1/activities/uploads');
 });
 
 await test('per-rider variants override the base set and unknown names stay explicit', async (t) => {
-  const f = runtimeFixture(t);
-  const user = await f.accounts.create('Variant Rider', 'test-password');
+  const f = await mediumFixture(t);
 
   writeFileSync(
-    resolve(f.profiles.folder(user.player_id), 'variants.txt'),
+    resolve(f.profiles.folder(f.rider.player_id), 'variants.txt'),
     JSON.stringify({ variants: [{ name: 'custom_flag', value: true }] }),
   );
 
-  const client = browser(f.app);
-  await client.signIn(user.player_id, user.username);
+  const client = await mediumBrowser(f);
 
   const response = await client.request('/experimentation/v1/variant', {
     method: 'POST',
@@ -284,19 +189,12 @@ await test('per-rider variants override the base set and unknown names stay expl
 
 await test('launcher assets are served safely and game assets redirect to the CDN', async (t) => {
   const f = runtimeFixture(t);
-  const style = await f.app.request('/style/site.css');
-  assert.equal(style.status, 200);
-  assert.equal(style.headers.get('Content-Type'), 'text/css');
-  assert.match(await style.text(), /background-image: url\('\/style\/background.jpg'\)/);
-  const background = await f.app.request('/style/background.jpg');
-  assert.equal(background.status, 200);
-  assert.equal(background.headers.get('Content-Type'), 'image/jpeg');
-  const traversal = await f.app.request('/static/%2e%2e/%2e%2e/tokens.json');
-  assert.equal(traversal.status, 404);
-  const response9 = await f.app.request('/style/%2e%2e/%2e%2e/README.md');
-  assert.equal(response9.status, 404);
-  const response10 = await f.app.request('/mochi/watopian/missing.json');
-  assert.equal(response10.status, 404);
+  writeFileSync(resolve(f.config.storageDir, 'private.txt'), 'private');
+
+  for (const path of ['/mochi/watopian/missing.json', '/mochi/%2e%2e%2fprivate.txt']) {
+    const missing = await f.app.request(path);
+    assert.equal(missing.status, 404, path);
+  }
 
   const redirect = await f.app.request('/gameassets/Game.xml');
   assert.equal(redirect.status, 302);
@@ -432,4 +330,24 @@ await test('Strava authorization only completes for the web session that started
     f.effects.runSync(DocumentsService.use((service) => service.text(user.player_id, 'strava_token.txt'))),
     '55\nsecret\na\nr\n9000000000\n',
   );
+});
+
+await test('a failed official login for Zwift Click is logged and answered with 204', async (t) => {
+  const f = runtimeFixture(t);
+  const user = await f.accounts.create('Click Rider', 'test-password');
+  f.effects.runSync(ConnectionsService.use((service) => service.save(user.player_id, 'zwift', ['user', 'pass'])));
+  f.settings.save(user.player_id, { 'devices.zwiftClick.enabled': true });
+  t.mock.method(ZwiftRepository.prototype, 'officialLogin', () => Promise.reject(new Error('login refused')));
+  const warn = t.mock.method(f.world.lifecycle.log, 'warn', () => {});
+
+  const response = await f.app.request('/api/d-lock-service/device/authenticate', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${f.sessions.tokens(user, f.tokens).access_token}` },
+    body: new Uint8Array([1]),
+  });
+
+  assert.equal(response.status, 204);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0]?.arguments[0], 'integrations.click_failed');
+  assert.equal(warn.mock.calls[0]?.arguments[2]?.playerId, user.player_id);
 });

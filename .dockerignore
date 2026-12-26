@@ -3,7 +3,6 @@
 
 **/node_modules
 server/dist
-.venv
 
 web/dist
 backups

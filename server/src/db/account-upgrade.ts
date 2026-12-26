@@ -1,4 +1,4 @@
-import { SettingsStore } from '#src/repositories/settings.repository';
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import type { DatabaseSync } from 'node:sqlite';
 import { Schema } from 'effect';
 
@@ -11,7 +11,7 @@ export function removeLegacyAccountFields(db: DatabaseSync, storage: string) {
   );
 
   if (columns.has('enable_ghosts')) {
-    const settings = SettingsStore.legacy(storage);
+    const settings = MigrationSettings.legacy(storage);
 
     try {
       for (const row of db.prepare('SELECT player_id, enable_ghosts FROM user').all()) {

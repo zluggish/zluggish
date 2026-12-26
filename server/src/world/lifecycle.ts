@@ -42,16 +42,7 @@ export class Lifecycle {
   companion(playerId: bigint) {
     const now = this.now();
     const previous = this.companions.get(playerId);
-    this.companions.delete(playerId);
     this.companions.set(playerId, now);
-
-    if (this.companions.size > 1000) {
-      const oldest = this.companions.keys().next().value;
-
-      if (oldest !== undefined) {
-        this.companions.delete(oldest);
-      }
-    }
 
     if (previous !== undefined && now - previous < 120_000) {
       return;
@@ -116,7 +107,7 @@ export class Lifecycle {
     }
   }
 
-  diagnostic(event: string, message: string, warning = false) {
+  diagnostic(event: string, message: string, warning = false, error?: Error) {
     const now = this.now();
     const previous = this.diagnostics.get(event);
 
@@ -126,12 +117,9 @@ export class Lifecycle {
       return;
     }
 
-    const write = warning ? this.log.warn : this.log.verbose;
-    write(event, message, { suppressed: previous?.suppressed ?? 0 });
+    const write = error ? this.log.error : warning ? this.log.warn : this.log.verbose;
+    write(event, message, { suppressed: previous?.suppressed ?? 0, error });
 
-    if (this.diagnostics.size >= 100) {
-      this.diagnostics.clear();
-    }
     this.diagnostics.set(event, { time: now, suppressed: 0 });
   }
 

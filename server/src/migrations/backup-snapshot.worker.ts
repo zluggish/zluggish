@@ -19,11 +19,5 @@ port.once('message', (message) => {
   }
 });
 
-try {
-  await stageBackup(storage, snapshot, config, controller.signal);
-  port.postMessage({ type: 'done' });
-} catch (error) {
-  port.postMessage({ type: 'failed', message: String(error).slice(0, 1000) });
-} finally {
-  port.close();
-}
+await stageBackup(storage, snapshot, config, controller.signal);
+port.close();

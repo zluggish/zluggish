@@ -3,27 +3,19 @@ export interface GameField {
   label: string;
   type?: 'text' | 'password' | 'checkbox' | 'hidden' | 'select';
   value?: string | boolean;
-  placeholder?: string;
   required?: boolean;
-  maxLength?: number;
-  pattern?: string;
   autocomplete?: 'username' | 'new-password' | 'current-password' | 'one-time-code';
-  matches?: string;
   autofocus?: boolean;
-  when?: { field: string; value: string | boolean };
   options?: Array<{ value: string; label: string }>;
 }
 
 export interface GameForm {
   id: string;
   action: string;
-  title?: string;
   fields: Array<GameField>;
-  buttons: Array<{ label: string; name?: string; value?: string; skipValidation?: boolean }>;
+  buttons: Array<{ label: string }>;
   navigation?: boolean;
-  confirmation?: string;
   primary?: boolean;
-  transient?: boolean;
   user?: {
     initials: string;
     photo: string | null;

@@ -1,5 +1,4 @@
-import { ManagementService } from '#src/services/management.service';
-import { mediumWeb } from '#tests/medium/support';
+import { administrator, mediumWeb } from '#tests/medium/support';
 import { ACCESS_PUBLIC_URL, ACCESS_WEB } from '#tests/support/access';
 import { runtimeFixture } from '#tests/support/runtime';
 import assert from 'node:assert/strict';
@@ -24,17 +23,7 @@ const overview = Schema.Struct({
 
 async function fixture(t: TestContext, configured = true) {
   const f = runtimeFixture(t, configured ? ACCESS_PUBLIC_URL : null, true, configured ? ACCESS_WEB : {});
-  const service = f.effects.runSync(ManagementService);
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner@example.com',
-      first_name: 'Owen',
-      last_name: 'Owner',
-      password: 'test-password',
-    }),
-  );
+  const { owner } = await administrator(f, { username: 'owner@example.com', first_name: 'Owen', last_name: 'Owner' });
   const rider = await f.accounts.create('Olle Berg', 'test-password');
   const admin = mediumWeb(f, owner);
   const web = mediumWeb(f, rider);

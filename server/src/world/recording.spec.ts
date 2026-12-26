@@ -1,6 +1,6 @@
 import { GhostSchema, PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { Recording } from '#src/world/recording';
-import { course, forward, road } from '#src/world/state';
+import { course } from '#src/world/state';
 import { create, equals, toBinary } from '@bufbuild/protobuf';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -27,28 +27,6 @@ const states = [
 
 const recording = new Recording(toBinary(GhostSchema, create(GhostSchema, { playerId: 1, states })));
 
-const oldNearest = (state: (typeof states)[number]) => {
-  let index: number | null = null;
-  let distance = Infinity;
-
-  for (const [i, peer] of states.entries()) {
-    if (!(course(state) === course(peer) && road(state) === road(peer) && forward(state) === forward(peer))) {
-      continue;
-    }
-
-    const delta = Math.abs(state.roadTime - peer.roadTime);
-
-    if (!(delta < distance)) {
-      continue;
-    }
-
-    index = i;
-    distance = delta;
-  }
-
-  return index;
-};
-
 await test('recording decodes states on demand as independent copies', () => {
   assert.equal(recording.length, states.length);
 
@@ -70,22 +48,18 @@ await test('recording columns match the decoded states', () => {
   }
 });
 
-await test('recording nearest matches the decoded search, first minimum wins', () => {
-  const queries = [
-    make(4000, 6, 3, true),
-    make(3000, 6, 3, true),
-    make(3000, 6, 3, false),
-    make(100, 6, 4, true),
-    make(3000, 8, 3, true),
-    make(3000, 6, 9, true),
-    make(3000, 7, 3, false),
-  ];
-
-  for (const query of queries) {
-    assert.equal(recording.nearest(query), oldNearest(query));
+await test('recording nearest finds the closest state on the same course, road and direction, first minimum wins', () => {
+  for (const [query, expected] of [
+    [make(4000, 6, 3, true), 1],
+    [make(3000, 6, 3, true), 2],
+    [make(3000, 6, 3, false), 3],
+    [make(100, 6, 4, true), 4],
+    [make(3000, 8, 3, true), null],
+    [make(3000, 6, 9, true), null],
+    [make(3000, 7, 3, false), null],
+  ] as const) {
+    assert.equal(recording.nearest(query), expected);
   }
-  assert.equal(recording.nearest(make(4000, 6, 3, true)), 1);
-  assert.equal(recording.nearest(make(3000, 8, 3, true)), null);
 });
 
 await test('recording rejects invalid files and accepts empty ones', () => {

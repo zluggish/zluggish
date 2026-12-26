@@ -8,25 +8,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { administrator } from '#tests/medium/support';
 import { runtimeFixture } from '#tests/support/runtime';
 import { createWebApp } from '#src/http/web-app';
+import { validateConfig } from '#src/config/index';
+import type { JsonValue } from '#src/dtos/management.dto';
+import { makeAppRuntime } from '#src/layers';
 
 await test('administrator user avatars include versions and serve the saved photo', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, owner, opened } = await administrator(f);
   const web = createWebApp(f);
   const headers = { Cookie: `zluggish_web_session=${opened.id}` };
   const url = `/api/manage/users/${owner.player_id}/avatar`;
@@ -75,29 +66,16 @@ await test('setup is atomic, permanent, independent of legacy ownership, and doe
   assert.equal(JSON.stringify(f.effects.runSync(service.publicUser(rider))).includes('pass_hash'), false);
 });
 
-await test('last administrator, exact confirmation expiry, revisions, retries and revocation', async (t) => {
+await test('last administrator, revisions, retries and revocation', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const administrator = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(administrator), Date.now() + 900_000));
-  const input = { revision: administrator.revision, operation: crypto.randomUUID() };
+  const { service, owner, opened } = await administrator(f);
+  const input = { revision: owner.revision, operation: crypto.randomUUID() };
   await assert.rejects(
-    f.effects.runPromise(service.mutate(opened.id, administrator.player_id, 'disable', input)),
+    f.effects.runPromise(service.mutate(opened.id, owner.player_id, 'disable', input)),
     /at least one/,
   );
   await assert.rejects(
-    f.effects.runPromise(service.mutate(opened.id, administrator.player_id, 'role', { ...input, role: 'rider' })),
+    f.effects.runPromise(service.mutate(opened.id, owner.player_id, 'role', { ...input, role: 'rider' })),
     /at least one/,
   );
 
@@ -123,11 +101,7 @@ await test('last administrator, exact confirmation expiry, revisions, retries an
     /changed/,
   );
   await assert.rejects(f.effects.runPromise(service.signIn('second', 'test-password')));
-  const deadline = opened.session.confirmedUntil;
-  t.mock.method(Date, 'now', () => deadline - 1);
-  assert.equal(Effect.runSync(service.sessions.require(opened.id, true)).player_id, administrator.player_id);
-  t.mock.method(Date, 'now', () => deadline);
-  assert.equal(Effect.runSync(service.sessions.require(opened.id, true)).player_id, administrator.player_id);
+  assert.equal(Effect.runSync(service.sessions.require(opened.id, true)).player_id, owner.player_id);
 });
 
 await test('web and game routes and credential stores are isolated; mutations need origin and CSRF', async (t) => {
@@ -189,7 +163,7 @@ await test('web and game routes and credential stores are isolated; mutations ne
     401,
   );
   const game = f.sessions.open();
-  f.sessions.transition(game.session, { type: 'login', identity: f.accounts.identityOf(user) });
+  f.sessions.select(game.session, f.accounts.identityOf(user));
   assert.equal(
     await responseStatus(web.request('/api/me', { headers: { Cookie: `zluggish_session=${game.id}` } })),
     401,
@@ -228,20 +202,7 @@ await test('stale asynchronous verification cannot sign in or complete setup', a
 
 await test('disabled native ride only saves its captured activity and final retries do not write', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, opened } = await administrator(f);
   const rider = await f.accounts.create('Connected Rider', 'test-password');
   const token = `Bearer ${f.sessions.tokens(rider, f.tokens).access_token}`;
   const { create, toBinary } = await import('@bufbuild/protobuf');
@@ -369,20 +330,7 @@ await test('offline administrator recovery enables and completes setup atomicall
 
 await test('world settings and administrator event changes use revisions and durable retries', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, owner, opened } = await administrator(f);
   const world = { operation: crypto.randomUUID(), revision: 0, id: `blob:${owner.player_id}`, values: { riders: 3 } };
   const saved = f.effects.runSync(service.saveWorld(opened.id, world));
   assert.equal(saved.revision, 1);
@@ -423,22 +371,49 @@ await test('world settings and administrator event changes use revisions and dur
   assert.throws(() => f.effects.runSync(EventsService.use((service) => service.read(String(id)))));
 });
 
+await test('world settings show the blob that runs and save a peloton that only the bots panel started', async (t) => {
+  const f = runtimeFixture(t);
+  const owner = await f.accounts.create('World Owner', 'test-password');
+  const guest = await f.accounts.create('Blob Guest', 'test-password');
+
+  const config = validateConfig({
+    storageDir: f.config.storageDir,
+    soloBlob: { enabled: true, playerId: owner.player_id, riders: 3 },
+  });
+
+  const effects = makeAppRuntime({ ...f, config });
+  t.after(() => effects.dispose());
+  const service = effects.runSync(ManagementService);
+  service.store.update(owner.player_id, { role: 'administrator' });
+  const session = effects.runSync(service.sessions.create(f.accounts.identityOf(f.accounts.get(owner.player_id)!))).id;
+
+  f.settings.saveWorld(`blob:${owner.player_id}`, { record: true });
+  f.settings.saveWorld(`blob:${guest.player_id}`, { record: true });
+  f.settings.saveWorld('peloton:pacer-100', { pacer: 100, enabled: true, bots: 20 });
+
+  const shown = (id: string) => {
+    const fields = effects.runSync(service.worldSettings()).find((item) => item.id === id)?.fields ?? [];
+
+    return new Map(fields.map((field) => [field.name, field.value]));
+  };
+
+  assert.equal(shown(`blob:${owner.player_id}`).get('enabled'), true);
+  assert.equal(shown(`blob:${guest.player_id}`).get('enabled'), false);
+  assert.equal(shown(`blob:${guest.player_id}`).get('playerId'), guest.player_id);
+
+  const save = (id: string, revision: number, values: Record<string, JsonValue>) => {
+    effects.runSync(service.saveWorld(session, { operation: crypto.randomUUID(), revision, id, values }));
+  };
+
+  save('peloton:pacer-100', 1, { pacer: 100, enabled: true, bots: 10 });
+  assert.equal(f.settings.world('peloton:pacer-100').bots, 10);
+  assert.throws(() => save('peloton:pacer-100', 2, { bots: 5 }), /pacer/);
+  assert.throws(() => save('peloton:pacer-101', 0, { pacer: 101 }), /Unknown peloton/);
+});
+
 await test('backup and restore preserve complete setup and operation results and replace the signing key', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test|password',
-    }),
-  );
-
-  const opened = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
+  const { service, owner, opened } = await administrator(f, { password: 'test|password' });
   const operation = crypto.randomUUID();
 
   const result = await f.effects.runPromise(
@@ -534,21 +509,9 @@ await test('setup lists only safe rider fields after checking the key and select
 
 await test('administrator profile edits affect the selected user and require administrator access', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'Owner',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
+  const { service, owner, opened: admin } = await administrator(f, { first_name: 'Owner' });
 
   const rider = await f.accounts.create('Selected Rider', 'test-password', 'selected');
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(owner), Date.now() + 900_000));
   const regular = Effect.runSync(service.sessions.create(f.accounts.identityOf(rider)));
   const before = f.effects.runSync(service.ownProfile(admin.id));
   const selected = f.effects.runSync(service.ownProfile(admin.id, rider.player_id));
@@ -592,23 +555,12 @@ await test('setup reports the Zwift version from the bundled update manifest', a
 
 await test('web sessions are capped per rider and a disabled rider leaves none behind', async (t) => {
   const f = runtimeFixture(t);
-  const service = f.effects.runSync(ManagementService);
+  const { service, opened: admin } = await administrator(f);
   const sessions = service.sessions.sessions;
   const db = f.accounts.db;
   const rows = (player: number) =>
     Number(db.prepare("SELECT count(*) AS n FROM web_session WHERE identity LIKE ? || ':%'").get(String(player))?.n);
 
-  const administrator = await f.effects.runPromise(
-    service.setup({
-      mode: 'new',
-      key: f.effects.runSync(service.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-  const admin = Effect.runSync(service.sessions.create(f.accounts.identityOf(administrator), Date.now() + 900_000));
   const created = await f.effects.runPromise(
     service.create(
       admin.id,

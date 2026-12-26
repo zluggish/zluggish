@@ -3,7 +3,7 @@ import { DeliveryRefusedError, refused } from '#src/errors';
 import type { RiderDocuments } from '#src/repositories/rider-document.repository';
 import { SessionRepository } from '#src/repositories/session.repository';
 import { decodeGarminImport, garminActivityId } from '#src/dtos/remote-ids.dto';
-import type { OAuth1Token, TokenStore, Tokens } from 'garminconnect-js';
+import type { TokenStore, Tokens } from 'garminconnect-js';
 import { Garmin, GarminAuthError, GarminClient, GarminHttpError, MemoryTokenStore } from 'garminconnect-js';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -12,29 +12,10 @@ import { Option, Schema } from 'effect';
 const oauth1 = Schema.Struct({
   oauth_token: Schema.String,
   oauth_token_secret: Schema.String,
-  mfa_token: Schema.optional(Schema.NullOr(Schema.String)),
-  mfa_expiration_timestamp: Schema.optional(Schema.NullOr(Schema.String)),
-  domain: Schema.optional(Schema.NullOr(Schema.String)),
+  mfa_token: Schema.optionalKey(Schema.String),
+  mfa_expiration_timestamp: Schema.optionalKey(Schema.String),
+  domain: Schema.optionalKey(Schema.String),
 });
-
-function oauth1Token(text: string) {
-  const parsed = Schema.decodeUnknownSync(oauth1)(JSON.parse(text));
-  const token: OAuth1Token = { oauth_token: parsed.oauth_token, oauth_token_secret: parsed.oauth_token_secret };
-
-  if (parsed.mfa_token !== undefined && parsed.mfa_token !== null) {
-    token.mfa_token = parsed.mfa_token;
-  }
-
-  if (parsed.mfa_expiration_timestamp !== undefined && parsed.mfa_expiration_timestamp !== null) {
-    token.mfa_expiration_timestamp = parsed.mfa_expiration_timestamp;
-  }
-
-  if (parsed.domain !== undefined && parsed.domain !== null) {
-    token.domain = parsed.domain;
-  }
-
-  return token;
-}
 
 const oauth2 = Schema.Struct({
   scope: Schema.String,
@@ -60,7 +41,10 @@ class DocumentTokenStore implements TokenStore {
       const second = this.documents.text(this.player, 'garth/oauth2_token.json');
 
       return first && second
-        ? { oauth1: oauth1Token(first), oauth2: Schema.decodeUnknownSync(oauth2)(JSON.parse(second)) }
+        ? {
+            oauth1: Schema.decodeUnknownSync(oauth1)(JSON.parse(first)),
+            oauth2: Schema.decodeUnknownSync(oauth2)(JSON.parse(second)),
+          }
         : null;
     });
   }
@@ -116,7 +100,7 @@ export class GarminRepository {
 
     try {
       const result = await new Garmin(client).importActivity(
-        new SessionRepository().binaryBlob(fit),
+        SessionRepository.binaryBlob(fit),
         filename.endsWith('.fit') ? filename : 'activity.fit',
       );
 

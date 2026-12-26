@@ -2,8 +2,8 @@ import { t } from '#src/i18n/index';
 import { AccountsService } from '#src/services/auth.service';
 import { FilesService } from '#src/services/files.service';
 import { ProfilesService } from '#src/services/profile.service';
-import { DocumentsService } from '#src/services/documents.service';
 import { effectRoutes } from '#src/http/effect';
+import { MessageService } from '#src/services/message.service';
 import { SocialService } from '#src/services/social.service';
 import {
   profileSearchSchema,
@@ -13,7 +13,8 @@ import {
 } from '#src/dtos/social.dto';
 
 import { parseProtobuf } from '#src/http/protobuf';
-import { authenticated } from '#src/http/routes/accounts';
+import { authenticated, ownRider } from '#src/http/routes/accounts';
+import { avatarUrl } from '#src/http/routes/profiles';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import { PlaybackDataSchema, PlaybackMetadataSchema } from '#src/protocol/generated/playback_pb';
 import { PlayerProfileSchema, PlayerProfilesSchema } from '#src/protocol/generated/profile_pb';
@@ -26,13 +27,13 @@ import {
   WorldAttributeSchema,
 } from '#src/protocol/generated/udp-node-msgs_pb';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
-import { course, worldTime } from '#src/world/state';
+import { attributeEnvelope, course, worldTime } from '#src/world/state';
 import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { decodeId, NumberFromInput, PageLimit, PositiveIntFromString } from '#src/schema';
 
 const serverOnlyAttributes = new Set<WA_TYPE>([
   WA_TYPE.WAT_RELOGIN,
@@ -47,14 +48,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const summary = (id: number) => {
     const profile = runtime.effects.runSync(ProfilesService.use((service) => service.get(id)));
 
-    const image = runtime.effects.runSync(
-      Effect.flatMap(
-        ProfilesService.use((service) => service.folder(id)),
-        (folder) => FilesService.use((files) => files.exists(resolve(folder, 'avatarLarge.jpg'))),
-      ),
-    )
-      ? `https://us-or-rly101.zwift.com/download/${id}/avatarLarge.jpg`
-      : null;
+    const image = runtime.effects.runSync(avatarUrl(id));
 
     return {
       id,
@@ -70,9 +64,9 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const profilesService = yield* ProfilesService;
 
-      const ids = Schema.decodeUnknownSync(
-        Schema.Array(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0))).check(Schema.isMaxLength(1000)),
-      )(c.req.queries('id') ?? []);
+      const ids = Schema.decodeUnknownSync(Schema.Array(PositiveIntFromString).check(Schema.isMaxLength(1000)))(
+        c.req.queries('id') ?? [],
+      );
 
       return c.body(
         toBinary(
@@ -132,26 +126,18 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         c.req.query('start') ?? 0,
       );
 
-      const limit = Schema.decodeUnknownSync(
-        NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1000)),
-      )(c.req.query('limit') ?? 100);
+      const limit = Schema.decodeUnknownSync(PageLimit)(c.req.query('limit') ?? 100);
 
       const rows = yield* socialService.listUser(`%${input.query}%`, `%${input.query}%`, limit, start);
 
-      return c.json(rows.map((row) => summary(Schema.decodeUnknownSync(Schema.Finite)(row.player_id))));
+      return c.json(rows.map((row) => summary(row.player_id)));
     }),
   );
   appRoutes.post('/api/profiles/:id/privacy', (c) =>
     Effect.gen(function* () {
       const profilesService = yield* ProfilesService;
 
-      const documentsService = yield* DocumentsService;
-
-      const user = authenticated(c);
-
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
+      const user = ownRider(c);
 
       const input = Schema.decodeUnknownSync(privacyUpdateSchema)(yield* Effect.promise(() => c.req.json()));
 
@@ -168,7 +154,6 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       profile.defaultActivityPrivacy =
         input.defaultActivityPrivacy === 'PRIVATE' ? 1 : input.defaultActivityPrivacy === 'FRIENDS' ? 2 : 0;
       yield* profilesService.save(user.player_id, profile);
-      yield* documentsService.put(user.player_id, 'privacy.json', JSON.stringify(input));
 
       return c.body(null, 200);
     }),
@@ -192,11 +177,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const profilesService = yield* ProfilesService;
 
-      const user = authenticated(c);
-
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
+      const user = ownRider(c);
       let image: Uint8Array;
 
       if (c.req.header('Content-Type')?.toLowerCase().startsWith('multipart/form-data')) {
@@ -209,7 +190,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         }
         image = new Uint8Array(yield* Effect.promise(() => file.arrayBuffer()));
       } else {
-        image = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
+        image = yield* Effect.promise(() => c.req.bytes());
       }
 
       if (
@@ -277,11 +258,8 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       runtime.world.enqueue(
         create(WorldAttributeSchema, {
-          serverRealm: 1n,
+          ...attributeEnvelope(9890n),
           waType: WA_TYPE.WAT_RIDE_ON,
-          worldTimeBorn: worldTime(),
-          worldTimeExpire: worldTime() + 9890n,
-          timestamp: BigInt(Date.now()) * 1000n,
           payload,
         }),
         [receiver],
@@ -294,13 +272,13 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const profilesService = yield* ProfilesService;
 
-      const socialService = yield* SocialService;
+      const messageService = yield* MessageService;
 
       const user = authenticated(c);
       const id = BigInt(user.player_id);
 
       const maxAttributeBytes = 60 * 1024;
-      const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
+      const bytes = yield* Effect.promise(() => c.req.bytes());
 
       if (bytes.length > maxAttributeBytes) {
         throw new HTTPException(413);
@@ -327,7 +305,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           if (action.message.startsWith('.')) {
             const reply = runtime.world.simulation?.command(id, action.message.slice(1)) ?? t('simulation_unavailable');
 
-            yield* socialService.sendMessage(reply, [id]);
+            yield* messageService.sendMessage(reply, [id]);
 
             return c.body(null, 201);
           }
@@ -370,7 +348,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           const reply = runtime.world.simulation?.gesture(id, update.payload);
 
           if (reply) {
-            yield* socialService.sendMessage(reply, [id]);
+            yield* messageService.sendMessage(reply, [id]);
           }
           break;
         }
@@ -394,7 +372,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const socialService = yield* SocialService;
 
       const user = authenticated(c);
-      const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
+      const bytes = yield* Effect.promise(() => c.req.bytes());
       const playback = parseProtobuf(PlaybackDataSchema, bytes);
 
       if (!playback.time) {
@@ -420,12 +398,7 @@ export function socialRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const user = authenticated(c);
 
-      const player =
-        c.req.param('player') === 'me'
-          ? user.player_id
-          : Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-              c.req.param('player'),
-            );
+      const player = c.req.param('player') === 'me' ? user.player_id : decodeId(c.req.param('player'));
 
       const after = c.req.query('after') ?? '18446744065933551616';
       const before = c.req.query('before') ?? '0';

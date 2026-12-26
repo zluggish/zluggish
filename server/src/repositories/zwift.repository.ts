@@ -36,7 +36,7 @@ export class ZwiftRepository {
   }
 
   officialHeaders = (token: string) => ({
-    Authorization: t('zwift_bearer', { value1: token }),
+    Authorization: `Bearer ${token}`,
     'User-Agent': 'Zwift/115 CFNetwork/758.0.2 Darwin/15.0.0',
     'Accept-Language': 'en-us',
   });

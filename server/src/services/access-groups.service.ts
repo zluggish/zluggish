@@ -84,23 +84,31 @@ const make = Effect.gen(function* () {
 
   let keys = new Map<string, PublicKey>();
   let keysFetched = 0;
+  let refresh = Promise.resolve();
+
+  async function refreshKeys(teamDomain: string) {
+    try {
+      const published = await repositories.cloudflareAccessRepository.keys(teamDomain);
+      keys = new Map(
+        published
+          .filter((key) => key.kty === 'RSA')
+          .map((key) => [key.kid, crypto.rsaPublicKey({ kty: key.kty, n: key.n, e: key.e })]),
+      );
+    } catch (error) {
+      log().warn('auth.access_keys_failed', 'Could not fetch the Cloudflare Access signing keys', {
+        error: error instanceof Error ? error : String(error),
+      });
+    }
+  }
 
   async function signingKey(kid: string) {
-    if (signIn && !keys.has(kid) && Date.now() - keysFetched > KEY_REFRESH_MS) {
-      keysFetched = Date.now();
-
-      try {
-        const published = await repositories.cloudflareAccessRepository.keys(signIn.teamDomain);
-        keys = new Map(
-          published
-            .filter((key) => key.kty === 'RSA')
-            .map((key) => [key.kid, crypto.rsaPublicKey({ kty: key.kty, n: key.n, e: key.e })]),
-        );
-      } catch (error) {
-        log().warn('auth.access_keys_failed', 'Could not fetch the Cloudflare Access signing keys', {
-          error: error instanceof Error ? error : String(error),
-        });
+    if (signIn && !keys.has(kid)) {
+      if (Date.now() - keysFetched > KEY_REFRESH_MS) {
+        keysFetched = Date.now();
+        refresh = refreshKeys(signIn.teamDomain);
       }
+
+      await refresh;
     }
 
     return keys.get(kid) ?? null;
@@ -177,6 +185,7 @@ const make = Effect.gen(function* () {
       ownEmail: users
         .filter((user) => user.enabled && !grouped.has(user.player_id) && ownEmail(user))
         .map((user) => ({ playerId: user.player_id, email: ownEmail(user) })),
+      ownEmailRiders: users.filter((user) => user.enabled && ownEmail(user)).map((user) => user.player_id),
       unreachable: users
         .filter((user) => user.enabled && !grouped.has(user.player_id) && !ownEmail(user))
         .map((user) => user.player_id),

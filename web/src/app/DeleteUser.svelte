@@ -1,6 +1,8 @@
 <script lang="ts">
   import Avatar from '../components/Avatar.svelte';
+  import Modal from './Modal.svelte';
   import { t } from '../lib/i18n/index';
+  import { duration, km } from '../lib/format';
   import type { DeletionFootprint, User } from './schemas';
 
   let {
@@ -11,6 +13,7 @@
     footprint,
     busy,
     error,
+    opener,
     onconfirm,
     oncancel,
     ondisable,
@@ -22,6 +25,7 @@
     footprint: DeletionFootprint;
     busy: boolean;
     error: string;
+    opener: HTMLElement | undefined;
     onconfirm: (username: string) => void;
     oncancel: () => void;
     ondisable: () => void;
@@ -31,38 +35,14 @@
 
   const armed = $derived(typed.trim().toLowerCase() === who.username.toLowerCase());
 
-  const distance = $derived(
-    t('km', {
-      value1: (footprint.distance_m / 1000).toLocaleString([], { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    }),
-  );
-
-  const moving = $derived.by(() => {
-    const minutes = Math.round(footprint.moving_ms / 60_000);
-
-    return minutes < 60
-      ? t('min', { value1: minutes })
-      : t('h_min', { value1: Math.floor(minutes / 60).toLocaleString(), value2: minutes % 60 });
-  });
-
   const since = $derived(
     footprint.first_ride && !Number.isNaN(Date.parse(footprint.first_ride))
       ? new Date(footprint.first_ride).toLocaleDateString([], { month: 'long', year: 'numeric' })
       : null,
   );
-
-  function focus(node: HTMLElement) {
-    node.focus();
-  }
 </script>
 
-<div
-  class="dialog removal"
-  role="alertdialog"
-  aria-modal="true"
-  aria-labelledby="delete-title"
-  aria-describedby="delete-detail"
->
+<Modal role="alertdialog" labelledby="delete-title" describedby="delete-detail" {busy} {opener} {oncancel}>
   <header>
     <Avatar {initials} {photo} />
     <div>
@@ -80,11 +60,11 @@
         </div>
         <div>
           <dt>{t('distance')}</dt>
-          <dd>{distance}</dd>
+          <dd>{km(footprint.distance_m)}</dd>
         </div>
         <div>
           <dt>{t('moving_time')}</dt>
-          <dd>{moving}</dd>
+          <dd>{duration(footprint.moving_ms / 60_000)}</dd>
         </div>
         {#if since}
           <div>
@@ -111,7 +91,8 @@
   {#if footprint.connected}
     <p class="riding" role="status">{t('user_delete_riding', { value1: name })}</p>
     <div class="actions">
-      <button type="button" disabled={busy} onclick={oncancel} use:focus>{t('cancel')}</button>
+      <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
+      <button type="button" autofocus disabled={busy} onclick={oncancel}>{t('cancel')}</button>
       <button type="button" class="danger" disabled>{t('user_delete_action')}</button>
     </div>
   {:else}
@@ -122,6 +103,7 @@
       }}
     >
       <label for="delete-login">{t('user_delete_type_label')}</label>
+      <!-- svelte-ignore a11y_autofocus (the confirmation field takes focus when the dialog opens) -->
       <input
         id="delete-login"
         bind:value={typed}
@@ -129,7 +111,7 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        use:focus
+        autofocus
       />
       <div class="actions">
         <button type="button" disabled={busy} onclick={oncancel}>{t('cancel')}</button>
@@ -137,28 +119,9 @@
       </div>
     </form>
   {/if}
-</div>
+</Modal>
 
 <style>
-  .removal {
-    width: min(32rem, 100%);
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 1.25rem 1.25rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: rgb(36 47 62 / 0.97);
-    box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
-    animation: rise 160ms ease-out;
-  }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
   header {
     display: flex;
     align-items: center;
@@ -173,9 +136,6 @@
   }
   header h2 {
     margin: 0;
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 1.125rem;
     overflow-wrap: anywhere;
   }
   .login {
@@ -265,24 +225,10 @@
     margin: 0.75rem 0 0;
     font-size: 0.875rem;
   }
-  button.link {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font: inherit;
-    text-transform: none;
-    letter-spacing: 0;
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-    cursor: pointer;
-  }
-  button.link:hover:not(:disabled) {
-    background: none;
-    text-decoration-color: var(--orange);
-  }
 
+  button.link {
+    font-weight: inherit;
+  }
   form {
     margin: 1.1rem 0 0;
     padding: 0;
@@ -308,37 +254,17 @@
   .notice.failed {
     margin: 0.9rem 0 0;
     padding: 0.5rem 0.75rem;
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 0.5rem;
   }
   .actions button {
     margin: 0.75rem 0 0;
   }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover:not(:disabled) {
-    background: rgb(255 90 70 / 0.14);
-  }
   button.danger:disabled:not(.busy) {
     cursor: not-allowed;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .removal {
-      animation: none;
-    }
-    .ledger dd,
-    .ledger dd::after {
-      transition: none;
-    }
   }
 </style>

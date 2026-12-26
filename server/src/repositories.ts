@@ -20,22 +20,21 @@ import { AssetFiles } from '#src/repositories/files.repository';
 import { FitnessRepository } from '#src/repositories/fitness.repository';
 import { GarminRepository } from '#src/repositories/garmin.repository';
 import { GoalRepository } from '#src/repositories/goal.repository';
-import { LockRepository } from '#src/repositories/lock.repository';
 import { LoggingRepository } from '#src/repositories/logging.repository';
 import { ProfileDownloadRepository } from '#src/repositories/profile-download.repository';
 import { ProfileJsonRepository } from '#src/repositories/profile-json.repository';
 import { Profiles } from '#src/repositories/profile.repository';
 import { ProtobufRows } from '#src/repositories/protobuf.repository';
 import { RecordsRepository } from '#src/repositories/records.repository';
-import { SessionRepository } from '#src/repositories/session.repository';
-import { RiderRepository, SettingsStore } from '#src/repositories/settings.repository';
+import { SettingsStore } from '#src/repositories/settings.repository';
 import { SocialRepository } from '#src/repositories/social.repository';
 import { StorageRepository } from '#src/repositories/storage.repository';
 import { StravaRepository } from '#src/repositories/strava.repository';
 import { StreakRepository } from '#src/repositories/streak.repository';
+import { ToolchainRepository } from '#src/repositories/toolchain.repository';
 import { UploadsRepository } from '#src/repositories/uploads.repository';
 import { ZwiftRepository } from '#src/repositories/zwift.repository';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 export class Repositories {
   readonly loggingRepository = new LoggingRepository();
@@ -70,6 +69,8 @@ export class Repositories {
 
   readonly storageRepository: StorageRepository;
 
+  readonly toolchainRepository: ToolchainRepository;
+
   readonly uploadsRepository: UploadsRepository;
 
   readonly completionRepository: Completions;
@@ -77,8 +78,6 @@ export class Repositories {
   readonly cryptoRepository: CryptoRepository;
 
   readonly filesRepository: AssetFiles;
-
-  readonly lockRepository: LockRepository;
 
   readonly profileJsonRepository: ProfileJsonRepository;
 
@@ -91,10 +90,6 @@ export class Repositories {
   readonly streakRepository: StreakRepository;
 
   readonly eventCatalogRepository: EventCatalogRepository;
-
-  readonly riderRepository: RiderRepository;
-
-  readonly sessionRepository: SessionRepository;
 
   readonly zwiftRepository: ZwiftRepository;
 
@@ -132,20 +127,18 @@ export class Repositories {
     this.recordsRepository = new RecordsRepository(this.db);
     this.socialRepository = new SocialRepository(this.db);
     this.storageRepository = new StorageRepository(this.db);
+    this.toolchainRepository = new ToolchainRepository(resolve(dirname(storage), 'tools'));
     this.uploadsRepository = new UploadsRepository(this.db);
     this.completionRepository = new Completions(this.db);
     this.cryptoRepository = new CryptoRepository();
     this.filesRepository = new AssetFiles();
     this.workoutPublication = new WorkoutPublication(this.db, storage, this.filesRepository);
-    this.lockRepository = new LockRepository();
     this.profileJsonRepository = new ProfileJsonRepository();
     this.profileDownloadRepository = new ProfileDownloadRepository(this.loggingRepository);
     this.stravaRepository = new StravaRepository();
     this.garminRepository = new GarminRepository();
     this.streakRepository = new StreakRepository(this.riderDocuments);
     this.eventCatalogRepository = new EventCatalogRepository();
-    this.riderRepository = new RiderRepository();
-    this.sessionRepository = new SessionRepository();
     this.zwiftRepository = new ZwiftRepository();
     this.discordRepository = new DiscordRepository();
     this.matrixRepository = new MatrixRepository();

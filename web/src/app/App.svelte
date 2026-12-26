@@ -2,6 +2,8 @@
   import CopyButton from '../components/CopyButton.svelte';
   import { randomUUID } from '../lib/uuid';
   import { t } from '../lib/i18n/index';
+  import { stamp } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import { onMount, tick } from 'svelte';
   import { requestJson, ConnectionError, connection } from '../lib/connection';
   import { get } from 'svelte/store';
@@ -10,6 +12,7 @@
   import Activities from './Activities.svelte';
   import Climbs from './Climbs.svelte';
   import Layout from '../components/Layout.svelte';
+  import SlowLoading from '../components/SlowLoading.svelte';
   import UserRow from '../components/UserRow.svelte';
   import Avatar from '../components/Avatar.svelte';
   import TextField from './TextField.svelte';
@@ -25,9 +28,13 @@
   import ServerCertificate from './ServerCertificate.svelte';
   import LauncherAccess from './LauncherAccess.svelte';
   import DeleteUser from './DeleteUser.svelte';
+  import Modal from './Modal.svelte';
   import { accessOverview, groupsOf } from './access';
   import type { AccessOverview } from './access';
   import { tlsStatus } from './tls';
+  import { ago } from '../lib/ago';
+  import { follow, plainClick } from '../lib/links';
+  import { initials, label, name, photo } from './users';
   import { decode, ignored, responseFields } from '../lib/api';
   import type { ApiPayload } from '../lib/api';
   import type { z } from 'zod';
@@ -38,6 +45,7 @@
     deletionFootprint,
     eventsResponse,
     outcomeResponse,
+    preferences,
     profileResponse,
     savedWorldSettingResponse,
     segmentJerseysResponse,
@@ -53,8 +61,10 @@
     zwiftUpdatesResponse,
   } from './schemas';
   import type {
+    Confirmation,
     DeletionFootprint,
     ManagedEvent,
+    Preferences,
     SetupUser,
     User,
     UserSettings,
@@ -63,7 +73,16 @@
   } from './schemas';
   import type { TlsStatus } from './tls';
 
-  type Pending = { title: string; detail: string; label: string; destructive: boolean; confirm: () => Promise<void> };
+  type Pending = Confirmation & { scope?: string };
+
+  class RequestError extends Error {
+    status: number;
+
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  }
 
   const botCommands = [
     ['group', t('bots_group')],
@@ -85,7 +104,6 @@
   let users = $state<Array<User>>([]);
   let complete = $state(true);
   let loading = $state(true);
-  let slowLoading = $state(false);
   let busy = $state(false);
   let message = $state('');
   let failed = $state(false);
@@ -94,6 +112,9 @@
   let conflict = $state<User | null>(null);
   let pending = $state<Pending | null>(null);
   let removing = $state<DeletionFootprint | null>(null);
+  let deleteButton = $state<HTMLButtonElement>();
+  let passwordButton = $state<HTMLButtonElement>();
+  let regenerateButton = $state<HTMLButtonElement>();
   let operation = randomUUID();
 
   let mode = $state<'new' | 'existing'>('new');
@@ -119,18 +140,18 @@
   let dropping = $state(false);
   let currentPassword = $state('');
   let changing = $state(false);
-  let changeButton = $state<HTMLButtonElement>();
   let settings = $state<UserSettings | null>(null);
   let regenerating = $state(false);
   let rebuild = $state(true);
-  let regenerateButton = $state<HTMLButtonElement>();
-  let ghosts = $state(false);
-  let stravaMethod = $state('paid');
-  let garminPhotos = $state(false);
-  let garminDevice = $state(false);
-  let intervalsUpload = $state(true);
-  let kondisUpload = $state(true);
-  let bridgeFolder = $state('');
+  let prefs = $state<Preferences>({
+    ghosts: false,
+    stravaMethod: 'paid',
+    garminPhotos: false,
+    garminDevice: false,
+    intervalsUpload: true,
+    kondisUpload: true,
+    bridgeFolder: '',
+  });
 
   let search = $state('');
   let page = $state(0);
@@ -258,9 +279,7 @@
       });
   });
 
-  const name = (r: User) => `${r.first_name} ${r.last_name}`.trim();
-  const label = (r: User) => name(r) || r.username;
-
+  const activities = $derived(path === '/' || path === '/activities' || path.startsWith('/activities/'));
   const pages = $derived(Math.max(1, Math.ceil(filtered.length / pageSize)));
 
   const pageTitle = $derived(
@@ -286,12 +305,12 @@
                       ? label(selected)
                       : manage
                         ? t('users')
-                        : path === '/' || path === '/activities' || path.startsWith('/activities/')
+                        : activities
                           ? t('activities')
                           : path === '/profile-data/local'
                             ? t('import_local_files')
                             : path === '/profile-data'
-                              ? 'Import / Export'
+                              ? t('import_export')
                               : path === '/zwift'
                                 ? t('zwift_connection')
                                 : path === '/integrations'
@@ -301,33 +320,14 @@
                                     : path === '/climbs'
                                       ? t('climbs')
                                       : apps
-                                        ? t('apps')
-                                        : (setup ?? t('profile')),
+                                        ? t('apps_breadcrumb')
+                                        : setup,
   );
 
-  const title = $derived(choosing ? t('choose_your_password') : pageTitle);
+  const profile = $derived(pageTitle === undefined);
+  const title = $derived(choosing ? t('choose_your_password') : (pageTitle ?? t('profile')));
 
-  const initials = (r: User) => `${r.first_name.charAt(0)}${r.last_name.charAt(0)}`.toUpperCase();
   const time = (value: number) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-  const steps = [
-    { unit: 'minute', ms: 60_000, below: 60 },
-    { unit: 'hour', ms: 3_600_000, below: 24 },
-    { unit: 'day', ms: 86_400_000, below: 30 },
-    { unit: 'month', ms: 2_629_800_000, below: 12 },
-  ] as const;
-  const year = { unit: 'year', ms: 31_557_600_000 } as const;
-  const ago = (value: number, now = Date.now()) => {
-    const elapsed = Math.max(0, now - value);
-
-    if (elapsed < 60_000) {
-      return t('user_just_now');
-    }
-    const step = steps.find(({ ms, below }) => elapsed / ms < below) ?? year;
-
-    return relative.format(-Math.floor(elapsed / step.ms), step.unit);
-  };
-  const stamp = (value: number) => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const stale = (value: number | null | undefined) => !value || Date.now() - value > 30 * 86_400_000;
   const errors = (scope: string, field: string) => (errorScope === scope ? (fieldErrors[field] ?? []) : []);
 
@@ -371,15 +371,12 @@
       }
 
       if (response.status === 401 && user) {
-        user = null;
-        avatar = undefined;
-        avatar = undefined;
-        go('/sign-in');
+        signedOut();
         await api(ignored, '/api/setup');
         throw new Error(t('session_expired_notice'));
       }
 
-      throw new Error(fields.message || t('request_failed'));
+      throw new RequestError(fields.message || t('request_failed'), response.status);
     }
 
     if (method !== 'GET') {
@@ -433,12 +430,7 @@
       await work();
     } catch (error) {
       failed = true;
-      message =
-        suppressConnectionError && error instanceof ConnectionError
-          ? ''
-          : error instanceof Error
-            ? error.message
-            : t('request_failed');
+      message = suppressConnectionError && error instanceof ConnectionError ? '' : errorText(error);
     } finally {
       busy = false;
       await loadDestination();
@@ -455,11 +447,15 @@
       handoff = null;
     }
 
+    if (!selectedId) {
+      removing = null;
+    }
+
     if (!user || choosing) {
       return;
     }
 
-    if (title === 'Profile' || avatar === undefined) {
+    if (profile || avatar === undefined) {
       await loadProfile();
     }
 
@@ -514,6 +510,28 @@
     done(allowed ? t('zwift_updates_allowed') : t('zwift_updates_held'));
   }
 
+  async function saveWorld() {
+    if (!worldSetting) {
+      return;
+    }
+    const setting = worldSetting;
+    const fields = setting.fields.map((f) => ({ ...f, value: worldValues[f.name] ?? f.value }));
+    const changed = setting.fields.filter((f) => worldValues[f.name] !== f.value);
+    const result = await api(savedWorldSettingResponse, '/api/manage/settings', 'PATCH', {
+      id: setting.id,
+      revision: setting.revision,
+      operation,
+      values: { ...setting.overrides, ...Object.fromEntries(changed.map((f) => [f.name, worldValues[f.name]])) },
+    });
+    const saved = { ...setting, ...result, fields };
+    worldSettings = worldSettings.map((item) => (item.id === saved.id ? saved : item));
+
+    if (worldSetting.id === saved.id) {
+      worldSetting = saved;
+    }
+    done(t('worlds_saved'));
+  }
+
   function saveSegmentJerseys() {
     const enabled = segmentJerseys === true;
 
@@ -547,33 +565,10 @@
       backupOperation = randomUUID();
       backupMessage = result.state === 'done' ? t('backup_success', { value1: result.name }) : t('backup_failure');
     } catch (error) {
-      backupMessage = error instanceof Error ? error.message : t('backup_request_failed');
+      backupMessage = errorText(error);
     } finally {
       backingUp = false;
     }
-  }
-
-  function preferences(body: UserSettings) {
-    return {
-      ghosts: Boolean(body.overrides['ghosts.enabled'] ?? body.defaults.ghosts.enabled),
-      stravaMethod: String(body.overrides['uploads.strava.method'] ?? body.defaults.uploads.strava.method),
-      garminPhotos: Boolean(
-        body.overrides['uploads.garmin.photos.enabled'] ?? body.defaults.uploads.garmin.photos.enabled,
-      ),
-      garminDevice: Boolean(
-        body.overrides['uploads.garmin.device.enabled'] ?? body.defaults.uploads.garmin.device.enabled,
-      ),
-      intervalsUpload: Boolean(body.overrides['uploads.intervals.enabled'] ?? body.defaults.uploads.intervals.enabled),
-      kondisUpload: Boolean(body.overrides['uploads.kondis.enabled'] ?? body.defaults.uploads.kondis.enabled),
-      bridgeFolder: String(
-        body.overrides['workouts.trainingpeaks.bridgeFolder'] ?? body.defaults.workouts.trainingpeaks.bridgeFolder,
-      ),
-    };
-  }
-
-  function applySettings(body: UserSettings) {
-    ({ ghosts, stravaMethod, garminPhotos, garminDevice, intervalsUpload, kondisUpload, bridgeFolder } =
-      preferences(body));
   }
 
   async function saveSettings() {
@@ -588,11 +583,11 @@
       try {
         await saveSettings();
       } catch (error) {
-        ghosts = !ghosts;
+        prefs.ghosts = !prefs.ghosts;
         throw error;
       }
 
-      done(ghosts ? t('ghosts_turned_on') : t('ghosts_turned_off'));
+      done(prefs.ghosts ? t('ghosts_turned_on') : t('ghosts_turned_off'));
     }, 'settings');
   }
 
@@ -667,7 +662,7 @@
   async function loadSettings() {
     const loaded = await api(userSettingsSchema, '/api/me/settings');
     settings = loaded;
-    applySettings(loaded);
+    prefs = preferences(loaded);
   }
 
   function select() {
@@ -717,13 +712,13 @@
       operation,
       overrides: {
         ...current.overrides,
-        'ghosts.enabled': ghosts,
-        'uploads.strava.method': stravaMethod,
-        'uploads.garmin.photos.enabled': garminPhotos,
-        'uploads.garmin.device.enabled': garminDevice,
-        'uploads.intervals.enabled': intervalsUpload,
-        'uploads.kondis.enabled': kondisUpload,
-        'workouts.trainingpeaks.bridgeFolder': bridgeFolder,
+        'ghosts.enabled': prefs.ghosts,
+        'uploads.strava.method': prefs.stravaMethod,
+        'uploads.garmin.photos.enabled': prefs.garminPhotos,
+        'uploads.garmin.device.enabled': prefs.garminDevice,
+        'uploads.intervals.enabled': prefs.intervalsUpload,
+        'uploads.kondis.enabled': prefs.kondisUpload,
+        'workouts.trainingpeaks.bridgeFolder': prefs.bridgeFolder,
       },
     };
   }
@@ -743,10 +738,16 @@
     }
   }
 
-  async function signIn() {
-    if (!complete && mode === 'new' && password !== confirmPassword) {
+  function requireMatch(chosen: string, confirmation: string) {
+    if (chosen !== confirmation) {
       fieldErrors = { confirm: [t('password_mismatch')] };
       throw new Error(t('form_validation_error'));
+    }
+  }
+
+  async function signIn() {
+    if (!complete && mode === 'new') {
+      requireMatch(password, confirmPassword);
     }
 
     const body = complete
@@ -777,13 +778,20 @@
     await enter();
   }
 
+  function signedOut() {
+    user = null;
+    users = [];
+    avatar = undefined;
+    changing = false;
+    removing = null;
+    go('/sign-in');
+  }
+
   async function signOut() {
     oneTimePassword = '';
     await api(ignored, '/api/session', 'DELETE', {});
     await api(ignored, '/api/setup');
-    user = null;
-    users = [];
-    go('/sign-in');
+    signedOut();
   }
 
   type UserAction = 'disable' | 'enable' | 'role' | 'revoke-sessions' | 'password' | 'one-time-password';
@@ -833,6 +841,7 @@
         detail: t('sign_out_detail', { value1: who, value2: progress }),
         label: t('set_password'),
         destructive: false,
+        scope: 'password',
       },
       'one-time-password': {
         title: t('one_time_password_reset_confirm', { value1: who }),
@@ -850,9 +859,8 @@
       return;
     }
 
-    if (action === 'password' && targetPassword !== targetConfirm) {
-      fieldErrors = { confirm: [t('password_mismatch')] };
-      throw new Error(t('form_validation_error'));
+    if (action === 'password') {
+      requireMatch(targetPassword, targetConfirm);
     }
 
     const result = await api(
@@ -909,9 +917,8 @@
   async function create() {
     const oneTime = newMethod === 'one-time';
 
-    if (!oneTime && newPassword !== newConfirm) {
-      fieldErrors = { confirm: [t('password_mismatch')] };
-      throw new Error(t('form_validation_error'));
+    if (!oneTime) {
+      requireMatch(newPassword, newConfirm);
     }
 
     const names = { username: newLogin, first_name: newFirst, last_name: newLast };
@@ -940,10 +947,7 @@
       return;
     }
 
-    if (password !== confirmPassword) {
-      fieldErrors = { confirm: [t('password_mismatch')] };
-      throw new Error(t('form_validation_error'));
-    }
+    requireMatch(password, confirmPassword);
     const login = user.username;
 
     try {
@@ -981,33 +985,21 @@
   function closePassword() {
     changing = false;
     message = '';
-    changeButton?.focus();
   }
 
   async function changePassword() {
-    if (password !== confirmPassword) {
-      fieldErrors = { confirm: [t('password_mismatch')] };
-      throw new Error(t('form_validation_error'));
-    }
+    requireMatch(password, confirmPassword);
 
     await api(ignored, '/api/me/password', 'POST', {
       ...(!administrator && { current_password: currentPassword }),
       password,
     });
     await api(ignored, '/api/setup');
-    changing = false;
-    user = null;
-    avatar = undefined;
+    signedOut();
     currentPassword = '';
     password = '';
     confirmPassword = '';
-    go('/sign-in');
     done(t('password_changed_notice'));
-  }
-
-  function closeRegenerate() {
-    regenerating = false;
-    regenerateButton?.focus();
   }
 
   async function regenerate() {
@@ -1016,35 +1008,13 @@
     done(rebuild ? t('regenerating_power_curves') : t('power_curves_deleted_notice'));
   }
 
-  function focusFirst(node: HTMLElement) {
-    node.querySelector('input')?.focus();
-  }
+  async function reloadBots() {
+    const body = await api(outcomeResponse, '/api/manage/server/reload-bots', 'POST', { operation });
 
-  type ServerAction = 'reload-bots';
-
-  function serverOperation(
-    action: ServerAction,
-    label: string,
-    detail: string,
-    finished: string,
-    destructive: boolean,
-  ) {
-    pending = {
-      title: t('operation_confirm', { value1: label }),
-      detail,
-      label,
-      destructive,
-      confirm: async () => {
-        const body = await api(outcomeResponse, `/api/manage/server/${action}`, 'POST', {
-          operation,
-        });
-
-        if (!body.ok) {
-          throw new Error(body.message ?? t('operation_failed'));
-        }
-        done(body.message ?? finished);
-      },
-    };
+    if (!body.ok) {
+      throw new Error(body.message ?? t('operation_failed'));
+    }
+    done(body.message ?? t('bots_reloaded'));
   }
 
   async function sendBots() {
@@ -1066,9 +1036,6 @@
   }
 
   onMount(() => {
-    const slowTimer = window.setTimeout(() => {
-      slowLoading = true;
-    }, 400);
     const pop = () => {
       void navigate(location.pathname);
     };
@@ -1096,7 +1063,7 @@
             try {
               user = (await api(signedInResponse, '/api/me')).user;
             } catch (error) {
-              if (error instanceof ConnectionError) {
+              if (!(error instanceof RequestError) || error.status !== 401) {
                 throw error;
               }
 
@@ -1142,31 +1109,16 @@
 
     return () => {
       alive = false;
-      clearTimeout(slowTimer);
       unsubscribe();
       window.removeEventListener('popstate', pop);
     };
   });
 </script>
 
-<svelte:window
-  onkeydown={(e) => {
-    if (e.key !== 'Escape' || busy) return;
-
-    if (pending) pending = null;
-    else if (removing) removing = null;
-    else if (changing) closePassword();
-    else if (regenerating) closeRegenerate();
-  }}
-/>
-
 {#snippet link(href: string, label: string, current: boolean)}<a
     {href}
     aria-current={current ? 'page' : undefined}
-    onclick={(e) => {
-      e.preventDefault();
-      void navigate(href);
-    }}>{label}</a
+    onclick={(e) => follow(e, href, navigate)}>{label}</a
   >{/snippet}
 
 {#snippet chips(r: User, listed = false)}
@@ -1211,24 +1163,24 @@
       />
     </div>
     <nav class="menu" aria-label={t('main')}>
-      {@render link('/activities', 'Activities', title === 'Activities')}
-      {@render link('/profile', 'Profile', !manage && title === 'Profile')}
-      {@render link('/climbs', 'Climbs', title === 'Climbs')}
-      {@render link('/integrations', 'Integrations', path === '/integrations')}
-      {@render link('/settings', 'Settings', path === '/settings')}
-      {@render link('/apps', 'Apps', apps || installing || companion)}
+      {@render link('/activities', t('activities'), activities)}
+      {@render link('/profile', t('profile'), profile)}
+      {@render link('/climbs', t('climbs'), path === '/climbs')}
+      {@render link('/integrations', t('integrations'), path === '/integrations')}
+      {@render link('/settings', t('settings'), path === '/settings')}
+      {@render link('/apps', t('apps_breadcrumb'), apps || installing || companion)}
       {#if administrator}
         <p class="group">{t('manage')}</p>
         {@render link(
           '/manage',
-          'Users',
+          t('users'),
           manage && path !== '/manage/server' && path !== '/manage/access' && !androidApps.includes(path),
         )}
         {#if access?.configured}
           {@render link('/manage/access', t('launcher_access'), path === '/manage/access')}
         {/if}
         {@render link('/manage/android', t('android_apps'), androidApps.includes(path))}
-        {@render link('/manage/server', 'Server', path === '/manage/server')}
+        {@render link('/manage/server', t('server'), path === '/manage/server')}
       {/if}
     </nav>
     <button class="sign-out" disabled={busy} onclick={() => run(signOut)}>{t('sign_out')}</button>
@@ -1237,16 +1189,13 @@
 
 <svelte:head><title>{loading ? t('zluggish') : t('document_title', { value1: title })}</title></svelte:head>
 
-{#if loading && slowLoading && !$connection.unavailable}
-  <div class="slow-loading" role="status">
-    <p>{t('loading_taking_longer')}</p>
-    <button type="button" onclick={() => location.reload()}>{t('reload_this_page')}</button>
-  </div>
+{#if loading && !$connection.unavailable}
+  <div class="slow-loading"><SlowLoading /></div>
 {/if}
 <div class="app" class:initializing={loading && !$connection.unavailable}>
   <Layout
     {title}
-    heading={!loading && (!user || choosing) && title !== 'Profile' && title !== 'Activities'}
+    heading={!loading && (!user || choosing)}
     page={manage ? 'manage' : 'account'}
     back={loading ? undefined : back}
     crumb={loading ? undefined : crumb}
@@ -1276,7 +1225,7 @@
         {message}
       </p>{/if}
 
-    {#if loading}<span class="loading-status" role="status">{t('loading')}</span>
+    {#if loading}<span class="visually-hidden" role="status">{t('loading')}</span>
     {:else if !user}
       {#if path === '/setup' && complete}
         <section class="panel narrow">
@@ -1359,7 +1308,7 @@
                 <option value={null} disabled>{t('user_select_placeholder')}</option>
                 {#each setupUsers as r (r.player_id)}
                   <option value={r.player_id} disabled={!r.enabled || !r.has_password}>
-                    {`${r.first_name} ${r.last_name}`.trim() || r.username} (#{r.player_id}, {r.username}){!r.enabled
+                    {label(r)} (#{r.player_id}, {r.username}){!r.enabled
                       ? ` · ${t('user_disabled_status')}`
                       : !r.has_password
                         ? t('user_password_missing_suffix')
@@ -1389,7 +1338,7 @@
             {/if}
             <TextField
               id="sign-in-password"
-              label={!complete && mode === 'existing' ? 'User’s password' : 'Password'}
+              label={!complete && mode === 'existing' ? t('setup_user_password') : t('password')}
               password
               bind:value={password}
               autocomplete={complete || mode === 'existing' ? 'current-password' : 'new-password'}
@@ -1559,14 +1508,15 @@
               <div class="actions">
                 <button
                   disabled={busy}
-                  onclick={() =>
-                    serverOperation(
-                      'reload-bots',
-                      'Reload bots',
-                      'Bots restart with the current world settings.',
-                      'Bots reloaded.',
-                      false,
-                    )}>{t('reload_bots')}</button
+                  onclick={() => {
+                    pending = {
+                      title: t('operation_confirm', { value1: t('reload_bots') }),
+                      detail: t('bots_reload_hint'),
+                      label: t('reload_bots'),
+                      destructive: false,
+                      confirm: reloadBots,
+                    };
+                  }}>{t('reload_bots')}</button
                 >
               </div>
             </section>
@@ -1631,27 +1581,15 @@
                 class="inset"
                 onsubmit={(e) => {
                   e.preventDefault();
-                  void run(async () => {
-                    const result = await api(savedWorldSettingResponse, '/api/manage/settings', 'PATCH', {
-                      id: worldSetting!.id,
-                      revision: worldSetting!.revision,
-                      operation,
-                      values: worldValues,
-                    });
-                    worldSetting = { ...worldSetting!, ...result };
-                    done('World settings saved. Reload bots to apply them.');
-                  }, 'world');
+                  void run(saveWorld, 'world');
                 }}
               >
                 <div class="grid">
-                  {#each worldSetting.fields as { name: field, kind, value } (field)}
+                  {#each worldSetting.fields as { name: field, kind } (field)}
                     {#if kind === 'boolean'}<label class="check"
                         ><input
                           type="checkbox"
-                          checked={value === true}
-                          onchange={(e) => {
-                            worldValues[field] = e.currentTarget.checked;
-                          }}
+                          bind:checked={() => worldValues[field] === true, (v) => (worldValues[field] = v)}
                         />
                         {field}</label
                       >
@@ -1660,11 +1598,7 @@
                           id={`world-${field}`}
                           type={kind === 'number' ? 'number' : 'text'}
                           step="any"
-                          {value}
-                          onchange={(e) => {
-                            worldValues[field] =
-                              kind === 'number' ? e.currentTarget.valueAsNumber : e.currentTarget.value;
-                          }}
+                          bind:value={worldValues[field]}
                         />
                       </div>{/if}
                   {/each}
@@ -1709,7 +1643,7 @@
                     });
                     event = null;
                     events = (await api(eventsResponse, '/api/manage/events')).events;
-                    done('Event saved.');
+                    done(t('event_saved'));
                   }, 'event');
                 }}
               >
@@ -1731,9 +1665,9 @@
                     onclick={() => {
                       const target = event!;
                       pending = {
-                        title: `Delete ${target.name}?`,
-                        detail: 'Invited users lose the event. This cannot be undone.',
-                        label: 'Delete event',
+                        title: t('user_delete_confirm', { value1: target.name }),
+                        detail: t('event_delete_warning'),
+                        label: t('delete_event'),
                         destructive: true,
                         confirm: async () => {
                           await api(ignored, `/api/manage/events/${target.id}`, 'DELETE', {
@@ -1742,7 +1676,7 @@
                           });
                           event = null;
                           events = (await api(eventsResponse, '/api/manage/events')).events;
-                          done('Event deleted.');
+                          done(t('event_deleted'));
                         },
                       };
                     }}>{t('delete_event')}</button
@@ -1842,10 +1776,7 @@
         {:else if selectedId}
           {#if selected}
             <section class="panel summary" aria-label={t('account')}>
-              <Avatar
-                initials={initials(selected)}
-                photo={selected.avatar ? `/api/manage/users/${selected.player_id}/avatar?v=${selected.avatar}` : null}
-              />
+              <Avatar initials={initials(selected)} photo={photo(selected)} />
               <div>
                 <p class="login">{name(selected)}</p>
                 <p>{selected.username}</p>
@@ -2040,11 +1971,14 @@
             {#if selected.player_id !== user.player_id}
               <section class="panel delete-user" aria-labelledby="delete-user-heading">
                 <div>
-                  <h2 id="delete-user-heading">{t('user_delete_heading')}</h2>
+                  <h2 id="delete-user-heading">{t('user_delete_action')}</h2>
                   <p class="muted">{t('user_delete_hint')}</p>
                 </div>
-                <button class="danger" disabled={busy} onclick={() => run(openDelete, 'delete')}
-                  >{t('user_delete_action')}</button
+                <button
+                  class="danger"
+                  bind:this={deleteButton}
+                  disabled={busy}
+                  onclick={() => run(openDelete, 'delete')}>{t('user_delete_action')}</button
                 >
               </section>
             {/if}
@@ -2081,17 +2015,12 @@
                   class="user"
                   href={`/manage/users/${r.player_id}`}
                   onclick={(e) => {
-                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    if (!plainClick(e)) return;
                     e.preventDefault();
                     void run(() => openUser(r));
                   }}
                   ><span class="identity"
-                    ><UserRow
-                      initials={initials(r)}
-                      photo={r.avatar !== null ? `/api/manage/users/${r.player_id}/avatar?v=${r.avatar}` : null}
-                      name={label(r)}
-                      detail={r.username}
-                    /></span
+                    ><UserRow initials={initials(r)} photo={photo(r)} name={label(r)} detail={r.username} /></span
                   ><span class="facts">{@render chips(r, true)}</span>{#if r.last_login !== undefined}{@render recency(
                       r,
                     )}{/if}<span class="num muted id">#{r.player_id}</span><svg
@@ -2121,8 +2050,8 @@
               user = (await api(signedInResponse, '/api/me')).user;
             }}
           />{/key}
-      {:else if path === '/' || path === '/activities' || path.startsWith('/activities/')}
-        <Activities {path} {api} {go} />
+      {:else if activities}
+        <Activities {path} {api} {go} {navigate} />
       {:else if path === '/climbs'}
         <Climbs {api} />
       {:else if apps}
@@ -2133,7 +2062,6 @@
         <Install
           {api}
           {path}
-          {navigate}
           confirm={(confirmation) => {
             pending = confirmation;
           }}
@@ -2145,7 +2073,7 @@
           <section class="panel narrow ghosts" aria-labelledby="ghosts-title">
             <h2 id="ghosts-title">{t('ghosts')}</h2>
             <label class="check"
-              ><input type="checkbox" bind:checked={ghosts} disabled={busy} onchange={saveGhosts} />
+              ><input type="checkbox" bind:checked={prefs.ghosts} disabled={busy} onchange={saveGhosts} />
               {t('ride_with_ghosts')}</label
             >
             <p class="muted">
@@ -2169,17 +2097,7 @@
         {/if}
       {:else if path === '/integrations'}
         {#if settings}
-          <Connections
-            {api}
-            bind:stravaMethod
-            bind:garminPhotos
-            bind:garminDevice
-            bind:intervalsUpload
-            bind:kondisUpload
-            bind:bridgeFolder
-            saved={preferences(settings)}
-            save={saveSettings}
-          />
+          <Connections {api} bind:prefs saved={preferences(settings)} save={saveSettings} />
         {/if}
       {:else}
         <form
@@ -2197,7 +2115,7 @@
                   birthday,
                 }),
               );
-              done('Profile saved. Restart Zwift for the changes to take effect.');
+              done(t('profile_saved_restart_hint'));
             }, 'profile');
           }}
         >
@@ -2206,7 +2124,7 @@
               type="button"
               class="portrait"
               class:dropping
-              aria-label={profileAvatar ? 'Change avatar' : 'Choose an avatar'}
+              aria-label={profileAvatar ? t('avatar_change_action') : t('avatar_select_action')}
               disabled={busy}
               onclick={() => avatarInput?.click()}
               ondragover={(e) => {
@@ -2235,7 +2153,7 @@
                     void run(async () => {
                       profileAvatar = (await api(avatarResponse, `${profileBase}/avatar`, 'DELETE')).avatar;
                       if (!profileId) avatar = profileAvatar;
-                      done('Restart Zwift for the changes to take effect.');
+                      done(t('profile_restart_hint'));
                     })}>{t('remove')}</button
                 >{/if}
             </div>
@@ -2288,7 +2206,7 @@
           />
           <div class="actions">
             <button class="primary" disabled={busy}>{t('save_profile')}</button>
-            {#if !profileId}<button type="button" bind:this={changeButton} disabled={busy} onclick={openPassword}
+            {#if !profileId}<button type="button" bind:this={passwordButton} disabled={busy} onclick={openPassword}
                 >{t('change_password')}</button
               >{/if}
             {#if profileId}<button type="button" onclick={() => navigate(`/manage/users/${profileId}`)}
@@ -2307,138 +2225,132 @@
 </div>
 
 {#if changing && user}
-  <div class="scrim">
-    <div
-      class="dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="password-title"
-      aria-describedby="password-detail"
-      use:focusFirst
+  <Modal
+    role="dialog"
+    labelledby="password-title"
+    describedby="password-detail"
+    {busy}
+    opener={passwordButton}
+    oncancel={closePassword}
+  >
+    <h2 id="password-title">{t('change_password')}</h2>
+    <p id="password-detail" class="muted">{t('password_sign_out_warning')}</p>
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        void run(changePassword, 'password');
+      }}
     >
-      <h2 id="password-title">{t('change_password')}</h2>
-      <p id="password-detail" class="muted">{t('password_sign_out_warning')}</p>
-      <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          void run(changePassword, 'password');
-        }}
-      >
-        {#if message && failed}<p class="notice failed" role="alert">{message}</p>{/if}
-        {#if !administrator}
-          <TextField
-            id="own-current"
-            label={t('current_password')}
-            password
-            bind:value={currentPassword}
-            autocomplete="current-password"
-            required
-            errors={errors('password', 'current_password')}
-          />
-        {/if}
+      {#if message && failed}<p class="notice failed" role="alert">{message}</p>{/if}
+      {#if !administrator}
         <TextField
-          id="own-new"
-          label={t('new_password')}
+          id="own-current"
+          label={t('current_password')}
           password
-          bind:value={password}
-          autocomplete="new-password"
+          bind:value={currentPassword}
+          autocomplete="current-password"
           required
-          errors={errors('password', 'password')}
+          errors={errors('password', 'current_password')}
         />
-        <TextField
-          id="own-confirm"
-          label={t('confirm_new_password')}
-          password
-          bind:value={confirmPassword}
-          autocomplete="new-password"
-          required
-          errors={errors('password', 'confirm')}
-        />
-        <div class="actions">
-          <button type="button" disabled={busy} onclick={closePassword}>{t('cancel')}</button>
-          <button class="primary" disabled={busy}>{t('change_password')}</button>
-        </div>
-      </form>
-    </div>
-  </div>
+      {/if}
+      <TextField
+        id="own-new"
+        label={t('new_password')}
+        password
+        bind:value={password}
+        autocomplete="new-password"
+        required
+        errors={errors('password', 'password')}
+      />
+      <TextField
+        id="own-confirm"
+        label={t('confirm_new_password')}
+        password
+        bind:value={confirmPassword}
+        autocomplete="new-password"
+        required
+        errors={errors('password', 'confirm')}
+      />
+      <div class="actions">
+        <button type="button" disabled={busy} onclick={closePassword}>{t('cancel')}</button>
+        <button class="primary" disabled={busy}>{t('change_password')}</button>
+      </div>
+    </form>
+  </Modal>
 {/if}
 
 {#if regenerating}
-  <div class="scrim">
-    <div
-      class="dialog"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="curves-dialog-title"
-      aria-describedby="curves-dialog-detail"
-    >
-      <h2 id="curves-dialog-title">{t('power_curves_rebuild_confirm')}</h2>
-      <p id="curves-dialog-detail">
-        {#if rebuild}
-          {t('power_curves_rebuild_description')}
-        {:else}
-          {t('power_curves_delete_warning')}
-        {/if}
-      </p>
-      <label class="check"><input type="checkbox" bind:checked={rebuild} /> {t('power_curves_rebuild_source')}</label>
-      <div class="actions">
-        <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
-        <button autofocus disabled={busy} onclick={closeRegenerate}>{t('cancel')}</button>
-        <button class="danger" disabled={busy} onclick={() => run(regenerate)}
-          >{rebuild ? t('regenerate_power_curves') : t('delete_power_curves')}</button
-        >
-      </div>
+  <Modal
+    role="alertdialog"
+    labelledby="curves-dialog-title"
+    describedby="curves-dialog-detail"
+    {busy}
+    opener={regenerateButton}
+    oncancel={() => (regenerating = false)}
+  >
+    <h2 id="curves-dialog-title">{t('power_curves_rebuild_confirm')}</h2>
+    <p id="curves-dialog-detail">
+      {#if rebuild}
+        {t('power_curves_rebuild_description')}
+      {:else}
+        {t('power_curves_delete_warning')}
+      {/if}
+    </p>
+    <label class="check"><input type="checkbox" bind:checked={rebuild} /> {t('power_curves_rebuild_source')}</label>
+    <div class="actions">
+      <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
+      <button autofocus disabled={busy} onclick={() => (regenerating = false)}>{t('cancel')}</button>
+      <button class="danger" disabled={busy} onclick={() => run(regenerate)}
+        >{rebuild ? t('regenerate_power_curves') : t('delete_power_curves')}</button
+      >
     </div>
-  </div>
+  </Modal>
 {/if}
 
 {#if removing && selected}
   {@const target = selected}
-  <div class="scrim">
-    <DeleteUser
-      who={target}
-      name={label(target)}
-      initials={initials(target)}
-      photo={target.avatar !== null ? `/api/manage/users/${target.player_id}/avatar?v=${target.avatar}` : null}
-      footprint={removing}
-      {busy}
-      error={failed && errorScope === 'delete' ? message : ''}
-      onconfirm={(username) => run(() => removeUser(username), 'delete')}
-      oncancel={() => (removing = null)}
-      ondisable={() => {
-        removing = null;
-        ask('disable');
-      }}
-    />
-  </div>
+  <DeleteUser
+    who={target}
+    name={label(target)}
+    initials={initials(target)}
+    photo={photo(target)}
+    footprint={removing}
+    {busy}
+    opener={deleteButton}
+    error={failed && errorScope === 'delete' ? message : ''}
+    onconfirm={(username) => run(() => removeUser(username), 'delete')}
+    oncancel={() => (removing = null)}
+    ondisable={() => {
+      removing = null;
+      ask('disable');
+    }}
+  />
 {/if}
 
 {#if pending}
-  <div class="scrim">
-    <div
-      class="dialog"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="dialog-title"
-      aria-describedby="dialog-detail"
-    >
-      <h2 id="dialog-title">{pending.title}</h2>
-      <p id="dialog-detail">{pending.detail}</p>
-      <div class="actions">
-        <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
-        <button autofocus disabled={busy} onclick={() => (pending = null)}>{t('cancel')}</button>
-        <button
-          class={pending.destructive ? 'danger' : 'primary'}
-          disabled={busy}
-          onclick={() => {
-            const chosen = pending!;
-            pending = null;
-            void run(chosen.confirm, chosen.label === 'Set password' ? 'password' : '');
-          }}>{pending.label}</button
-        >
-      </div>
+  <Modal
+    role="alertdialog"
+    labelledby="dialog-title"
+    describedby="dialog-detail"
+    {busy}
+    oncancel={() => (pending = null)}
+  >
+    <h2 id="dialog-title">{pending.title}</h2>
+    <p id="dialog-detail">{pending.detail}</p>
+    <div class="actions">
+      <!-- svelte-ignore a11y_autofocus (the safe choice takes focus when the dialog opens) -->
+      <button autofocus disabled={busy} onclick={() => (pending = null)}>{t('cancel')}</button>
+      <button
+        class={pending.destructive ? 'danger' : 'primary'}
+        disabled={busy}
+        onclick={() => {
+          const chosen = pending!;
+          pending = null;
+          void run(chosen.confirm, chosen.scope);
+        }}>{pending.label}</button
+      >
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
@@ -2450,17 +2362,8 @@
     inset: 0;
     display: grid;
     place-content: center;
-    justify-items: center;
-    gap: 1rem;
     padding: 1.5rem;
     text-align: center;
-  }
-  .loading-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
   .me {
     display: flex;
@@ -2540,14 +2443,6 @@
     text-decoration-color: #ff6b57;
   }
 
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
   .password-needed {
     outline: 2px solid var(--orange);
   }
@@ -2623,9 +2518,6 @@
   .chip.pending {
     border-color: rgb(226 86 12 / 0.8);
   }
-  .narrow {
-    max-width: 34rem;
-  }
 
   .photo {
     display: flex;
@@ -2683,15 +2575,6 @@
       align-items: flex-start;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .change {
-      transition: none;
-    }
-    .code span,
-    .recency .live::before {
-      animation: none;
-    }
-  }
   .inset {
     background: none;
     padding: 1rem 0 0;
@@ -2709,16 +2592,6 @@
   .lead {
     margin-top: 0;
   }
-  .muted {
-    color: var(--muted);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-  }
   .empty {
     color: var(--muted);
     padding: 1rem 0;
@@ -2731,13 +2604,6 @@
   }
   .actions button {
     margin: 0.75rem 0 0;
-  }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
   }
 
   .accepted {
@@ -2807,10 +2673,6 @@
   }
   .curves button {
     margin-top: 0.25rem;
-  }
-  .dialog label.check {
-    margin: 1rem 0 0.25rem;
-    cursor: pointer;
   }
   kbd {
     padding: 0.05rem 0.35rem;
@@ -3161,40 +3023,6 @@
   }
   .conflict p {
     margin-top: 0;
-  }
-
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    display: grid;
-    place-items: center;
-    padding: 1rem;
-    background: rgb(8 12 18 / 0.6);
-  }
-  .dialog {
-    width: min(30rem, 100%);
-    box-sizing: border-box;
-    padding: 1.25rem 1.25rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: rgb(36 47 62 / 0.97);
-    box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
-    animation: rise 160ms ease-out;
-  }
-  .dialog h2 {
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 1.125rem;
-  }
-  .dialog .actions {
-    justify-content: flex-end;
-  }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
   }
 
   @media (max-width: 500px) {

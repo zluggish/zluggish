@@ -16,8 +16,6 @@ export class Profiles {
 
   private readonly cache = new Map<number, PlayerProfile>();
 
-  private readonly versions = new Map<number, number>();
-
   constructor(
     readonly storage: string,
     private readonly db: DatabaseSync,
@@ -27,10 +25,6 @@ export class Profiles {
 
   folder(id: number) {
     return resolve(this.storage, String(id));
-  }
-
-  version(id: number) {
-    return this.versions.get(id) ?? 0;
   }
 
   get(id: number): PlayerProfile {
@@ -76,13 +70,12 @@ export class Profiles {
       return clone(PlayerProfileSchema, cached);
     }
     const profile = this.decode(id, this.documents.get(id, 'profile.bin'));
-    this.cache.set(id, profile);
+
+    if (!this.db.isTransaction) {
+      this.cache.set(id, profile);
+    }
 
     return clone(PlayerProfileSchema, profile);
-  }
-
-  load(id: number): Promise<PlayerProfile> {
-    return Promise.try(() => this.get(id));
   }
 
   exists(id: number) {
@@ -132,7 +125,6 @@ export class Profiles {
   }
 
   invalidate(id: number) {
-    this.versions.set(id, this.version(id) + 1);
     this.cache.delete(id);
   }
 }

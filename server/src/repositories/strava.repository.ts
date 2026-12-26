@@ -129,12 +129,7 @@ async function updateActivity(session: CookieSession, id: string, name: string, 
   let rank = 0;
 
   for (const photo of photos) {
-    const { uid, kind } = await uploadPhoto(
-      session,
-      new SessionRepository().unescapeHtml(token),
-      Number(athlete),
-      photo,
-    );
+    const { uid, kind } = await uploadPhoto(session, SessionRepository.unescapeHtml(token), Number(athlete), photo);
 
     data[`photos[${uid}][caption]`] = '';
     data[`photos[${uid}][rank]`] = String(rank++);
@@ -159,7 +154,7 @@ const progress = Schema.Array(
   }),
 );
 
-async function waitReady(session: CookieSession, upload: string, delay = 1000) {
+async function waitReady(session: CookieSession, upload: string) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const response = await session.request(`${site}/upload/progress.json?${new URLSearchParams({ 'ids[]': upload })}`);
 
@@ -173,7 +168,7 @@ async function waitReady(session: CookieSession, upload: string, delay = 1000) {
       throw new Error(t('upload_failed', { value1: item.workflow }));
     }
     await new Promise((done) => {
-      setTimeout(done, delay);
+      setTimeout(done, 1000);
     });
   }
 
@@ -225,16 +220,10 @@ export class StravaRepository {
     };
   }
 
-  async uploadPaid(
-    current: StravaToken,
-    fit: Uint8Array,
-    name: string,
-    save: (token: StravaToken) => void,
-    now = Date.now() / 1000,
-  ) {
+  async uploadPaid(current: StravaToken, fit: Uint8Array, name: string, save: (token: StravaToken) => void) {
     let token = current;
 
-    if (now > token.expiresAt) {
+    if (Date.now() / 1000 > token.expiresAt) {
       let result;
 
       try {
@@ -260,11 +249,11 @@ export class StravaRepository {
     const form = new FormData();
     form.set('data_type', 'fit');
     form.set('name', name);
-    form.set('file', new SessionRepository().binaryBlob(fit), 'activity.fit');
+    form.set('file', SessionRepository.binaryBlob(fit), 'activity.fit');
 
     const response = await fetch(`${site}/api/v3/uploads`, {
       method: 'POST',
-      headers: { Authorization: t('strava_bearer', { value1: token.access }) },
+      headers: { Authorization: `Bearer ${token.access}` },
       body: form,
       signal: AbortSignal.timeout(60_000),
     });
@@ -306,14 +295,14 @@ export class StravaRepository {
       if (name === undefined) {
         continue;
       }
-      const value = new SessionRepository().unescapeHtml(/value="([^"]*)"/.exec(tag)?.[1] ?? '');
+      const value = SessionRepository.unescapeHtml(/value="([^"]*)"/.exec(tag)?.[1] ?? '');
 
       if (/type="checkbox"/.test(tag)) {
         if (/\bchecked\b/.test(tag)) {
-          data[new SessionRepository().unescapeHtml(name)] = value || '1';
+          data[SessionRepository.unescapeHtml(name)] = value || '1';
         }
       } else {
-        data[new SessionRepository().unescapeHtml(name)] = value;
+        data[SessionRepository.unescapeHtml(name)] = value;
       }
     }
 
@@ -332,7 +321,7 @@ export class StravaRepository {
 
       const option = chosen ?? options[0];
 
-      data[new SessionRepository().unescapeHtml(name)] = new SessionRepository().unescapeHtml(
+      data[SessionRepository.unescapeHtml(name)] = SessionRepository.unescapeHtml(
         /value="([^"]*)"/.exec(option?.[1] ?? '')?.[1] ?? option?.[2] ?? '',
       );
     }
@@ -343,7 +332,7 @@ export class StravaRepository {
       if (name === undefined) {
         continue;
       }
-      data[new SessionRepository().unescapeHtml(name)] = new SessionRepository().unescapeHtml(
+      data[SessionRepository.unescapeHtml(name)] = SessionRepository.unescapeHtml(
         />([\s\S]*)<\/textarea>/.exec(tag)?.[1] ?? '',
       );
     }
@@ -357,17 +346,14 @@ export class StravaRepository {
     fit: Uint8Array,
     name: string,
     photos: ReadonlyArray<string> = [],
-    delay = 1000,
     save?: (cookie: string) => void,
   ) {
     const session = cookieSession(cookie);
-    let text: string;
+    const select = await session.request(selectUrl).catch(() => null);
+    const text = await select?.text().catch(() => null);
 
-    try {
-      const select = await session.request(selectUrl);
-      text = await select.text();
-    } catch {
-      throw new DeliveryRefusedError({ code: 'strava_session_unavailable' });
+    if (!select || typeof text !== 'string' || select.status === 429 || select.status >= 500) {
+      throw new DeliveryRefusedError({ code: 'strava_unavailable' });
     }
 
     if (!text.includes(marker)) {
@@ -375,7 +361,7 @@ export class StravaRepository {
     }
 
     try {
-      await this.sendFree(session, text, filename, fit, name, photos, delay);
+      await this.sendFree(session, text, filename, fit, name, photos);
     } finally {
       keepFresh(session, cookie, save);
     }
@@ -388,7 +374,6 @@ export class StravaRepository {
     fit: Uint8Array,
     name: string,
     photos: ReadonlyArray<string>,
-    delay: number,
   ) {
     const token =
       /<meta name="csrf-token" content="([^"]+)"/.exec(text)?.[1] ??
@@ -400,8 +385,8 @@ export class StravaRepository {
 
     const form = new FormData();
     form.set('_method', 'post');
-    form.set('authenticity_token', new SessionRepository().unescapeHtml(token));
-    form.set('files[]', new SessionRepository().binaryBlob(fit), filename);
+    form.set('authenticity_token', SessionRepository.unescapeHtml(token));
+    form.set('files[]', SessionRepository.binaryBlob(fit), filename);
 
     const response = await session.request(`${site}/upload/files`, {
       method: 'POST',
@@ -418,7 +403,7 @@ export class StravaRepository {
       if (upload.id === undefined) {
         continue;
       }
-      const item = await waitReady(session, String(upload.id), delay);
+      const item = await waitReady(session, String(upload.id));
       const id = item.activity?.id ?? item.id;
 
       if (id === undefined) {

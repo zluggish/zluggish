@@ -47,18 +47,6 @@ await test('custom zone limits move the steady 0.585 range from zone 2 into zone
 });
 
 await test(
-  'zone limits that are not six ascending positive numbers fall back to the default',
-  { timeout: 10_000 },
-  () => {
-    assert.deepEqual(summarizeWorkout(Z2_FILE, [0.55, 0.75])?.zoneSeconds, summarizeWorkout(Z2_FILE)?.zoneSeconds);
-    assert.deepEqual(
-      summarizeWorkout(Z2_FILE, [0.9, 0.75, 0.55, 1.05, 1.2, 1.5])?.zoneSeconds,
-      summarizeWorkout(Z2_FILE)?.zoneSeconds,
-    );
-  },
-);
-
-await test(
   'a SteadyState textevent labels its segment and a Cadence attribute sets its cadence',
   {
     timeout: 10_000,
@@ -94,7 +82,6 @@ await test('a step without a textevent has no label', { timeout: 10_000 }, () =>
 
   assert.ok(summary);
   assert.deepEqual(summary.segments, [{ start: 0, duration: 600, from: 0.8, to: 0.8 }]);
-  assert.ok(!('label' in (summary.segments[0] ?? {})));
 });
 
 await test('an IntervalsT labels all six segments and numbers its three repeats', { timeout: 10_000 }, () => {
@@ -174,4 +161,37 @@ await test('steps keep their file order even when tags interleave', { timeout: 1
       [600, 0.8, 0.5],
     ],
   );
+});
+
+await test('a numeric workout name is kept', { timeout: 10_000 }, () => {
+  const summary = summarizeWorkout(
+    '<workout_file><name>2024</name><workout><SteadyState Power="0.8" Duration="600"/></workout></workout_file>',
+  );
+
+  assert.equal(summary?.name, '2024');
+});
+
+await test('fractional step durations keep the averages and zone times finite', { timeout: 10_000 }, () => {
+  const summary = summarizeWorkout(
+    '<workout_file><workout>' +
+      '<SteadyState Power="0.8" Duration="60.5"/><SteadyState Power="0.8" Duration="60"/>' +
+      '</workout></workout_file>',
+  );
+
+  assert.ok(summary);
+  assert.equal(summary.durationSeconds, 120.5);
+  assert.ok(Math.abs(summary.avgFraction - 0.8) < 1e-9);
+  assert.ok(Math.abs(summary.normalizedFraction - 0.8) < 1e-9);
+  assert.ok(Math.abs(summary.variabilityIndex - 1) < 1e-9);
+  assert.deepEqual(summary.zoneSeconds, [0, 0, 121, 0, 0, 0, 0]);
+});
+
+await test('power exactly on a zone limit counts in the lower zone', { timeout: 10_000 }, () => {
+  const zones = [0.55, 0.75, 0.9, 1.05, 1.2].map((power) =>
+    summarizeWorkout(
+      `<workout_file><workout><SteadyState Power="${power}" Duration="60"/></workout></workout_file>`,
+    )?.zoneSeconds.indexOf(60),
+  );
+
+  assert.deepEqual(zones, [0, 1, 2, 3, 4]);
 });

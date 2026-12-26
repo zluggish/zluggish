@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { t } from '../lib/i18n/shared';
+  import { t } from '../lib/i18n/index';
   import { untrack } from 'svelte';
   import { requestJson } from '../lib/connection';
   import type { Snippet } from 'svelte';
   import { decode } from '../lib/api';
   import { savedFormResult } from '../lib/game-app';
   import type { GameForm, GamePageModel } from '../lib/game-app.dto';
-  import { safeNavigation, validation, values, visible } from '../lib/forms.js';
+  import { safeNavigation, validation, values } from '../lib/forms.js';
   import UserRow from './UserRow.svelte';
 
   let {
@@ -14,8 +14,8 @@
     csrf,
     locked,
     onpage,
-    onchange,
     onexpire,
+    onsessionchange,
     onfail,
     actions,
   }: {
@@ -23,27 +23,23 @@
     csrf: string;
     locked: boolean;
     onpage: (page: GamePageModel) => void;
-    onchange?: ((name: string, value: string) => void) | undefined;
     onexpire: () => void;
+    onsessionchange: () => void;
     onfail?: ((message: string) => void) | undefined;
     actions?: Snippet;
   } = $props();
 
   let draft = $state(untrack(() => values(model)));
-  let baseline = $state(untrack(() => values(model)));
   let touched = $state<Record<string, boolean>>({});
   let submitted = $state(false);
-  type Submission = { kind: 'idle' | 'submitting' } | { kind: 'success' | 'error'; message: string };
+  type Submission = { kind: 'idle' | 'submitting' } | { kind: 'error'; message: string };
   let submission = $state<Submission>({ kind: 'idle' });
   const pending = $derived(submission.kind === 'submitting');
   let serverErrors = $state<Record<string, Array<string>>>({});
   let form: HTMLFormElement;
   let controller: AbortController | undefined;
   let alive = true;
-  const dirty = $derived(model.fields.some((field) => draft[field.name] !== baseline[field.name]));
   const errors = $derived({ ...validation(model, draft), ...serverErrors });
-
-  const formState = $derived(submission.kind === 'idle' && dirty ? 'dirty' : submission.kind);
 
   $effect(() => {
     const leave = () => {
@@ -119,12 +115,10 @@
     }
 
     event.preventDefault();
-    const button = event.submitter instanceof HTMLButtonElement ? event.submitter : null;
-    const skip = button?.formNoValidate ?? false;
     submitted = true;
     serverErrors = {};
 
-    if (!skip && Object.keys(errors).length) {
+    if (Object.keys(errors).length) {
       fail(t('form_fields_hint'));
       queueMicrotask(focusError);
 
@@ -132,10 +126,6 @@
     }
 
     const body = new FormData(form);
-
-    if (button?.name) {
-      body.set(button.name, button.value);
-    }
     submission = { kind: 'submitting' };
     controller = new AbortController();
 
@@ -169,11 +159,9 @@
         return;
       }
 
+      submitted = false;
+      touched = {};
       clearSecrets();
-
-      if ('confirm_action' in draft) {
-        draft.confirm_action = false;
-      }
 
       if (result.redirectTo) {
         if (!safeNavigation(result.redirectTo)) {
@@ -181,9 +169,7 @@
         }
 
         if (['/login/', '/riders/switch/'].includes(model.action)) {
-          const channel = 'BroadcastChannel' in window ? new BroadcastChannel('zluggish-session-change') : undefined;
-          channel?.postMessage('changed');
-          channel?.close();
+          onsessionchange();
         }
 
         location.assign(result.redirectTo);
@@ -191,21 +177,9 @@
         return;
       }
 
-      const saved = result.data.page?.forms.find((item) => item.id === model.id);
-
-      if (saved) {
-        draft = values(saved);
-        baseline = values(saved);
-      } else {
-        baseline = { ...draft };
-      }
-
       if (result.data.page) {
         onpage(result.data.page);
       }
-      submission = { kind: 'success', message: result.message ?? t('saved') };
-      touched = {};
-      submitted = false;
     } catch {
       if (alive && !controller.signal.aborted) {
         fail(t('form_submit_error'));
@@ -218,16 +192,7 @@
   }
 </script>
 
-<form
-  id={`game-form-${model.id}`}
-  bind:this={form}
-  method="post"
-  action={model.action}
-  onsubmit={submit}
-  data-state={formState}
-  novalidate
->
-  {#if model.title}<h2>{model.title}</h2>{/if}
+<form id={`game-form-${model.id}`} bind:this={form} method="post" action={model.action} onsubmit={submit} novalidate>
   <input type="hidden" name="csrf_token" value={csrf} />
   {#if submission.kind === 'error' && !onfail}<p class="error" role="alert">{submission.message}</p>{/if}
   <fieldset disabled={(pending && !model.navigation) || locked}>
@@ -237,7 +202,7 @@
       {#if field.type === 'hidden'}
         <input type="hidden" name={field.name} value={String(draft[field.name] ?? '')} />
       {:else}
-        <div hidden={!visible(field, draft)}>
+        <div>
           <label for={id}>{field.label}</label>
           {#if field.type === 'select'}
             <select
@@ -250,7 +215,6 @@
               onchange={() => {
                 serverErrors = {};
                 clearMessage();
-                onchange?.(field.name, String(draft[field.name]));
               }}
             >
               {#each field.options ?? [] as option (option.value)}<option value={option.value}>{option.label}</option
@@ -277,10 +241,7 @@
               {id}
               name={field.name}
               bind:value={draft[field.name]}
-              placeholder={field.placeholder}
-              required={field.required && visible(field, draft)}
-              maxlength={field.maxLength}
-              pattern={field.pattern}
+              required={field.required}
               autocomplete={field.autocomplete}
               autofocus={field.autofocus}
               aria-invalid={!!error}
@@ -297,12 +258,7 @@
       {/if}
     {/each}
     {#each model.buttons as button (button.label)}
-      <button
-        type="submit"
-        class:primary={model.primary}
-        name={button.name}
-        value={button.value}
-        formnovalidate={button.skipValidation}
+      <button type="submit" class:primary={model.primary}
         >{#if model.user}<UserRow
             initials={model.user.initials}
             photo={model.user.photo}
@@ -314,15 +270,7 @@
     {/each}
     {@render actions?.()}
   </fieldset>
-  <p aria-live="polite">
-    {pending
-      ? t('submitting')
-      : submission.kind === 'success'
-        ? submission.message
-        : submission.kind === 'idle' && dirty && !model.transient
-          ? t('unsaved_changes')
-          : ''}
-  </p>
+  <p aria-live="polite">{pending ? t('submitting') : ''}</p>
 </form>
 
 <style>

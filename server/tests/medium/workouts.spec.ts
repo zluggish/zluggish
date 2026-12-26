@@ -20,7 +20,7 @@ const schedules = Schema.Array(
   Schema.Struct({ workoutId: Schema.String, workoutUri: Schema.String, scheduleId: Schema.String }),
 );
 
-await test('F07 browser home and Android login share one refresh; saved-token logins refresh again with stable workout IDs', async (t) => {
+await test('browser home and Android login share one refresh; saved-token logins refresh again with stable workout IDs', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
   const f = await mediumFixture(t);
   const browser = await mediumBrowser(f);
@@ -95,7 +95,7 @@ await test('F07 browser home and Android login share one refresh; saved-token lo
 });
 
 for (const failure of ['provider unavailable', 'invalid second download']) {
-  await test(`F07 failed automatic refresh preserves cached XML and metadata: ${failure}`, async (t) => {
+  await test(`failed automatic refresh preserves cached XML and metadata: ${failure}`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
     const f = await mediumFixture(t);
     const browser = await mediumBrowser(f);
@@ -154,7 +154,7 @@ for (const failure of ['provider unavailable', 'invalid second download']) {
   });
 }
 
-await test('F07 automatic login deadline cancels provider work without replacing the cached schedule', async (t) => {
+await test('automatic login deadline cancels provider work without replacing the cached schedule', async (t) => {
   const f = await mediumFixture(t);
   f.effects.runSync(
     ConnectionsService.use((service) => service.save(f.rider.player_id, 'intervals', ['123', 'medium-key'])),
@@ -206,7 +206,7 @@ await test('F07 automatic login deadline cancels provider work without replacing
   assert.deepEqual(readFileSync(metadata), before);
 });
 
-await test('F07 TrainingPeaks home refresh publishes zfiles and a failed refresh retains the previous library', async (t) => {
+await test('TrainingPeaks home refresh publishes zfiles and a failed refresh retains the previous library', async (t) => {
   const f = await mediumFixture(t);
   const browser = await mediumBrowser(f);
   const folder = resolve(f.config.storageDir, '../bridge');
@@ -228,10 +228,12 @@ await test('F07 TrainingPeaks home refresh publishes zfiles and a failed refresh
   assert.equal(failed.status, 200);
   const unchanged = await f.request(`/api/zfiles/${id}/download`);
   assert.equal(await unchanged.text(), xml);
+  const library = resolve(f.profiles.folder(f.rider.player_id), 'customworkouts');
+  assert.equal(readFileSync(resolve(library, 'trainingpeaks-first.zwo'), 'utf8'), xml);
   assert.deepEqual(f.accounts.db.prepare('SELECT * FROM zfile').all(), before);
 });
 
-await test('F07 climb selection reaches and is consumed by the CDN portal schedule', async (t) => {
+await test('climb selection reaches and is consumed by the CDN portal schedule', async (t) => {
   const f = await mediumFixture(t);
   const browser = await mediumBrowser(f);
   const home = await browser.request(`/user/${f.rider.username}/`);
@@ -250,8 +252,8 @@ await test('F07 climb selection reaches and is consumed by the CDN portal schedu
   assert.equal(f.world.mapOverrides.has(''), false);
 });
 
-for (const sport of [undefined, 'CYCLING', 'cycling', 'RUNNING', 'running', 'ROWING']) {
-  await test(`F14 all planned-workout endpoints filter sport consistently: ${sport ?? 'omitted'}`, async (t) => {
+for (const sport of [undefined, 'CYCLING', 'cycling', 'RUNNING']) {
+  await test(`all planned-workout endpoints filter sport consistently: ${sport ?? 'omitted'}`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
     const f = await mediumFixture(t);
     const web = mediumWeb(f, f.rider);

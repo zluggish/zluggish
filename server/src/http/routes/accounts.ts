@@ -34,6 +34,24 @@ export function authenticated(c: Context<RuntimeEnv>) {
   return rider;
 }
 
+export function ownRider(c: Context<RuntimeEnv>) {
+  const user = authenticated(c);
+
+  if (String(user.player_id) !== c.req.param('id')) {
+    throw new HTTPException(401);
+  }
+
+  return user;
+}
+
+export function requireCurrent(runtime: Runtime, user: User) {
+  const accounts = runtime.effects.runSync(AccountsService);
+
+  if (!accounts.identity(accounts.identityOf(user))) {
+    throw new HTTPException(401);
+  }
+}
+
 function riderName(user: { first_name: string; last_name: string }) {
   return `${user.first_name} ${user.last_name}`.trim();
 }
@@ -63,7 +81,7 @@ function unlockPage(c: Context<RuntimeEnv>, user: User, error = '') {
           checkbox('remember', t('remember_password')),
         ],
         t('sign_in'),
-        { primary: true, transient: true },
+        { primary: true },
       ),
     ],
     {
@@ -74,9 +92,7 @@ function unlockPage(c: Context<RuntimeEnv>, user: User, error = '') {
   );
 }
 
-type FormFields = Readonly<Record<string, string | File | ReadonlyArray<string | File>>>;
-
-export async function csrf(c: Context<RuntimeEnv>, runtime: Runtime): Promise<FormFields> {
+async function csrf(c: Context<RuntimeEnv>, runtime: Runtime) {
   const form = await c.req.parseBody();
 
   if (
@@ -89,23 +105,10 @@ export async function csrf(c: Context<RuntimeEnv>, runtime: Runtime): Promise<Fo
     });
   }
 
-  return Schema.decodeUnknownSync(
-    Schema.Record(
-      Schema.String,
-      Schema.Union([
-        Schema.String,
-        Schema.instanceOf(File),
-        Schema.Array(Schema.Union([Schema.String, Schema.instanceOf(File)])),
-      ]),
-    ),
-  )(form);
+  return form;
 }
 
 const ACCESS_COOKIE = 'zluggish_access';
-
-function launcherIdentity(c: Context<RuntimeEnv>, runtime: Runtime): LauncherIdentity {
-  return runtime.effects.runSync(AccessGroupsService).identify(getCookie(c, ACCESS_COOKIE));
-}
 
 const launchAliases = [
   '/launcher',
@@ -214,10 +217,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
     if (rider && c.req.raw.body && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       c.req.raw = new Request(c.req.raw, { method: c.req.method, body: await c.req.arrayBuffer() });
-
-      if (!accounts.identity(accounts.identityOf(rider))) {
-        throw new HTTPException(401);
-      }
+      requireCurrent(runtime, rider);
     }
     await next();
   });
@@ -312,7 +312,12 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
                 return planned
                   ? { name: planned.name, minutes: Math.round(planned.summary.durationSeconds / 60) }
                   : null;
-              } catch {
+              } catch (error) {
+                runtime.world.lifecycle.log.warn('workout.unreadable', 'Saved workout cannot be read', {
+                  playerId: user.player_id,
+                  error: error instanceof Error ? error : String(error),
+                });
+
                 return null;
               }
             })(),
@@ -351,7 +356,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       return c.redirect('/login/', 302);
     }
-    const identity = launcherIdentity(c, runtime);
+    const identity = access.identify(getCookie(c, ACCESS_COOKIE));
 
     if (identity === 'unidentified') {
       if (c.req.method === 'POST') {
@@ -362,7 +367,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     }
 
     const session = c.get('browser');
-    sessions.transition(session, { type: 'clear-selection' });
+    session.selected = false;
 
     if (c.req.method === 'GET' && identity !== 'off' && access.riders(identity.email).length === 0) {
       runtime.effects.runSync(access.recordSeen(identity.email));
@@ -432,10 +437,6 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       if (signedIn) {
         const user = signedIn;
 
-        if (!accounts.identity(accounts.identityOf(user))) {
-          throw new HTTPException(401);
-        }
-
         if (sessions.browsers.get(c.get('browserId')) !== session) {
           throw new HTTPException(401);
         }
@@ -454,10 +455,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         }
         sessions.end(c.get('browserId'));
         const fresh = sessions.open();
-        sessions.transition(fresh.session, {
-          type: 'login',
-          identity: runtime.effects.runSync(AccountsService).identityOf(user),
-        });
+        sessions.select(fresh.session, accounts.identityOf(user));
         setCookie(c, 'zluggish_session', fresh.id, {
           httpOnly: true,
           sameSite: 'Lax',
@@ -472,7 +470,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           flow: 'browser',
         });
 
-        return gameRedirect(c, `/user/${encodeURIComponent(user.username)}/`);
+        return gameRedirect(c, `/user/${user.player_id}/`);
       }
 
       if (user && step) {
@@ -514,7 +512,9 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const climbs = yield* readClimbs(runtime);
 
-      const ridden = new Set(yield* recordsService.riddenClimbRoads(user.player_id));
+      const ridden = new Set(
+        (yield* recordsService.climbPortalStats(user.player_id)).map((row) => String(row.route_hash)),
+      );
 
       const calendar = calendarLabels(
         yield* filesService.readText(resolve(runtime.assets, 'cdn/gameassets/MapSchedule_v2.xml')),
@@ -525,7 +525,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       return yield* Effect.suspend(() =>
         gamePage(
           c,
-          model(c, 'dashboard', t('value_pair', { value1: user.first_name, value2: user.last_name }), [
+          model(c, 'dashboard', riderName(user), [
             makeForm(
               'launch',
               '/start-zwift',
@@ -573,7 +573,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     const user = c.get('user');
 
     if (c.req.path !== '/ride' || !user || !c.get('browser').selected) {
-      sessions.transition(c.get('browser'), { type: 'clear-selection' });
+      c.get('browser').selected = false;
 
       return c.redirect('/login/');
     }
@@ -583,7 +583,7 @@ export function accountRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     }
 
     return c.redirect(
-      `http://zwift/?code=zwift_refresh_token${sessions.token(runtime.effects.runSync(AccountsService).identityOf(user), runtime.tokens.refresh, 'refresh')}`,
+      `http://zwift/?code=zwift_refresh_token${sessions.token(accounts.identityOf(user), runtime.tokens.refresh, 'refresh')}`,
     );
   });
 

@@ -23,6 +23,7 @@ import {
   STORAGE_VERSION,
   StorageFile,
 } from '#src/migrations/storage';
+import { migrateRiderData, removePythonImports } from '#src/migrations/rider-data';
 import { migrateActivityFolders } from '#src/migrations/activity-folders';
 import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -30,7 +31,12 @@ import { DatabaseSync } from 'node:sqlite';
 
 const isVersionRow = Schema.is(Schema.Struct({ version: Schema.Finite }));
 
-const migrations: Array<{ version: number; up: (db: DatabaseSync, storage: string) => void; backup?: true }> = [
+const migrations: Array<{
+  version: number;
+  up: (db: DatabaseSync, storage: string) => void;
+  backup?: true;
+  committed?: (storage: string) => void;
+}> = [
   { version: 7, up: (db) => db.exec(indexesSQL) },
   { version: 8, up: (db) => db.exec(administratorSchemaSQL) },
   { version: 9, up: (db) => db.exec(dropManagementAuditSQL) },
@@ -42,6 +48,7 @@ const migrations: Array<{ version: number; up: (db: DatabaseSync, storage: strin
   { version: 15, up: (db) => db.exec(passwordChangeSQL) },
   { version: 16, up: (db) => db.exec(lastLoginSQL) },
   { version: 17, up: (db) => db.exec(relayNonceSQL) },
+  { version: 18, up: migrateRiderData, committed: removePythonImports },
 ];
 
 export const SCHEMA_VERSION = STORAGE_VERSION + migrations.length;
@@ -54,6 +61,31 @@ function version(db: DatabaseSync) {
 
 export function configureConnection(db: DatabaseSync) {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
+}
+
+export function openCurrentDatabase(storage: string, readOnly: boolean) {
+  const path = resolve(storage, 'zluggish.db');
+
+  if (!existsSync(path)) {
+    throw new ConfigError(t('settings_rider_account_missing'));
+  }
+
+  const db = new DatabaseSync(path, { readOnly, timeout: 5000 });
+
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='version'").get() || version(db) !== SCHEMA_VERSION) {
+      throw new ConfigError(t('settings_storage_upgrade_required'));
+    }
+
+    if (!readOnly) {
+      configureConnection(db);
+    }
+
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export function openDatabase(storage: string): DatabaseSync {
@@ -167,7 +199,6 @@ export function openDatabase(storage: string): DatabaseSync {
       db = new DatabaseSync(path, { timeout: 5000 });
     }
 
-    db.exec(completionSchemaSQL);
     configureConnection(db);
 
     for (const migration of migrations) {
@@ -182,6 +213,7 @@ export function openDatabase(storage: string): DatabaseSync {
       migration.up(db, storage);
       db.prepare('UPDATE version SET version=?').run(migration.version);
       db.exec('COMMIT');
+      migration.committed?.(storage);
     }
 
     return db;

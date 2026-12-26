@@ -43,10 +43,6 @@ export class StateHistory {
     return bytes ? fromBinary(PlayerStateSchema, bytes) : undefined;
   }
 
-  states() {
-    return this.encoded.map((bytes) => fromBinary(PlayerStateSchema, bytes));
-  }
-
   since(worldTime: bigint) {
     return this.encoded.filter((_, index) => (this.times[index] ?? 0n) > worldTime);
   }

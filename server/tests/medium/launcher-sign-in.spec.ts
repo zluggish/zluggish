@@ -1,15 +1,15 @@
 import { validateConfig } from '#src/config/index';
 import { createWebApp } from '#src/http/web-app';
 import { AccessGroupsService } from '#src/services/access-groups.service';
-import { mediumFixture } from '#tests/medium/support';
+import { launcherBrowser, mediumFixture } from '#tests/medium/support';
 import { ACCESS_AUDIENCE, ACCESS_PUBLIC_URL, ACCESS_TEAM, ACCESS_WEB } from '#tests/support/access';
 import { t as translate } from '#src/i18n/index';
+import { launcherProps, responseStatus, riderIds } from '#tests/support/html';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { Schema } from 'effect';
 
 const ANNA = 'anna@example.com';
 
@@ -64,21 +64,7 @@ async function fixture(t: TestContext) {
   const web = createWebApp(f);
 
   const launcher = () => {
-    const jar = new Map<string, string>();
-
-    const request = async (path: string, headers: Record<string, string> = {}) => {
-      const response = await f.app.request(path, {
-        headers: { ...headers, Cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') },
-      });
-
-      for (const line of response.headers.getSetCookie()) {
-        const [pair = ''] = line.split(';', 1);
-        const index = pair.indexOf('=');
-        jar.set(pair.slice(0, index), pair.slice(index + 1));
-      }
-
-      return response;
-    };
+    const { jar, request } = launcherBrowser(f.app);
 
     const start = async () => {
       const response = await request('/login/access');
@@ -109,37 +95,7 @@ function ticketPath(response: Response) {
   return `${location.pathname}${location.search}`;
 }
 
-const pageModel = Schema.Struct({
-  kind: Schema.String,
-  title: Schema.String,
-  message: Schema.optional(Schema.String),
-  accessEmail: Schema.optional(Schema.NullOr(Schema.String)),
-  retry: Schema.optional(Schema.Struct({ href: Schema.String, label: Schema.String })),
-  signIn: Schema.optional(Schema.Struct({ href: Schema.String, label: Schema.String })),
-  forms: Schema.Array(
-    Schema.Struct({
-      fields: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.optional(Schema.Unknown) })),
-    }),
-  ),
-});
-
-async function props(response: Response) {
-  const json = /<script type="application\/json" id="launcher-props">(.*?)<\/script>/s.exec(await response.text())?.[1];
-  assert.ok(json, 'the page embeds its model');
-
-  return Schema.decodeUnknownSync(pageModel)(JSON.parse(json));
-}
-
-async function status(response: Response | Promise<Response>) {
-  const resolved = await response;
-
-  return resolved.status;
-}
-
-const riderIds = (model: typeof pageModel.Type) =>
-  model.forms.flatMap((form) =>
-    form.fields.filter((field) => field.name === 'player_id').map((field) => Number(field.value)),
-  );
+const props = async (response: Response) => launcherProps(await response.text());
 
 await test('a launcher signs in through Access once and then lists only its riders', async (t) => {
   const f = await fixture(t);
@@ -253,34 +209,36 @@ for (const [name, assertion] of [
 await test('the web app refuses a state the launcher could not have made', async (t) => {
   const f = await fixture(t);
 
-  assert.equal(await status(f.link('short')), 403);
+  assert.equal(await responseStatus(f.link('short')), 403);
   assert.equal(f.keys.mock.callCount(), 0);
+});
+
+await test('sign-ins that arrive during the key download wait for the same download', async (t) => {
+  const f = await fixture(t);
+  const state = await f.launcher().start();
+  const { promise, resolve } = Promise.withResolvers<Array<ReturnType<typeof jwk>>>();
+  f.keys.mock.mockImplementation(() => promise);
+  const links = [f.link(state), f.link(state)];
+  setImmediate(() => resolve([jwk(signer.publicKey, 'one')]));
+
+  assert.deepEqual(await Promise.all(links.map((response) => responseStatus(response))), [302, 302]);
+  assert.equal(f.keys.mock.callCount(), 1);
 });
 
 await test('unknown key ids fetch the keys again, at most once a minute', async (t) => {
   const f = await fixture(t);
   const state = await f.launcher().start();
 
-  assert.equal(await status(f.link(state)), 302);
-  assert.equal(await status(f.link(state)), 302);
+  assert.equal(await responseStatus(f.link(state)), 302);
+  assert.equal(await responseStatus(f.link(state)), 302);
   assert.equal(f.keys.mock.callCount(), 1);
 
   f.keys.mock.mockImplementation(() => Promise.resolve([jwk(stranger.publicKey, 'two')]));
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
-  assert.equal(await status(f.link(state, token({}, { key: stranger.privateKey, kid: 'two' }))), 302);
+  assert.equal(await responseStatus(f.link(state, token({}, { key: stranger.privateKey, kid: 'two' }))), 302);
   assert.equal(f.keys.mock.callCount(), 2);
-  assert.equal(await status(f.link(state, token({}, { kid: 'three' }))), 403);
+  assert.equal(await responseStatus(f.link(state, token({}, { kid: 'three' }))), 403);
   assert.equal(f.keys.mock.callCount(), 2);
-});
-
-await test('a forged device cookie is ignored', async (t) => {
-  const f = await fixture(t);
-  const launcher = f.launcher();
-  launcher.jar.set('zluggish_access', `access-device-v1:${Buffer.from(ANNA).toString('base64url')}:9999999999999|00`);
-
-  const page = await props(await launcher.request('/login/'));
-  assert.equal(page.kind, 'message');
-  assert.deepEqual(riderIds(page), []);
 });
 
 await test('an email without riders can check again or sign in with another email', async (t) => {

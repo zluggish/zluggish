@@ -3,7 +3,7 @@ import { Context, Effect, Layer } from 'effect';
 import { RuntimeContext } from '#src/context';
 import { SocialPlayerActionSchema, SocialPlayerActionType } from '#src/protocol/generated/tcp-node-msgs_pb';
 import { WA_TYPE, WorldAttributeSchema } from '#src/protocol/generated/udp-node-msgs_pb';
-import { worldTime } from '#src/world/state';
+import { attributeEnvelope } from '#src/world/state';
 import { create, toBinary } from '@bufbuild/protobuf';
 
 const make = Effect.gen(function* () {
@@ -16,12 +16,9 @@ const make = Effect.gen(function* () {
   ) {
     context.world.enqueue(
       create(WorldAttributeSchema, {
-        serverRealm: 1n,
+        ...attributeEnvelope(),
         waType: WA_TYPE.WAT_SPA,
-        worldTimeBorn: worldTime(),
-        worldTimeExpire: worldTime() + 60_000n,
         waF12: 1n,
-        timestamp: BigInt(Date.now()) * 1000n,
         payload: toBinary(
           SocialPlayerActionSchema,
           create(SocialPlayerActionSchema, {

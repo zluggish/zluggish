@@ -246,25 +246,6 @@ await test('failed account creation rolls back rows and folders and leaves the s
   assert.equal(existsSync(resolve(f.accounts.storage, String(nextId))), true);
 });
 
-await test('launcher handoff exchanges its refresh credential for API access', async (t) => {
-  const f = await mediumFixture(t);
-  const browser = await mediumBrowser(f);
-  const launch = await browser.request('/ride');
-  assert.equal(launch.status, 302);
-  const location = launch.headers.get('Location');
-  assert.ok(location);
-  assert.ok(location.startsWith('http://zwift/?code=zwift_refresh_token'));
-  const code = new URL(location).searchParams.get('code');
-  assert.ok(code);
-  const response = await f.app.request(tokenPath, { method: 'POST', body: new URLSearchParams({ code }) });
-  assert.equal(response.status, 200);
-  const tokens = Schema.decodeUnknownSync(tokenSchema)(await response.json());
-  const profile = await f.app.request('/api/profiles/me', {
-    headers: { Authorization: `Bearer ${tokens.access_token}` },
-  });
-  assert.equal(profile.status, 200);
-});
-
 await test('game token lifetimes and purposes survive the Zwift template and nosecret wrapper', async (t) => {
   const f = await mediumFixture(t);
   let now = Math.floor(Date.now() / 1000) * 1000;

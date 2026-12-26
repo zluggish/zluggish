@@ -23,7 +23,7 @@ If the CLI cannot find the solo owner, select the player with `--solo-player ID`
 node server/dist/src/cli/bin.js --storage-dir ./storage accounts migrate --solo-player 42
 ```
 
-The migration makes a database backup with an `.accounts-<timestamp>.bak` suffix. It keeps the local profile IDs and the supported password hashes. See also [Migrate from zwift-offline](../../maintenance/migrating.md).
+The migration first saves a snapshot of the storage as `storage/backups/accounts-migration-<timestamp>-<id>.tar.gz`. It keeps the local profile IDs and removes the zwift-offline passwords. See also [Migrate from zwift-offline](../../maintenance/migrating.md).
 
 ## Recover a local account
 

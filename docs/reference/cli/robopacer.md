@@ -26,7 +26,7 @@ node server/dist/src/cli/bin.js robopacer create --world watopia --route "sugar 
 The routes are in `Worlds/worldN/data_1.wad` of the Zwift game assets. The command looks for the assets in the usual install folders on Windows and macOS. In other places, give the folder that holds `Worlds` with `--assets DIR`.
 
 - `--route` takes the route name, its `nameHash`, or a part of the name that matches one route only.
-- `--world` searches one world only, which is much faster than searching all of them.
+- `--world` searches one world only, which is much faster than searching all of them. With a route XML file, it sets the world instead of the `worldN` folder in the path.
 - `--route` can also be the path of a route XML file. With `--routes-dir DIR`, the command searches a folder of route XML files that you already took out of the game files.
 
 If the path of a route XML file does not contain `worldN`, give the course ID with `--course`. Put `road.xml` and `roadstyle.xml` of the world next to the `routes` folder. Without them, the pacer shows no turn signals and rides on asphalt everywhere.

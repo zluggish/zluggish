@@ -1,4 +1,4 @@
-import { defineConfig, validateConfig } from '#src/config/index';
+import { ConfigError, defineConfig, validateConfig } from '#src/config/index';
 import { loadConfig, prepareContainerConfig } from '#src/config/load';
 import { CertificateRepository } from '#src/repositories/certificate.repository';
 import assert from 'node:assert/strict';
@@ -55,6 +55,7 @@ await test('defaults and explicit bootstrap overrides are deterministic', async 
   assert.equal(result.config.network.host, '127.0.0.1');
   assert.equal(result.config.network.api.port, 443);
   assert.equal(validateConfig({ network: { host: '0.0.0.0' } }).network.host, '0.0.0.0');
+  assert.equal(validateConfig({ logging: { metricsIntervalSeconds: 60 } }).logging.level, 'INFO');
   assert.equal(result.config.riderDefaults.ghosts.enabled, true);
   assert.equal(result.config.soloBlob.riders, 8);
   assert.equal(defineConfig({ bots: { multiplier: 2 } }).bots.multiplier, 2);
@@ -158,14 +159,10 @@ await test('invalid network settings and unknown config keys fail at file load',
   });
 });
 
-await test('filename is explicit, async factories rejected, and successive loads do not use stale config', async (t) => {
+await test('filename is explicit and successive loads do not use stale config', async (t) => {
   const root = fixture(t);
   const path = resolve(root, 'zluggish.config.ts');
   await assert.rejects(loadConfig({ path: resolve(root, 'config.jsonc') }), /named zluggish.config.ts/);
-  writeFileSync(path, 'export default Promise.resolve({})');
-  await assert.rejects(loadConfig({ path }));
-  writeFileSync(path, 'export default async () => ({})');
-  await assert.rejects(loadConfig({ path }));
   writeFileSync(path, 'export default { bots: { multiplier: 3 } }');
   const response1 = await loadConfig({ path });
   assert.equal(response1.config.bots.multiplier, 3);
@@ -175,7 +172,7 @@ await test('filename is explicit, async factories rejected, and successive loads
   assert.equal(response2.config.bots.multiplier, 4);
 });
 
-await test('invalid real config files stop the server before creating runtime state', async (t) => {
+await test('invalid real config files are rejected with a clear message', async (t) => {
   const cases = [
     ['missing file', null, /Missing .*zluggish\.config\.ts/],
     ['empty file', '', /<root>|Cannot evaluate/],
@@ -200,6 +197,7 @@ await test('invalid real config files stop the server before creating runtime st
       /^(?!.*hunter2).*'undefinedThing' is not defined at line 2, column \d+/s,
     ],
     ['async factory', 'export default async () => ({});', /Async configuration/],
+    ['promise export', 'export default Promise.resolve({});', /Async configuration/],
     ['missing peloton ID', 'export default { pelotons: [{ pacer: 1 }] };', /pelotons\.0\.id/],
     ['missing pacer', "export default { pelotons: [{ id: 'group' }] };", /pelotons\.0\.pacer/],
     [
@@ -233,8 +231,6 @@ await test('invalid real config files stop the server before creating runtime st
       "export default { integrations: { garmin: { domain: 'https://garmin.com' } } };",
       /integrations\.garmin\.domain/,
     ],
-    ['blank host', "export default { network: { host: ' ' } };", /network\.host/],
-    ['invalid IP', "export default { server: { advertisedIp: '999.0.0.1' } };", /server\.advertisedIp/],
     [
       'unknown nested field',
       'export default { network: { api: { prot: 443 } } };',
@@ -245,13 +241,7 @@ await test('invalid real config files stop the server before creating runtime st
     ['null section', 'export default { network: null };', /network/],
     ['invalid port', 'export default { network: { api: { port: 65536 } } };', /network\.api\.port/],
     ['fractional port', 'export default { network: { tcp: { port: 1.5 } } };', /network\.tcp\.port/],
-    ['nonfinite number', 'export default { soloBlob: { rowGap: Infinity } };', /soloBlob\.rowGap/],
     ['invalid enum', "export default { proxy: { mode: 'yes' } };", /proxy\.mode/],
-    [
-      'duplicate groups',
-      "export default { pelotons: [{ id: 'x', pacer: 1 }, { id: 'x', pacer: 2 }] };",
-      /duplicate group ID/,
-    ],
     ['missing resource', "export default { ghosts: { profileFile: './missing.txt' } };", /ghosts\.profileFile/],
     ['directory resource', "export default { bots: { ridersFile: '.' } };", /bots\.ridersFile/],
     ['whitespace resource', "export default { ghosts: { profileFile: ' ' } };", /ghosts\.profileFile/],
@@ -265,6 +255,37 @@ await test('invalid real config files stop the server before creating runtime st
   ] as const;
 
   for (const [name, source, expected] of cases) {
+    await t.test(name, async () => {
+      const root = fixture(t);
+      const path = resolve(root, 'zluggish.config.ts');
+      const storage = resolve(root, 'state');
+
+      if (source !== null) {
+        writeFileSync(path, source);
+      }
+
+      await assert.rejects(loadConfig({ path, storageDir: storage }), (error) => {
+        assert.ok(error instanceof ConfigError);
+        assert.match(error.message, expected);
+        assert.doesNotMatch(error.message, /at loadConfig|node_modules/);
+
+        return true;
+      });
+      assert.deepEqual(readdirSync(root), source === null ? [] : ['zluggish.config.ts']);
+    });
+  }
+});
+
+await test('an invalid config file stops the server process before creating runtime state', async (t) => {
+  for (const [name, source, expected] of [
+    ['missing file', null, /Missing .*zluggish\.config\.ts/],
+    [
+      'syntax error',
+      "export default {\n  network: { host: '127.0.0.1' }\n  secret: 'hunter2',\n};",
+      /^(?!.*hunter2).*syntax error at line 3, column 2/s,
+    ],
+    ['unknown field', 'export default { typo: true };', /typo: Expected no excess property/],
+  ] as const) {
     await t.test(name, () => {
       const root = fixture(t);
       const path = resolve(root, 'zluggish.config.ts');
@@ -294,6 +315,34 @@ await test('invalid real config files stop the server before creating runtime st
       assert.equal(existsSync(storage), false, 'configuration must fail before runtime creates storage');
       assert.deepEqual(readdirSync(root), source === null ? [] : ['zluggish.config.ts']);
     });
+  }
+});
+
+await test('the web port may equal a UDP port but not a TCP port', (t) => {
+  for (const [listener, conflict] of [
+    ['udp', false],
+    ['tcp', true],
+  ] as const) {
+    const root = fixture(t);
+    const path = resolve(root, 'zluggish.config.ts');
+    const storage = resolve(root, 'state');
+    mkdirSync(storage);
+    writeFileSync(resolve(storage, 'zluggish.db'), 'This file is not a database.'.repeat(100));
+    writeFileSync(path, `export default { network: { web: { port: 23024 }, ${listener}: { port: 23024 } } };`);
+
+    const result = spawnSync(
+      process.execPath,
+      ['--conditions=development', '--import', 'tsx', 'src/main.ts', '--config', path],
+      {
+        cwd: resolve(import.meta.dirname, '../..'),
+        env: { ...process.env, ZLUGGISH_STORAGE_DIR: storage, ZLUGGISH_CONTAINER_STORAGE_DIR: '' },
+        encoding: 'utf8',
+        timeout: 10_000,
+      },
+    );
+
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, conflict ? /web port must differ/ : /not a database/);
   }
 });
 

@@ -6,7 +6,7 @@ import {
   ProfileEntitlementSchema,
 } from '#src/protocol/generated/profile_pb';
 import type { Profiles } from '#src/repositories/profile.repository';
-import { ProfileJsonService } from '#src/services/profile-json.service';
+import { companionProfile as toCompanionProfile, profileAge } from '#src/profile-json';
 import { create } from '@bufbuild/protobuf';
 import { resolve } from 'node:path';
 import { Context, Effect, Layer, Schema } from 'effect';
@@ -87,19 +87,16 @@ const make = Effect.gen(function* () {
     }
 
     if (!(profile.privacyBits & 64n)) {
-      publicProfile.age = ProfileJsonService.profileAge(profile);
+      publicProfile.age = profileAge(profile);
     }
 
     return publicProfile;
   });
 
   const companionProfile = Effect.fn('ProfilesService.companionProfile')(function* (
-    ...args: [Parameters<typeof ProfileJsonService.companionProfile>[0], string | null]
+    ...args: [Parameters<typeof toCompanionProfile>[0], string | null]
   ) {
-    return ProfileJsonService.companionProfile(
-      ...args,
-      repositories.profileJsonRepository.bikeFrameName(args[0].bikeFrame),
-    );
+    return toCompanionProfile(...args, repositories.profileJsonRepository.bikeFrameName(args[0].bikeFrame));
   });
 
   const entitlements = Effect.fn('ProfilesService.entitlements')(function* (

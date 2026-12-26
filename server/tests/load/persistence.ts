@@ -84,7 +84,7 @@ if (slowDisk > 0) {
   }) as typeof fs.fsync;
 
   syncBuiltinESMExports();
-  const handle = await fs.promises.open(resolve(tmpdir(), 'zluggish-load-probe'), 'w');
+  const handle = await fs.promises.open(import.meta.filename);
   const prototype = Object.getPrototypeOf(handle);
   const sync: (this: typeof handle) => Promise<void> = prototype.sync;
   prototype.sync = async function (this: typeof handle) {
@@ -436,8 +436,6 @@ const result = {
 };
 
 accounts.close();
-
-runtime.settings.close();
 
 if (temporaryRoot) {
   rmSync(temporaryRoot, { recursive: true, force: true });

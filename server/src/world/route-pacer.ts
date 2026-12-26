@@ -4,6 +4,7 @@ import { AttributeSchema, PlayerProfileSchema, Sport } from '#src/protocol/gener
 import type { Ghost, PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
 import { GhostSchema, PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { clamp, Random } from '#src/world/geometry';
+import { LEFT_TRAFFIC_COURSES } from '#src/world/state';
 import { clone, create, fromBinary } from '@bufbuild/protobuf';
 import { Schema } from 'effect';
 import { XMLParser } from 'fast-xml-parser';
@@ -11,20 +12,20 @@ import { crc32 } from 'node:zlib';
 
 export class RoutePacerError extends Error {}
 
-export const WORLDS = {
-  Watopia: { world: '1', course: 6 },
-  Richmond: { world: '2', course: 2 },
-  London: { world: '3', course: 7 },
-  'New York': { world: '4', course: 8 },
-  Innsbruck: { world: '5', course: 9 },
-  Bologna: { world: '6', course: 10 },
-  Yorkshire: { world: '7', course: 11 },
-  'Crit City': { world: '8', course: 12 },
-  'Makuri Islands': { world: '9', course: 13 },
-  France: { world: '10', course: 14 },
-  Paris: { world: '11', course: 15 },
-  'Gravel Mountain': { world: '12', course: 16 },
-  Scotland: { world: '13', course: 17 },
+const WORLDS = {
+  Watopia: { world: '1', course: 6, yUnits: 200 },
+  Richmond: { world: '2', course: 2, yUnits: 100 },
+  London: { world: '3', course: 7, yUnits: 100 },
+  'New York': { world: '4', course: 8, yUnits: 400 / 3 },
+  Innsbruck: { world: '5', course: 9, yUnits: 100 },
+  Bologna: { world: '6', course: 10, yUnits: 100 },
+  Yorkshire: { world: '7', course: 11, yUnits: 100 },
+  'Crit City': { world: '8', course: 12, yUnits: 100 },
+  'Makuri Islands': { world: '9', course: 13, yUnits: 100 },
+  France: { world: '10', course: 14, yUnits: 100 },
+  Paris: { world: '11', course: 15, yUnits: 200 },
+  'Gravel Mountain': { world: '12', course: 16, yUnits: 200 },
+  Scotland: { world: '13', course: 17, yUnits: 200 },
 } as const;
 
 const WORLD_ENTRIES = Object.entries(WORLDS);
@@ -93,24 +94,10 @@ export const LETTERS: ReadonlyArray<Letter> = ['A', 'B', 'C', 'D'];
 const ROAD_POSITION_CENTER = 10_000_000;
 const ROAD_POSITION_UNITS_PER_METER = 100_000;
 const ROAD_TIME_OFFSET = 5000;
-const Y_UNITS_PER_METER_BY_WORLD = new Map<string, number>([
-  ['1', 200],
-  ['2', 100],
-  ['3', 100],
-  ['4', 400 / 3],
-  ['5', 100],
-  ['6', 100],
-  ['7', 100],
-  ['8', 100],
-  ['9', 100],
-  ['10', 100],
-  ['11', 200],
-  ['12', 200],
-  ['13', 200],
-]);
 const DEFAULT_Y_UNITS_PER_METER = 100;
 const Y_RIDER_OFFSET_M = 0.08;
-const LEFT_TRAFFIC_COURSES = new Set([7, 11, 13, 17]);
+const TANGENT_HALF_WINDOW_M = 10;
+const ARC_WINDOW = 60;
 const MM_PER_HOUR_PER_M_PER_S = 3_600_000;
 const MICRO_HZ_PER_RPM = 1_000_000 / 60;
 
@@ -119,8 +106,8 @@ const POWER_DESCENT_RATIO = 0.8;
 export const SLOPE_THRESHOLD = 3;
 
 const EXTRA_MASS_KG = 4;
-export const CRR_BY_SURFACE = { paved: 0.0074, rough: 0.0091, dirt: 0.0235 } as const;
-export type Surface = keyof typeof CRR_BY_SURFACE;
+const CRR_BY_SURFACE = { paved: 0.0074, rough: 0.0091, dirt: 0.0235 } as const;
+type Surface = keyof typeof CRR_BY_SURFACE;
 export const SURFACES: ReadonlyArray<Surface> = ['paved', 'rough', 'dirt'];
 export const CDA = 0.242;
 export const CDA_TT_FACTOR = 0.89;
@@ -212,24 +199,9 @@ export interface PacerOptions {
   startDistance?: number | undefined;
 }
 
-export const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
+const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
 
-export function roundHalfEven(value: number) {
-  const floor = Math.floor(value);
-  const fraction = value - floor;
-
-  if (fraction < 0.5) {
-    return floor;
-  }
-
-  if (fraction > 0.5) {
-    return floor + 1;
-  }
-
-  return floor % 2 === 0 ? floor : floor + 1;
-}
-
-export function bisectRight(values: ReadonlyArray<number>, target: number) {
+function bisectRight(values: ReadonlyArray<number>, target: number) {
   let low = 0;
   let high = values.length;
 
@@ -240,23 +212,6 @@ export function bisectRight(values: ReadonlyArray<number>, target: number) {
       high = middle;
     } else {
       low = middle + 1;
-    }
-  }
-
-  return low;
-}
-
-export function bisectLeft(values: ReadonlyArray<number>, target: number) {
-  let low = 0;
-  let high = values.length;
-
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-
-    if ((values[middle] ?? 0) < target) {
-      low = middle + 1;
-    } else {
-      high = middle;
     }
   }
 
@@ -363,7 +318,7 @@ export function parseRouteXml(text: string, fallbackName = 'route'): Route {
   };
 }
 
-export interface RouteHead {
+interface RouteHead {
   name: string;
   nameHash: string;
   distance: string;
@@ -430,7 +385,11 @@ export function worldNumber(spec: string) {
 }
 
 export function worldOf(path: string) {
-  return /world(\d+)/.exec(path.replaceAll('\\', '/'))?.[1];
+  return path
+    .replaceAll('\\', '/')
+    .matchAll(/(?:^|\/)world(\d+)(?=\/)/gi)
+    .toArray()
+    .at(-1)?.[1];
 }
 
 function tagAttribute(tag: string, key: string) {
@@ -481,7 +440,7 @@ export function yUnitsPerMeter(route: Route, world: string | undefined, report: 
     rawAscent += Math.max(0, at(route.points, index).y - at(route.points, index - 1).y);
   }
   const measured = route.ascent >= 40 ? rawAscent / route.ascent : undefined;
-  const known = world === undefined ? undefined : Y_UNITS_PER_METER_BY_WORLD.get(world);
+  const known = world === undefined ? undefined : WORLD_ENTRIES.find(([, entry]) => entry.world === world)?.[1].yUnits;
 
   if (known && (measured === undefined || Math.abs(measured - known) / known < 0.1)) {
     return known;
@@ -501,7 +460,7 @@ export function yUnitsPerMeter(route: Route, world: string | undefined, report: 
   return DEFAULT_Y_UNITS_PER_METER;
 }
 
-export function widthFactor(data: RoadData, course: number, road: number, time: number) {
+function widthFactor(data: RoadData, course: number, road: number, time: number) {
   for (const [start, end, factor] of data.widths[`${course}:${road}`] ?? []) {
     if (start <= time && time <= end) {
       return factor;
@@ -564,7 +523,7 @@ export function closeLoop(route: Route) {
   return extra.length;
 }
 
-export function surfaceOf(style: string): Surface {
+function surfaceOf(style: string): Surface {
   const name = style.toUpperCase();
 
   if (['DIRT', 'GRAVEL', 'TRAIL'].some((key) => name.includes(key))) {
@@ -741,7 +700,7 @@ export class Polyline {
   }
 
   slope(distance: number) {
-    return roundHalfEven(this.grade(distance) * this.yUnits);
+    return Math.round(this.grade(distance) * this.yUnits);
   }
 
   ascentAt(distance: number) {
@@ -769,27 +728,26 @@ export class Polyline {
     };
   }
 
-  tangentHeading(distance: number, halfWindow = 10) {
-    const a = this.pointAt(distance - halfWindow);
-    const b = this.pointAt(distance + halfWindow);
+  tangentHeading(distance: number) {
+    const [x, z] = this.tangentUnit(distance);
 
-    return mod(Math.PI / 2 + Math.atan2(b.x - a.x, b.z - a.z), 2 * Math.PI);
+    return mod(Math.PI / 2 + Math.atan2(x, z), 2 * Math.PI);
   }
 
-  tangentUnit(distance: number, halfWindow = 10): [number, number] {
-    const a = this.pointAt(distance - halfWindow);
-    const b = this.pointAt(distance + halfWindow);
+  tangentUnit(distance: number): [number, number] {
+    const a = this.pointAt(distance - TANGENT_HALF_WINDOW_M);
+    const b = this.pointAt(distance + TANGENT_HALF_WINDOW_M);
     const norm = Math.hypot(b.x - a.x, b.z - a.z) || 1;
 
     return [(b.x - a.x) / norm, (b.z - a.z) / norm];
   }
 
-  nearestArc(x: number, z: number, hint?: number, window = 60): [number, number] {
+  nearestArc(x: number, z: number, hint?: number): [number, number] {
     const n = this.segments;
     const indexes =
       hint === undefined
         ? Array.from({ length: n }, (_, index) => index)
-        : Array.from({ length: window * 2 + 1 }, (_, k) => mod(hint + k - window, n));
+        : Array.from({ length: ARC_WINDOW * 2 + 1 }, (_, k) => mod(hint + k - ARC_WINDOW, n));
     let best: [number, number, number] | undefined;
 
     for (const index of indexes) {
@@ -814,7 +772,7 @@ export class Polyline {
   }
 }
 
-export type PowerLevels = readonly [descent: number, flat: number, climb: number];
+type PowerLevels = readonly [descent: number, flat: number, climb: number];
 
 export function powerLevels(flatWatts: number): PowerLevels {
   const flat = Math.trunc(flatWatts + 0.5);
@@ -822,7 +780,7 @@ export function powerLevels(flatWatts: number): PowerLevels {
   return [Math.trunc(flat * POWER_DESCENT_RATIO + 0.5), flat, Math.trunc(flat * POWER_CLIMB_RATIO + 0.5)];
 }
 
-export function powerAt(polyline: Polyline, distance: number, levels: PowerLevels, threshold: number) {
+function powerAt(polyline: Polyline, distance: number, levels: PowerLevels, threshold: number) {
   const slope = polyline.slope(distance);
 
   if (slope >= threshold) {
@@ -836,12 +794,12 @@ export function powerAt(polyline: Polyline, distance: number, levels: PowerLevel
   return levels[1];
 }
 
-export interface SpeedSample {
+interface SpeedSample {
   distance: number;
   speed: number;
 }
 
-export function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: number, threshold: number, cda = CDA) {
+function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: number, threshold: number, cda = CDA) {
   const laps = polyline.closed ? 2 : 1;
   const total = polyline.length * laps;
   let s = 0;
@@ -867,7 +825,7 @@ export function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: num
   }
 
   const timeAt = (distance: number) => {
-    const k = clamp(bisectLeft(distances, distance), 1, distances.length - 1);
+    const k = clamp(bisectRight(distances, distance), 1, distances.length - 1);
     const d0 = at(distances, k - 1);
 
     return (
@@ -876,7 +834,7 @@ export function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: num
   };
 
   const lookup = (tau: number, series: ReadonlyArray<number>) => {
-    const k = clamp(bisectLeft(times, tau), 1, times.length - 1);
+    const k = clamp(bisectRight(times, tau), 1, times.length - 1);
     const fraction = (tau - at(times, k - 1)) / SIM_STEP_S;
 
     return at(series, k - 1) + (at(series, k) - at(series, k - 1)) * fraction;
@@ -885,7 +843,7 @@ export function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: num
   const startDistance = polyline.closed ? polyline.length : 0;
   const start = timeAt(startDistance);
   const duration = timeAt(startDistance + polyline.length) - start;
-  const count = Math.max(2, roundHalfEven(duration));
+  const count = Math.max(2, Math.round(duration));
   const step = duration / count;
   const samples: Array<SpeedSample> = [];
 
@@ -897,7 +855,7 @@ export function simulateSpeed(polyline: Polyline, levels: PowerLevels, mass: num
   return { duration, samples };
 }
 
-export function checkpointArcs(polyline: Polyline, checkpoints: ReadonlyArray<Point>) {
+function checkpointArcs(polyline: Polyline, checkpoints: ReadonlyArray<Point>) {
   const arcs: Array<number> = [];
   let hint = 0;
 
@@ -953,7 +911,7 @@ export function checkpointArcs(polyline: Polyline, checkpoints: ReadonlyArray<Po
   return arcs;
 }
 
-export function progressPointers(
+function progressPointers(
   points: ReadonlyArray<Point>,
   samples: ReadonlyArray<SpeedSample>,
   route: Route,
@@ -1015,7 +973,7 @@ export function progressPointers(
   return [checkpoints, decisions];
 }
 
-export function turnSignal(zones: TurnZones | undefined, point: Point) {
+function turnSignal(zones: TurnZones | undefined, point: Point) {
   if (!zones) {
     return 0;
   }
@@ -1036,7 +994,7 @@ export function turnSignal(zones: TurnZones | undefined, point: Point) {
   return best?.[1] ?? 0;
 }
 
-export function laneOffsets(
+function laneOffsets(
   points: ReadonlyArray<Point>,
   options: PacerOptions,
   course: number,
@@ -1105,12 +1063,6 @@ export function laneOffsets(
   return [lanes, known / points.length];
 }
 
-export function toInt32(value: number) {
-  const wrapped = mod(value, 2 ** 32);
-
-  return wrapped >= 2 ** 31 ? wrapped - 2 ** 32 : wrapped;
-}
-
 export function buildGhost(
   route: Route,
   polyline: Polyline,
@@ -1132,7 +1084,7 @@ export function buildGhost(
   const averageSpeed = polyline.length / duration;
   const startDistance = options.startDistance ?? route.leadinDistance;
   const totalDistance = route.leadinDistance + route.distance || startDistance + polyline.length;
-  const t0 = roundHalfEven(startDistance / averageSpeed);
+  const t0 = Math.round(startDistance / averageSpeed);
   const rng = new Random(route.nameHash || 1);
   const phi = 0.97;
   const drift = [0];
@@ -1162,10 +1114,9 @@ export function buildGhost(
     const power = powerAt(polyline, sample.distance, levels, options.slopeThreshold);
     const heading = at(headings, index);
     const rate = mod(at(headings, (index + 1) % count) - heading + Math.PI, 2 * Math.PI) - Math.PI;
-    const lean = roundHalfEven(clamp(1_000_000 + LEAN_PER_HEADING_RATE_SPEED * rate * v, 960_000, 1_040_000));
+    const lean = Math.round(clamp(1_000_000 + LEAN_PER_HEADING_RATE_SPEED * rate * v, 960_000, 1_040_000));
     const lane = at(lanes, index);
-    const roadPosition =
-      ROAD_POSITION_CENTER + (point.fwd ? 1 : -1) * roundHalfEven(lane * ROAD_POSITION_UNITS_PER_METER);
+    const roadPosition = ROAD_POSITION_CENTER + (point.fwd ? 1 : -1) * Math.round(lane * ROAD_POSITION_UNITS_PER_METER);
     const [tx, tz] = polyline.tangentUnit(sample.distance);
     const distance = startDistance + sample.distance;
     const rpm = power > 0 ? CADENCE_BASE_RPM + CADENCE_RPM_PER_MPS * v : 0;
@@ -1175,15 +1126,15 @@ export function buildGhost(
         id: BigInt(pacerId),
         worldTime: BigInt(index * 1000),
         distance: Math.trunc(distance),
-        roadTime: roundHalfEven(point.time * 1e6) + ROAD_TIME_OFFSET,
+        roadTime: Math.round(point.time * 1e6) + ROAD_TIME_OFFSET,
         laps: 0,
-        speed: roundHalfEven(v * MM_PER_HOUR_PER_M_PER_S),
+        speed: Math.round(v * MM_PER_HOUR_PER_M_PER_S),
         roadPosition,
-        cadenceUHz: roundHalfEven(rpm * MICRO_HZ_PER_RPM),
+        cadenceUHz: Math.round(rpm * MICRO_HZ_PER_RPM),
         psF10: 0,
         heartrate: 0,
         power,
-        heading: BigInt(roundHalfEven(heading * 1e6)),
+        heading: BigInt(Math.round(heading * 1e6)),
         lean: BigInt(lean),
         climbing: Math.trunc(route.leadinAscent + polyline.ascentAt(sample.distance)),
         time: t0 + index,
@@ -1193,7 +1144,7 @@ export function buildGhost(
           0,
         progress: Math.min(255, Math.trunc((255 * distance) / totalDistance)) << 8,
         justWatching: false,
-        calories: roundHalfEven(calories),
+        calories: Math.round(calories),
         x: point.x + lane * 100 * -tz,
         yAltitude: point.y + Y_RIDER_OFFSET_M * polyline.yUnits,
         z: point.z + lane * 100 * tx,
@@ -1205,7 +1156,7 @@ export function buildGhost(
         psF36: at(checkpoints, index),
         psF37: at(decisions, index),
         canSteer: false,
-        route: toInt32(route.nameHash),
+        route: Number(BigInt.asIntN(32, BigInt(route.nameHash))),
         activeSteer: false,
         portal: false,
       }),
@@ -1246,7 +1197,7 @@ export function builtinProfile(letter: Letter) {
   return fromBinary(PlayerProfileSchema, Buffer.from(BUILTIN_PROFILES[letter], 'base64'));
 }
 
-export interface ProfileOptions {
+interface ProfileOptions {
   weight: number;
   firstName?: string | undefined;
   lastName?: string | undefined;
@@ -1262,7 +1213,7 @@ export function buildProfile(
 ) {
   const profile = clone(PlayerProfileSchema, base);
   profile.id = BigInt(pacerId);
-  profile.weightInGrams = roundHalfEven(options.weight * 1000);
+  profile.weightInGrams = Math.round(options.weight * 1000);
 
   if (options.firstName) {
     profile.firstName = options.firstName;
@@ -1273,7 +1224,7 @@ export function buildProfile(
   }
 
   if (options.height) {
-    profile.heightInMillimeters = roundHalfEven(options.height * 10);
+    profile.heightInMillimeters = Math.round(options.height * 10);
   }
 
   const attributeFor = (id: number) => {
@@ -1323,7 +1274,7 @@ export function pacerFolder(wkg: number, route: Route) {
   return `${wkg} WKG - ${route.name.replaceAll(/[\\/:*?"<>|]/g, '')}`;
 }
 
-export interface Comparison {
+interface Comparison {
   syntheticStates: number;
   recordedStates: number;
   duration: number;
@@ -1378,7 +1329,7 @@ export function compareWithRecording(polyline: Polyline, ghost: Ghost, duration:
   const first = at(states, 0).distLat;
   const syntheticArc = states.map((state) => (state.distLat - first) / 100);
   const syntheticSpeed = states.map((state) => state.speed / MM_PER_HOUR_PER_M_PER_S);
-  const indexAt = (arc: number) => clamp(bisectLeft(syntheticArc, arc), 1, syntheticArc.length - 1);
+  const indexAt = (arc: number) => clamp(bisectRight(syntheticArc, arc), 1, syntheticArc.length - 1);
 
   const speedAt = (arc: number) => {
     const k = indexAt(arc);

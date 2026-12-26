@@ -1,11 +1,14 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+import { PlayerProfileSchema } from '#src/protocol/generated/profile_pb';
 import { readArchivedFile, withBackupDirectory } from '#src/migrations/backup-archive';
 import { run } from '#src/cli/cli';
-import { validateConfig } from '#src/config/index';
+import { ConfigError, validateConfig } from '#src/config/index';
 import { loadConfig, packageRoot } from '#src/config/load';
 import { migrateConfig, migrationCandidate } from '#src/config/migrate';
 import { openDatabase, SCHEMA_VERSION } from '#src/db/open';
+import { migrateAccounts } from '#src/migrations/accounts';
 import { LockRepository } from '#src/repositories/lock.repository';
-import { SettingsStore } from '#src/repositories/settings.repository';
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import { AccountsService } from '#src/services/auth.service';
 import { SettingsService } from '#src/services/settings.service';
 import assert from 'node:assert/strict';
@@ -27,10 +30,13 @@ import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 
+const annaSQL =
+  "INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');";
+
 function fixture(t: TestContext) {
   const root = mkdtempSync(resolve(tmpdir(), 'zluggish-migrate-'));
   const storage = resolve(root, 'storage');
-  const stores: Array<SettingsStore> = [];
+  const stores: Array<MigrationSettings> = [];
   const cleanups: Array<() => void> = [];
   mkdirSync(storage);
   t.after(() => {
@@ -51,7 +57,7 @@ function fixture(t: TestContext) {
       cleanups.push(cleanup);
     },
     openSettings(readOnly = false) {
-      const store = SettingsStore.legacy(storage, readOnly);
+      const store = MigrationSettings.legacy(storage, readOnly);
       stores.push(store);
 
       return store;
@@ -77,9 +83,9 @@ function snapshot(root: string) {
       }
       const path = resolve(entry.parentPath, entry.name);
 
-      return [[relative(root, path), readFileSync(path).toString('hex')]];
+      return [[relative(root, path), readFileSync(path).toString('hex')] as const];
     })
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    .sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 await test('dry run maps original markers and rider data without creating files', async (t) => {
@@ -94,7 +100,7 @@ await test('dry run maps original markers and rider data without creating files'
   assert.equal(migrationCandidate(f).config.bots.multiplier, 4);
 });
 
-await test('direct migration generates loadable TS and preferences with no JSONC or source changes', async (t) => {
+await test('direct migration generates loadable TS and preferences without source changes', async (t) => {
   const f = fixture(t);
   addRiders(f.storage);
   writeFileSync(resolve(f.storage, 'server-ip.txt'), '192.0.2.5');
@@ -135,16 +141,9 @@ await test('direct migration generates loadable TS and preferences with no JSONC
   assert.equal(store.read(43)['ghosts.enabled'], false);
 
   for (const [path, hex] of original) {
-    assert.notEqual(path, undefined);
-    assert.notEqual(hex, undefined);
-
-    if (path === undefined || hex === undefined) {
-      throw new Error('Invalid snapshot');
-    }
     assert.equal(readFileSync(resolve(f.storage, path)).toString('hex'), hex);
   }
 
-  assert.ok(snapshot(f.root).every(([path]) => !(path?.endsWith('.jsonc') || path?.endsWith('.schema.json'))));
   await assert.rejects(migrateConfig(f), /Destination exists/);
 });
 
@@ -168,14 +167,14 @@ await test('publication failure after database commit resumes without losing lat
   writeFileSync(resolve(f.root, 'external'), 'blocks destination directory');
   await assert.rejects(migrateConfig(f));
   assert.ok(existsSync(resolve(f.storage, '.config-migration.json')));
-  const store = SettingsStore.legacy(f.storage);
+  const store = MigrationSettings.legacy(f.storage);
   store.save(42, { 'ghosts.enabled': false });
   store.close();
   unlinkSync(resolve(f.root, 'external'));
   await migrateConfig(f);
   assert.ok(existsSync(f.output));
   assert.ok(!existsSync(resolve(f.storage, '.config-migration.json')));
-  const reopened = SettingsStore.legacy(f.storage, true);
+  const reopened = MigrationSettings.legacy(f.storage, true);
   assert.equal(reopened.read(42)['ghosts.enabled'], false);
   reopened.close();
 });
@@ -272,30 +271,49 @@ await test('preference reset exposes configured defaults and invalid writes fail
   assert.throws(() => store.save(-1, {}));
 });
 
-await test('settings CLI dry runs do not create locks or a preference database', async (t) => {
+await test('settings commands change current storage and a dry run changes nothing', async (t) => {
+  const f = fixture(t);
+  const created = openDatabase(f.storage);
+  created.exec(annaSQL);
+  created.close();
+  mkdirSync(resolve(f.root, 'external'));
+  writeFileSync(f.output, `export default { storageDir: ${JSON.stringify(f.storage)} };`);
+  const content = () => snapshot(f.root).filter(([path]) => !/-(?:shm|wal)$/.test(path));
+  const before = content();
+
+  const args = ['--config', f.output, 'settings', 'set', '--user', '7', 'ghosts.enabled', 'true'];
+
+  await run([...args, '--dry-run'], () => {});
+  assert.deepEqual(content(), before);
+  await run(args, () => {});
+  const store = MigrationSettings.openReadOnly(f.storage);
+  assert.equal(store?.read(7)['ghosts.enabled'], true);
+  store?.close();
+  await run(['--config', f.output, 'settings', 'reset', '--user', '7', 'ghosts.enabled'], () => {});
+  assert.equal(readFileSync(f.output, 'utf8'), `export default { storageDir: ${JSON.stringify(f.storage)} };`);
+});
+
+await test('settings commands refuse storage that is not migrated and leave it alone', async (t) => {
   const f = fixture(t);
   addRiders(f.storage);
   renameSync(resolve(f.storage, 'zwift-offline.db'), resolve(f.storage, 'zluggish.db'));
   mkdirSync(resolve(f.root, 'external'));
   writeFileSync(f.output, `export default { storageDir: ${JSON.stringify(f.storage)} };`);
-  const before = snapshot(f.root);
+  const before = snapshot(f.storage);
 
-  const args = ['--config', f.output, 'settings', 'set', '--user', '42', 'ghosts.enabled', 'true'];
-
-  await run([...args, '--dry-run'], () => {});
-  assert.deepEqual(snapshot(f.root), before);
-  await run(args, () => {});
-  const store = SettingsStore.legacy(f.storage, true);
-  assert.equal(store.read(42)['ghosts.enabled'], true);
-  store.close();
-  await run(['--config', f.output, 'settings', 'reset', '--user', '42', 'ghosts.enabled'], () => {});
-  assert.equal(readFileSync(f.output, 'utf8'), `export default { storageDir: ${JSON.stringify(f.storage)} };`);
+  for (const args of [['show'], ['set', 'ghosts.enabled', 'true'], ['set', 'ghosts.enabled', 'true', '--dry-run']]) {
+    await assert.rejects(
+      run(['--config', f.output, 'settings', ...args, '--user', '42'], () => {}),
+      /older version/,
+    );
+  }
+  assert.deepEqual(snapshot(f.storage), before);
 });
 
 await test('preference conflicts fail even in dry run and leave existing settings intact', async (t) => {
   const f = fixture(t);
   addRiders(f.storage);
-  const store = SettingsStore.legacy(f.storage);
+  const store = MigrationSettings.legacy(f.storage);
   store.save(42, { 'ghosts.enabled': false });
   store.close();
   const before = snapshot(f.root);
@@ -304,17 +322,146 @@ await test('preference conflicts fail even in dry run and leave existing setting
   assert.equal(existsSync(f.output), false);
 });
 
+for (const convert of ['accounts migrate', 'server start']) {
+  await test(`config migrate works after ${convert} moved the ghost setting out of the account table`, async (t) => {
+    const f = fixture(t);
+    const db = new DatabaseSync(resolve(f.storage, 'zwift-offline.db'));
+    db.exec(`CREATE TABLE user (player_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, last_name TEXT, pass_hash TEXT,
+      enable_ghosts INTEGER NOT NULL);
+      INSERT INTO user VALUES (42, 'anna', 'Anna', 'Berg', NULL, 1), (43, 'bo', 'Bo', 'Ek', NULL, 0);`);
+    db.close();
+    mkdirSync(resolve(f.storage, '42'));
+    writeFileSync(resolve(f.storage, '42/strava_upload_method.txt'), 'free');
+    migrateAccounts(f.storage);
+
+    if (convert === 'server start') {
+      openDatabase(f.storage).close();
+    }
+    const stored = MigrationSettings.open(f.storage);
+    stored.save(43, { ...stored.read(43), 'uploads.kondis.enabled': false });
+    stored.close();
+
+    await migrateConfig(f);
+    const store = MigrationSettings.openReadOnly(f.storage);
+    assert.ok(store);
+    f.onCleanup(() => store.close());
+    assert.equal(store.read(42)['ghosts.enabled'], true);
+    assert.equal(store.read(42)['uploads.strava.method'], 'free');
+    assert.equal(store.read(43)['ghosts.enabled'], false);
+    assert.equal(store.read(43)['uploads.kondis.enabled'], false);
+  });
+}
+
+await test('Discord messages keep their # and ; characters in a migration', (t) => {
+  const f = fixture(t);
+  writeFileSync(
+    resolve(f.storage, 'discord.cfg'),
+    '[discord]\r\nchannel=42 ; main\r\nwelcome_message = Join #general; have fun\r\nhelp_message="See <#123456>; ask"\r\n# note\r\n',
+  );
+  const { discord } = migrationCandidate(f).config.integrations;
+  assert.equal(discord.channel, '42');
+  assert.equal(discord.welcomeMessage, 'Join #general; have fun');
+  assert.equal(discord.helpMessage, 'See <#123456>; ask');
+});
+
+await test('a refused account migration leaves no database behind', (t) => {
+  const f = fixture(t);
+
+  for (const rider of ['1', '2']) {
+    mkdirSync(resolve(f.storage, rider));
+    writeFileSync(resolve(f.storage, rider, 'profile.bin'), 'profile');
+  }
+  assert.throws(() => migrateAccounts(f.storage), /Ambiguous/);
+  assert.equal(existsSync(resolve(f.storage, 'zluggish.db')), false);
+  assert.throws(() => openDatabase(f.storage), /accounts migrate/);
+});
+
+await test('an account migration creates the only rider of a storage without user rows', (t) => {
+  const f = fixture(t);
+  mkdirSync(resolve(f.storage, '7'));
+  writeFileSync(
+    resolve(f.storage, '7', 'profile.bin'),
+    toBinary(PlayerProfileSchema, create(PlayerProfileSchema, { firstName: 'Ada', lastName: 'Rider' })),
+  );
+  migrateAccounts(f.storage);
+  const db = openDatabase(f.storage);
+  f.onCleanup(() => db.close());
+  assert.deepEqual(
+    { ...db.prepare('SELECT player_id, first_name, last_name, pass_hash FROM user').get() },
+    { player_id: 7, first_name: 'Ada', last_name: 'Rider', pass_hash: null },
+  );
+});
+
+await test('a blank TrainingPeaks folder, new or stored by an older version, reads as unset', (t) => {
+  const f = fixture(t);
+  const store = f.openSettings();
+  const folder = 'workouts.trainingpeaks.bridgeFolder';
+  store.save(42, { [folder]: ' ' });
+  assert.equal(store.read(42)[folder], '');
+  store.db.prepare('UPDATE rider_settings SET value=?').run(JSON.stringify({ [folder]: ' ' }));
+  const settings = SettingsService.resolveRiderSettings(validateConfig({}).riderDefaults, store.read(42));
+  assert.equal(settings.workouts.trainingpeaks.bridgeFolder, '');
+});
+
+await test('the command line names the input mistake', async (t) => {
+  const f = fixture(t);
+  const created = openDatabase(f.storage);
+  created.exec(annaSQL);
+  created.close();
+  mkdirSync(resolve(f.root, 'external'));
+  writeFileSync(f.output, `export default { storageDir: ${JSON.stringify(f.storage)} };`);
+  const set = ['--config', f.output, 'settings', 'set', '--user', '7'];
+
+  for (const [args, message] of [
+    [[...set, 'uploads.strava.method', 'free'], /must be JSON/],
+    [[...set, 'ghosts.enable', 'true'], /Use one of: ghosts\.enabled, /],
+    [[...set, 'ghosts.enabled', '5'], /ghosts\.enabled: /],
+    [['--config', f.output, 'settings', 'show', '--user', 'abc'], /--user must be/],
+    [['--config', f.output, 'settings', 'show', '--usr', '42'], /'--usr'/],
+    [['robopacer', 'list', '--wrld', 'watopia'], /'--wrld'/],
+  ] as const) {
+    await assert.rejects(
+      run([...args], () => {}),
+      (error) => error instanceof ConfigError && message.test(error.message),
+    );
+  }
+});
+
+await test('commands refuse a selected config that does not exist and leave the default storage alone', async (t) => {
+  const f = fixture(t);
+  const previous = process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
+  process.env.ZLUGGISH_CONTAINER_STORAGE_DIR = f.storage;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ZLUGGISH_CONTAINER_STORAGE_DIR;
+    } else {
+      process.env.ZLUGGISH_CONTAINER_STORAGE_DIR = previous;
+    }
+  });
+
+  for (const command of [
+    ['storage', 'backup', '--output', resolve(f.root, 'backup')],
+    ['uploads', 'pause'],
+  ]) {
+    await assert.rejects(
+      run(['--config', f.output, ...command], () => {}),
+      /Missing/,
+    );
+  }
+  assert.deepEqual(snapshot(f.root), []);
+});
+
 await test('settings persist rider overrides across reopen and reject newer schemas', (t) => {
   const f = fixture(t);
-  const store = SettingsStore.legacy(f.storage);
+  const store = MigrationSettings.legacy(f.storage);
   store.save(42, { 'ghosts.enabled': true, 'uploads.strava.method': 'free' });
   store.close();
-  const reopened = SettingsStore.legacy(f.storage);
+  const reopened = MigrationSettings.legacy(f.storage);
   assert.deepEqual(reopened.read(42), { 'ghosts.enabled': true, 'uploads.strava.method': 'free' });
   assert.deepEqual(reopened.read(43), {});
   reopened.db.exec('PRAGMA user_version=2');
   reopened.close();
-  assert.throws(() => SettingsStore.legacy(f.storage), /Unsupported/);
+  assert.throws(() => MigrationSettings.legacy(f.storage), /Unsupported/);
 });
 
 await test('account recovery uses config storage and honors an explicit storage override', async (t) => {
@@ -380,13 +527,7 @@ await test('account migration uses the selected config storage', async (t) => {
   renameSync(resolve(configured, 'zluggish.db'), resolve(configured, 'zwift-offline.db'));
   mkdirSync(resolve(f.root, 'external'));
   writeFileSync(f.output, `export default { storageDir: '../configured' };`);
-  const keepAlive = setInterval(() => {}, 1000);
-
-  try {
-    await run(['--config', f.output, 'accounts', 'migrate'], () => {});
-  } finally {
-    clearInterval(keepAlive);
-  }
+  await run(['--config', f.output, 'accounts', 'migrate'], () => {});
 
   const migrated = AccountsService.open(configured);
   assert.equal(migrated.get(user.player_id)?.first_name, 'Legacy');
@@ -394,19 +535,39 @@ await test('account migration uses the selected config storage', async (t) => {
   assert.equal(existsSync(resolve(f.storage, 'zluggish.db')), false);
 });
 
-await test('version 12 adds launcher access groups to an existing database without touching riders', (t) => {
-  const f = fixture(t);
+const downgrades = [
+  { version: 18, sql: 'ALTER TABLE activity_file ADD COLUMN "full" INTEGER NOT NULL DEFAULT 0;' },
+  { version: 17, sql: 'DROP TABLE relay_nonce;' },
+  { version: 16, sql: 'ALTER TABLE user DROP COLUMN last_login;' },
+  { version: 15, sql: 'ALTER TABLE user DROP COLUMN password_change_required;' },
+  {
+    version: 12,
+    sql: 'DROP TABLE access_seen; DROP TABLE access_group_rider; DROP TABLE access_group_email; DROP TABLE access_group;',
+  },
+];
+
+function upgradedFrom(f: ReturnType<typeof fixture>, version: number, seedSQL: string) {
   const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    DROP TABLE access_seen; DROP TABLE access_group_rider; DROP TABLE access_group_email; DROP TABLE access_group;
-    ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=11;`);
+  created.exec(seedSQL);
+
+  for (const downgrade of downgrades) {
+    if (downgrade.version > version) {
+      created.exec(downgrade.sql);
+    }
+  }
+  created.prepare('UPDATE version SET version=?').run(version);
   created.close();
 
   const db = openDatabase(f.storage);
   f.onCleanup(() => db.close());
   assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+
+  return db;
+}
+
+await test('version 12 adds launcher access groups to an existing database without touching riders', (t) => {
+  const f = fixture(t);
+  const db = upgradedFrom(f, 11, annaSQL);
   assert.equal(db.prepare('SELECT username FROM user WHERE player_id=7').get()?.username, 'anna@example.com');
   assert.equal(existsSync(resolve(f.storage, 'backups')), false);
 
@@ -423,55 +584,31 @@ await test('version 12 adds launcher access groups to an existing database witho
 
 await test('version 14 removes the Cloudflare Gateway table that version 13 made', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`CREATE TABLE access_gateway (
-    id INTEGER PRIMARY KEY CHECK (id = 1), secret_digest TEXT, secret_created_at INTEGER, certificate TEXT
+  const db = upgradedFrom(
+    f,
+    13,
+    `CREATE TABLE access_gateway (
+      id INTEGER PRIMARY KEY CHECK (id = 1), secret_digest TEXT, secret_created_at INTEGER, certificate TEXT
+    );
+    INSERT INTO access_gateway (id, secret_digest) VALUES (1, 'digest');`,
   );
-  INSERT INTO access_gateway (id, secret_digest) VALUES (1, 'digest');
-  ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-  DROP TABLE relay_nonce;
-    UPDATE version SET version=13;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='access_gateway'").get()?.n, 0);
 });
 
 await test('version 15 adds the one-time password flag to riders that already exist', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    ALTER TABLE user DROP COLUMN password_change_required; ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=14;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(f, 14, annaSQL);
   assert.equal(db.prepare('SELECT password_change_required AS v FROM user WHERE player_id=7').get()?.v, 0);
 });
 
 await test('version 16 adds the last sign-in time to riders that already exist', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    ALTER TABLE user DROP COLUMN last_login;
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=15;`);
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(f, 15, annaSQL);
   assert.equal(db.prepare('SELECT last_login AS v FROM user WHERE player_id=7').get()?.v, null);
 });
 
 await test('version 17 moves every relay nonce history entry into its own row', (t) => {
   const f = fixture(t);
-  const created = openDatabase(f.storage);
   const ledger = {
     old: { tcp: [3, 4], udp: [[9, 19, 2]] },
     current: {
@@ -482,17 +619,13 @@ await test('version 17 moves every relay nonce history entry into its own row', 
       ],
     },
   };
-  created.exec(`INSERT INTO user (player_id, username, first_name, last_name) VALUES (7, 'anna@example.com', 'Anna', 'Berg');
-    DROP TABLE relay_nonce;
-    UPDATE version SET version=16;`);
-  created
-    .prepare("INSERT INTO rider_document (player_id, name, data) VALUES (7, 'relay-nonce-history', ?)")
-    .run(Buffer.from(JSON.stringify(ledger)));
-  created.close();
-
-  const db = openDatabase(f.storage);
-  f.onCleanup(() => db.close());
-  assert.equal(db.prepare('SELECT version FROM version').get()?.version, SCHEMA_VERSION);
+  const db = upgradedFrom(
+    f,
+    16,
+    `${annaSQL}
+    INSERT INTO rider_document (player_id, name, data)
+      VALUES (7, 'relay-nonce-history', CAST('${JSON.stringify(ledger)}' AS BLOB));`,
+  );
   const rows = db.prepare('SELECT key_digest, history FROM relay_nonce WHERE player_id=7 ORDER BY key_digest').all();
   assert.deepEqual(
     rows.map((row) => [row.key_digest, row.history]),

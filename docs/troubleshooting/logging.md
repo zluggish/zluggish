@@ -54,6 +54,8 @@ If an external upload fails, send it again from the web app, under **Integration
 
 Each game sign-in gets a new relay key. One key may open at most 256 TCP connections and use at most 256 UDP connection IDs. The server refuses further connections with that key and writes the `network.relay_connection_limit` warning, at most once a minute. A normal ride stays well below the limit. If you see the warning, sign in to the game again.
 
+If the server itself fails while it handles a game packet, for example because the disk is full, it writes the `network.relay_failed` error with the cause, at most once a minute. The connection works again once the cause is gone.
+
 ## Companion app
 
 A Companion phone registration writes `companion.registered`. The Companion app does not keep a connection, so the log does not show a Companion disconnect. The server writes repeated registrations only once in a two-minute window.

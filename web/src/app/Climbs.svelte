@@ -1,9 +1,11 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { clock, day } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
   import type { Api } from '../lib/api';
-  import { categoryTabs, climbsResponse, clock, day, matchesTab, tabOf } from './climbs';
+  import { categoryTabs, climbsResponse, matchesTab, tabOf } from './climbs';
   import type { CategoryTab, Climb } from './climbs';
   import ClimbDetail from './ClimbDetail.svelte';
 
@@ -26,9 +28,6 @@
 
   const ordered = $derived([...(climbs ?? [])].sort((a, b) => ridden(b) - ridden(a)));
   const rides = $derived((climbs ?? []).reduce((sum, climb) => sum + climb.rides, 0));
-
-  const gradient = (climb: Climb) =>
-    climb.distanceKm && climb.elevationM !== null ? climb.elevationM / (climb.distanceKm * 10) : null;
 
   const plural = (count: number) => t('ride_count', { value1: count, value2: count === 1 ? t('ride') : t('rides') });
 
@@ -113,7 +112,7 @@
       total = body.total;
       climbs = body.climbs;
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('climbs_load_error');
+      failure = errorText(error);
     }
   });
 </script>
@@ -150,14 +149,14 @@
 
     <ul class="panel" id="climb-list">
       {#each filtered as climb (climb.road)}
-        {@const grade = gradient(climb)}
         {@const isOpen = expanded.has(climb.road)}
         <li>
           <div class="row">
             <p class="height">
               {#if climb.elevationM !== null}
                 <strong
-                  >{t('m', { value1: climb.elevationM.toLocaleString() })}<span class="hidden">{t('climbing')}</span
+                  >{t('m', { value1: climb.elevationM.toLocaleString() })}<span class="visually-hidden"
+                    >{t('climbing')}</span
                   ></strong
                 >
               {/if}
@@ -172,11 +171,8 @@
                 onclick={() => toggle(climb.road)}
               >
                 <h3>{climb.name}</h3>
-                {#if climb.profileSource === 'imported'}
-                  <span class="tag">{t('climb_real_profile')}</span>
-                {/if}
-                {#if climb.distanceKm !== null && grade !== null}
-                  <p>{t('km_at', { value1: climb.distanceKm, value2: grade.toFixed(1) })}</p>
+                {#if climb.distanceKm !== null && climb.avgGradePct !== null}
+                  <p>{t('km_at', { value1: climb.distanceKm, value2: climb.avgGradePct.toFixed(1) })}</p>
                 {/if}
               </button>
             </div>
@@ -238,24 +234,8 @@
 {/if}
 
 <style>
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
-  .narrow {
-    max-width: 34rem;
-  }
   .narrow p {
     margin-bottom: 0;
-  }
-  .notice.failed {
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-    padding-left: 0.75rem;
   }
 
   .tabs {
@@ -358,22 +338,6 @@
     font-size: 1rem;
     font-weight: 800;
     line-height: 1.25;
-  }
-  .tag {
-    display: inline;
-    margin-left: 0.5rem;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    color: #6a9955;
-    vertical-align: middle;
-  }
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
 
   .name p,

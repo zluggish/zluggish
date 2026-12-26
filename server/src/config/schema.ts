@@ -1,6 +1,6 @@
 import { t } from '#src/i18n/index';
 import { FeatureMode, LogLevelInput, RiderPosition, StravaMethod } from '#src/enum';
-import { FiniteAbove, FiniteFrom, IntBetween, NonBlank, satisfies, Text, withDefault } from '#src/schema';
+import { FiniteAbove, IntBetween, NonBlank, PositiveInt, satisfies, Text, withDefault } from '#src/schema';
 import { Schema, SchemaGetter } from 'effect';
 import { BlockList, isIP } from 'node:net';
 
@@ -59,10 +59,6 @@ const httpUrl = Schema.String.check(
   ),
 );
 
-const SafeInt = Schema.Int;
-
-const PositiveInt = IntBetween(1);
-
 const NonNegativeInt = IntBetween(0);
 
 const port = IntBetween(1, 65_535);
@@ -103,7 +99,7 @@ export const riderSettingsSchema = section({
   workouts: section({ trainingpeaks: section({ bridgeFolder: optionalPath.pipe(withDefault('')) }) }),
 });
 
-const optionalSafeInt = Schema.optional(SafeInt);
+const optionalSafeInt = Schema.optional(Schema.Int);
 
 const pelotonRider = Schema.Struct({
   countryCode: optionalSafeInt,
@@ -147,13 +143,7 @@ const peloton = Schema.Struct({
   id: NonBlank,
 });
 
-const logLevel = Schema.Enum(LogLevelInput).pipe(
-  Schema.decodeTo(Schema.Literals(['VERBOSE', 'INFO', 'WARNING', 'WARN', 'ERROR', 'CRITICAL', 'NOTSET']), {
-    decode: SchemaGetter.transform((level) => (level === 'DEBUG' ? 'VERBOSE' : level)),
-    encode: SchemaGetter.passthrough(),
-  }),
-  withDefault('INFO'),
-);
+const logLevel = Schema.Enum(LogLevelInput).pipe(withDefault('INFO'));
 
 const publicUrl = httpUrl.check(
   satisfies((value: string) => new URL(value).pathname === '/', t('schema_origin_invalid')),
@@ -206,7 +196,8 @@ export const configSchema = Schema.Struct({
   logging: section({
     level: logLevel,
     rideProgressIntervalSeconds: seconds.pipe(withDefault(60)),
-    metricsIntervalSeconds: seconds.pipe(withDefault(60)),
+    /** Deprecated and ignored. */
+    metricsIntervalSeconds: Schema.optional(seconds),
   }),
   network: section({
     host: listenerHost.pipe(withDefault('127.0.0.1')),
@@ -289,7 +280,7 @@ export const configSchema = Schema.Struct({
     leadSpread: number(1),
     fullRange: flag(false),
     maxLead: number(8),
-    diagInterval: FiniteFrom(0).pipe(withDefault(0)),
+    diagInterval: Schema.optional(Schema.Finite),
     latencyComp: Schema.Union([Schema.Finite, Text]).pipe(withDefault(0)),
     formationInterval: number(45),
     turnInterval: number(1200),

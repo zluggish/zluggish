@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t } from '../lib/i18n/shared';
+  import { t } from '../lib/i18n/index';
+  import { plainClick } from '../lib/links';
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
@@ -64,6 +65,15 @@
   }
 </script>
 
+{#snippet versionButton()}
+  {#if version}<button
+      class="version"
+      aria-label={t('about_zluggish_version', { value1: version })}
+      aria-haspopup="dialog"
+      onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
+    >{/if}
+{/snippet}
+
 <div class="bar" class:has-menu={!!menu}>
   {#if menu && !desktop}<button
       class="round"
@@ -78,7 +88,7 @@
     href="/"
     aria-label={t('zluggish_home')}
     onclick={(event) => {
-      if (onhome && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      if (onhome && plainClick(event)) {
         event.preventDefault();
         onhome();
       }
@@ -88,23 +98,13 @@
     <span class="wordmark">{t('zluggish')}</span>
   </a>
   {@render aside?.()}
-  {#if !menu && version}<button
-      class="version"
-      aria-label={`About Zluggish v${version}`}
-      aria-haspopup="dialog"
-      onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-    >{/if}
+  {#if !menu}{@render versionButton()}{/if}
 </div>
 {#if menu && desktop}
   <aside class="sidebar" aria-label={t('menu')}>
     <div class="sheet">
       {@render menu()}
-      {#if version}<button
-          class="version"
-          aria-label={`About Zluggish v${version}`}
-          aria-haspopup="dialog"
-          onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-        >{/if}
+      {@render versionButton()}
     </div>
   </aside>
 {:else if menu}
@@ -123,12 +123,7 @@
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button
       >
       {@render menu()}
-      {#if version}<button
-          class="version"
-          aria-label={`About Zluggish v${version}`}
-          aria-haspopup="dialog"
-          onclick={() => about?.showModal()}>{t('v', { value1: version })}</button
-        >{/if}
+      {@render versionButton()}
     </div>
   </dialog>
 {/if}
@@ -164,7 +159,7 @@
           class="crumb"
           href={crumb.href}
           onclick={(event) => {
-            if (onback && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            if (onback && plainClick(event)) {
               event.preventDefault();
               onback();
             }
@@ -176,27 +171,19 @@
           aria-label={back.label}
           title={back.label}
           onclick={(event) => {
-            if (onback && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            if (onback && plainClick(event)) {
               event.preventDefault();
               onback();
             }
           }}
         ></a>{/if}
       <h1>{title}</h1>
-    </header>{:else}<h1 class="hidden-heading">{title}</h1>{/if}
+    </header>{:else}<h1 class="visually-hidden">{title}</h1>{/if}
   <ConnectionBanner />
   {@render children()}
 </main>
 
 <style>
-  .hidden-heading {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .bar {
     display: flex;
     align-items: center;
@@ -261,11 +248,6 @@
   }
   :global(html:has(dialog.drawer[open])) {
     overflow: hidden;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .drawer {
-      transition: none;
-    }
   }
   .sidebar {
     position: fixed;
@@ -452,47 +434,6 @@
   }
   @media (max-width: 500px) {
     .bar,
-    .version:hover {
-      color: var(--text);
-    }
-    .about {
-      width: min(23rem, calc(100vw - 2rem));
-      box-sizing: border-box;
-      padding: 0;
-      border: 1px solid var(--line);
-      border-radius: 1rem;
-      background: #1a2432;
-      color: var(--text);
-      box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
-    }
-    .about::backdrop {
-      background: rgb(8 12 18 / 0.6);
-    }
-    .about-content {
-      padding: 1.5rem;
-    }
-    .about h2 {
-      margin: 0 3rem 1.5rem 0;
-      font-size: 1.15rem;
-    }
-    .about-close {
-      position: absolute;
-      top: 0.75rem;
-      right: 0.75rem;
-      margin: 0;
-    }
-    .about dl {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 0.75rem 1rem;
-      margin-bottom: 1.5rem;
-    }
-    .about dt {
-      color: var(--muted);
-    }
-    .about dd {
-      margin: 0;
-    }
     main {
       padding-inline: 1rem;
     }

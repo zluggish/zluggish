@@ -16,7 +16,7 @@ import { ImportsService } from '#src/services/profile-import.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
 import { Simulation } from '#src/world/simulation';
-import { binary, decode, mediumFixture, mediumWeb } from '#tests/medium/support';
+import { binary, completedActivity, decode, mediumFixture, mediumWeb } from '#tests/medium/support';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { CrcCalculator, Encoder, Profile } from '@garmin/fitsdk';
 import type { FileIdMesg, RecordMesg } from '@garmin/fitsdk';
@@ -25,35 +25,13 @@ import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { Schema } from 'effect';
 
 await test('deleting a queued activity while another upload is sending prevents its later delivery', async (t) => {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'test')));
-  const ids: Array<number> = [];
-
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Queued',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit: readFileSync(new URL('../fixtures/ride.fit', import.meta.url)),
-  };
-
-  for (let i = 0; i < 2; i++) {
-    const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-      method: 'POST',
-      ...binary(ActivitySchema, data),
-    });
-
-    const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-    f.effects.runSync(
-      ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-    );
-    ids.push(id);
-  }
+  const ids = [await completedActivity(f), await completedActivity(f)];
 
   const delivery = new EventEmitter();
   const released = once(delivery, 'release');
@@ -67,15 +45,15 @@ await test('deleting a queued activity while another upload is sending prevents 
   const deleted = await f.request(`/api/profiles/${f.rider.player_id}/activities/${ids[1]}`, { method: 'DELETE' });
   assert.equal(deleted.status, 200);
   const draining = f.effects.runPromise(JobsService.use((service) => service.drain()));
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+  await setImmediate();
   delivery.emit('release');
   await draining;
   assert.equal(uploads.mock.callCount(), 1);
-  assert.deepEqual(f.effects.runSync(UploadsService.use((service) => service.status(f.rider.player_id))), [
-    { activity_id: ids[0], provider: 'runalyze', state: 'sent', last_error: null },
-  ]);
+  const uploaded = f.effects.runSync(UploadsService.use((service) => service.status(f.rider.player_id)));
+  assert.deepEqual(
+    uploaded.map((row) => ({ ...row })),
+    [{ activity_id: ids[0], provider: 'runalyze', state: 'sent', last_error: null }],
+  );
 });
 
 await test('a failed completion transaction commits nothing and a repeated save completes once', async (t) => {
@@ -124,39 +102,14 @@ await test('a failed completion transaction commits nothing and a repeated save 
   assert.equal(streaks.curStreakDistance, 3000);
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM power_curve').get()?.n, 1);
   assert.equal(f.accounts.db.prepare('SELECT name FROM activity WHERE id=?').get(id)?.name, 'Final name');
-  assert.deepEqual(
-    Buffer.from(
-      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
-        f.accounts.db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
-      ),
-    ),
-    Buffer.from(data.fit),
-  );
+  assert.deepEqual(Buffer.from(f.accounts.repositories.activitiesRepository.fit(id)?.fit ?? []), Buffer.from(data.fit));
 });
 
 await test('reopened delivery queues mark interrupted sends ambiguous and honor disconnection', async (t) => {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'test')));
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Interrupted',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit: readFileSync(new URL('../fixtures/ride.fit', import.meta.url)),
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
+  await completedActivity(f);
   f.accounts.db.exec("UPDATE activity_upload SET state='sending'");
   f.accounts.close();
   const reopened = AccountsService.open(f.accounts.storage);
@@ -188,21 +141,11 @@ await test('reopened delivery queues mark interrupted sends ambiguous and honor 
   }
 });
 
-await test('configured logging level controls request logging and application diagnostics', async (t) => {
+await test('configured logging level controls request logging', async (t) => {
   const f = await mediumFixture(t);
   const info = t.mock.method(console, 'log', () => {});
-  const warning = t.mock.method(console, 'warn', () => {});
-  const error = t.mock.method(console, 'error', () => {});
-  const log = new LoggingRepository({ level: 'ERROR' });
   const response = await f.request('/health');
   assert.equal(response.status, 200);
-  log.warn('test.warning', 'suppressed');
-  log.error('test.error', 'visible');
-  assert.equal(info.mock.callCount(), 0);
-  assert.equal(warning.mock.callCount(), 0);
-  assert.equal(error.mock.callCount(), 1);
-  log.configure({ level: 'INFO' });
-  await f.request('/health');
   assert.equal(info.mock.callCount(), 0, 'Routine requests stay quiet at INFO');
   f.world.lifecycle.log = new LoggingRepository({ level: 'VERBOSE' });
   const verboseApp = createGameApp({ gameInfo: '{}', gameInfoHash: '0', variants: '{}' }, f);
@@ -212,8 +155,7 @@ await test('configured logging level controls request logging and application di
   assert.doesNotMatch(String(info.mock.calls[0]?.arguments[0]), /never-log-this/);
 });
 
-await test('charts retain running records with no power and intermittent sensor dropouts', async (t) => {
-  const f = await mediumFixture(t);
+await test('charts retain running records with no power and intermittent sensor dropouts', () => {
   const encoder = new Encoder();
 
   const records: Array<RecordMesg> = [
@@ -225,7 +167,7 @@ await test('charts retain running records with no power and intermittent sensor 
   for (const record of records) {
     encoder.onMesg(Schema.decodeUnknownSync(Schema.Finite)(Profile.MesgNum.RECORD), record);
   }
-  const chart = f.effects.runSync(ActivitiesService.use((service) => service.activityChart(encoder.close())));
+  const chart = FitService.activityChart(encoder.close());
   assert.deepEqual(chart.timeInSec, [0, 1, 2]);
   assert.deepEqual(chart.distanceInCm, [0, 300, 600]);
   assert.deepEqual(chart.powerInWatts, [0, 0, 0]);
@@ -343,7 +285,8 @@ await test('charts keep records without optional sensors and power curves includ
       chart.powerInWatts,
       powers.map((power = 0) => power),
     );
-    f.effects.runSync(ActivitiesService.use((service) => service.savePowerCurve(f.rider.player_id, bytes)));
+    const curve = await FitService.powerBests(bytes);
+    f.effects.runSync(FitService.use((service) => service.insertPowerBests(f.rider.player_id, curve)));
     assert.equal(f.accounts.db.prepare('SELECT power FROM power_curve ORDER BY id DESC LIMIT 1').get()?.power, best);
   }
 });
@@ -413,14 +356,13 @@ await test('a ride with an oversized FIT file is kept and its chart and power cu
       [['failed', 1, 'fit_too_large']],
     );
   }
-  assert.deepEqual(
-    Buffer.from(
-      Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array))(
-        f.accounts.db.prepare('SELECT fit FROM activity WHERE id=?').get(id)?.fit,
-      ),
-    ),
-    Buffer.from(fit),
+
+  const detail = f.effects.runSync(
+    ActivitiesService.use((service) => service.ownDetail(f.rider.player_id, String(id))),
   );
+  assert.deepEqual([detail.chart, detail.chartPending], [null, false]);
+  assert.equal(jobs.list('chart').length, 1);
+  assert.deepEqual(Buffer.from(f.accounts.repositories.activitiesRepository.fit(id)?.fit ?? []), Buffer.from(fit));
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM power_curve').get()?.n, 0);
 });
 

@@ -81,22 +81,6 @@
 {/if}
 
 <style>
-  .profile {
-    --band-flat: #2d8a4e;
-    --band-easy: #c9a020;
-    --band-steady: #d47020;
-    --band-steep: #c03030;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .profile {
-      --band-flat: #4caf50;
-      --band-easy: #ffd54f;
-      --band-steady: #ff9800;
-      --band-steep: #f44336;
-    }
-  }
-
   .profile svg {
     display: block;
     width: 100%;
@@ -104,16 +88,16 @@
   }
 
   .band-flat {
-    fill: var(--band-flat);
+    fill: #4caf50;
   }
   .band-easy {
-    fill: var(--band-easy);
+    fill: #ffd54f;
   }
   .band-steady {
-    fill: var(--band-steady);
+    fill: #ff9800;
   }
   .band-steep {
-    fill: var(--band-steep);
+    fill: #f44336;
   }
 
   .label {

@@ -50,12 +50,10 @@ export const NonNegativeInt = IntBetween(0);
 
 export const PositiveIntFromString = Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1));
 
+export const decodeId = Schema.decodeUnknownSync(PositiveIntFromString);
+
 export function FiniteAbove(minimum: number) {
   return Schema.Finite.check(Schema.isGreaterThan(minimum));
-}
-
-export function FiniteFrom(minimum: number) {
-  return Schema.Finite.check(Schema.isGreaterThanOrEqualTo(minimum));
 }
 
 export interface SchemaProblem {
@@ -72,6 +70,13 @@ export function schemaProblems(error: Schema.SchemaError): Array<SchemaProblem> 
   }));
 }
 
+export function problemPaths(error: Schema.SchemaError) {
+  return schemaProblems(error)
+    .map((problem) => problem.path)
+    .join(', ')
+    .slice(0, 200);
+}
+
 export function fieldErrors(error: Schema.SchemaError) {
   const fields: Record<string, Array<string>> = {};
 
@@ -84,20 +89,13 @@ export function fieldErrors(error: Schema.SchemaError) {
 
 export const Url = Schema.String.check(satisfies((value: string) => URL.canParse(value), t('schema_url_invalid')));
 
-export const Email = Schema.String.check(
-  Schema.isPattern(/^(?!\.)(?!.*\.\.)([\w'+.-]*[\w+-])@([\da-z][\da-z-]*\.)+[a-z]{2,}$/i, {
-    expected: t('schema_email_label'),
-  }),
-);
-
-export const Lowercase = Schema.String.pipe(
-  Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.transform((value: string) => value.toLowerCase()),
-    encode: SchemaGetter.passthrough(),
-  }),
-);
-
 export const NumberFromInput = Schema.Union([Schema.Finite, Schema.NumberFromString.check(Schema.isFinite())]);
+
+export const PageLimit = NumberFromInput.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(1000),
+);
 
 export const IsoDateTime = Schema.String.check(
   satisfies(

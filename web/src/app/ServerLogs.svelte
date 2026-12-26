@@ -2,6 +2,7 @@
   import CopyButton from '../components/CopyButton.svelte';
   import { tick } from 'svelte';
   import { t } from '../lib/i18n/index';
+  import { errorText } from '../lib/errors';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { parseLogEntry, rank } from './server-logs';
   import type { LogEntry, LogSeverity } from './server-logs';
@@ -64,7 +65,7 @@
       entries = (await load()).entries.map(parseLogEntry);
       updated = new Date();
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : t('server_logs_load_error');
+      errorMessage = errorText(error);
     } finally {
       loading = false;
     }
@@ -566,15 +567,6 @@
     margin: 0.6rem 0 0;
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
   @media (max-width: 560px) {
     .filters {
       display: flex;
@@ -603,12 +595,6 @@
 
     .event {
       margin-left: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    li {
-      transition: none;
     }
   }
 </style>

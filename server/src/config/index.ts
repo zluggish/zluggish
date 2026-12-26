@@ -21,7 +21,6 @@ export function defineConfig<T extends ConfigDefinition>(config: T): T {
 export class ConfigError extends Error {}
 
 const decodeConfig = Schema.decodeUnknownSync(configSchema, strict);
-
 const decodeRiderSettings = Schema.decodeUnknownSync(riderSettingsSchema, strict);
 
 export function validationError(error: Schema.SchemaError): ConfigError {

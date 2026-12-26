@@ -47,6 +47,21 @@ function open(storage: string) {
 
   const identity = (value: string) => resolveIdentity(value, get);
 
+  function nextPlayerId() {
+    const occupied = [
+      ...list().map((user) => user.player_id),
+      ...repositories.filesRepository
+        .readdirSync(storage)
+        .filter((name) => /^\d+$/.test(name))
+        .map(Number),
+      repositories.systemFlagsRepository.retiredPlayerId(),
+    ];
+
+    const id = Math.max(0, ...occupied) + 1;
+
+    return Number.isSafeInteger(id) && id <= 2_147_483_647 ? id : null;
+  }
+
   async function create(name: string, password: string, username?: string): Promise<User> {
     const displayName = name.trim();
 
@@ -62,18 +77,9 @@ function open(storage: string) {
     db.exec('BEGIN IMMEDIATE');
 
     try {
-      const occupied = [
-        ...list().map((user) => user.player_id),
-        ...repositories.filesRepository
-          .readdirSync(storage)
-          .filter((name) => /^\d+$/.test(name))
-          .map(Number),
-        repositories.systemFlagsRepository.retiredPlayerId(),
-      ];
+      const id = nextPlayerId();
 
-      const id = Math.max(0, ...occupied) + 1;
-
-      if (!Number.isSafeInteger(id) || id > 2_147_483_647) {
+      if (id === null) {
         throw new ConfigError(t('rider_id_space_exhausted'));
       }
       const folder = resolve(storage, String(id));
@@ -174,6 +180,7 @@ function open(storage: string) {
     byUsername,
     recordLogin,
     loginNameTaken,
+    nextPlayerId,
     identityOf,
     identity,
     create,

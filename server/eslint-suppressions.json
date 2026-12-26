@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "server/src/repositories/apk.repository.ts": {
-    "local/no-comments": {
-      "count": 1
-    }
-  },
   "server/src/repositories/checkpoint.worker.ts": {
     "local/no-comments": {
       "count": 1
@@ -22,11 +17,6 @@
   "server/src/repositories/logging.repository.ts": {
     "local/no-comments": {
       "count": 2
-    }
-  },
-  "server/src/repositories/toolchain.repository.ts": {
-    "local/no-comments": {
-      "count": 1
     }
   },
   "server/tests/medium/accounts-workflows.spec.ts": {
@@ -39,17 +29,7 @@
       "count": 1
     }
   },
-  "server/tests/medium/compatibility.spec.ts": {
-    "local/no-comments": {
-      "count": 1
-    }
-  },
   "server/tests/medium/web-app-hardening.spec.ts": {
-    "local/no-comments": {
-      "count": 1
-    }
-  },
-  "web/src/app/Activities.svelte": {
     "local/no-comments": {
       "count": 1
     }

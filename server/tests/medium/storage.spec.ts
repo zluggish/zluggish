@@ -9,7 +9,6 @@ import { RouteResultSaveRequestSchema } from '#src/protocol/generated/route-resu
 import { UserStorageSchema } from '#src/protocol/generated/user_storage_pb';
 import { ZFileProtoSchema, ZFilesProtoSchema } from '#src/protocol/generated/zfiles_pb';
 import { AssetFiles } from '#src/repositories/files.repository';
-import { ImportsService } from '#src/services/profile-import.service';
 import { WorkoutsService } from '#src/services/workout.service';
 import { binary, decode, mediumFixture } from '#tests/medium/support';
 import assert from 'node:assert/strict';
@@ -20,7 +19,7 @@ import { Effect, Layer, Schema } from 'effect';
 
 for (const companion of [false, true]) {
   for (const json of [false, true]) {
-    await test(`F01 zfile lifecycle: Companion=${companion}, JSON response=${json}`, async (t) => {
+    await test(`zfile lifecycle: Companion=${companion}, JSON response=${json}`, async (t) => {
       t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 13, 12) });
       const f = await mediumFixture(t);
       const path = resolve(f.profiles.folder(f.rider.player_id), 'customworkouts', 'tempo.zwo');
@@ -70,10 +69,14 @@ for (const companion of [false, true]) {
       assert.equal(String(updated.id), String(metadata.id));
 
       if (json) {
-        assert.equal(
-          updated.lastModified,
-          new Date(Date.UTC(2026, 10, 13, 12, 0, 5)).toISOString().replace('Z', '+0000'),
-        );
+        assert.match(second.headers.get('Content-Type') ?? '', /application\/json/);
+        assert.deepEqual(updated, {
+          id: metadata.id,
+          folder: 'customworkouts',
+          name: 'tempo.zwo',
+          content: null,
+          lastModified: '2026-11-13T12:00:05.000+0000',
+        });
       } else {
         assert.equal(updated.timestamp, BigInt(Date.UTC(2026, 10, 13, 12, 0, 5) / 1000));
       }
@@ -106,11 +109,12 @@ for (const companion of [false, true]) {
   }
 }
 
-await test('F01 invalid base64 and unsafe filenames cannot create files or metadata', async (t) => {
+await test('invalid base64 and unsafe filenames cannot create files or metadata', async (t) => {
   const f = await mediumFixture(t);
 
-  for (const [name, content] of [
+  for (const [name = '', content] of [
     ['bad.zwo', '!invalid!'],
+    ['bad.zwo', 'eA='],
     ['../escape', 'dGVzdA=='],
   ]) {
     const response = await f.request('/api/zfiles', {
@@ -120,6 +124,7 @@ await test('F01 invalid base64 and unsafe filenames cannot create files or metad
     });
 
     assert.equal(response.status, 400);
+    assert.equal(existsSync(resolve(f.profiles.folder(f.rider.player_id), 'customworkouts', name)), false);
   }
 
   const malformed = await f.request('/api/zfiles', {
@@ -133,166 +138,189 @@ await test('F01 invalid base64 and unsafe filenames cannot create files or metad
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile').get()?.n, 0);
 });
 
-{
-  await test('F02 avatar multipart/raw upload preserves image bytes and rejects cross-rider replacement', async (t) => {
-    const f = await mediumFixture(t);
-    const image = new Uint8Array([255, 216, 255, 224, 0, 2, 255, 217]);
-    const upload = `/api/profiles/${f.rider.player_id}/photo`;
-    const download = `/download/${f.rider.player_id}/avatarLarge.jpg`;
+await test('avatar multipart/raw upload preserves image bytes and rejects cross-rider replacement', async (t) => {
+  const f = await mediumFixture(t);
+  const image = new Uint8Array([255, 216, 255, 224, 0, 2, 255, 217]);
+  const upload = `/api/profiles/${f.rider.player_id}/photo`;
+  const download = `/download/${f.rider.player_id}/avatarLarge.jpg`;
 
-    for (const multipart of [true, false]) {
-      const form = new FormData();
-      form.set('photo', new File([image], 'avatar.jpg', { type: 'image/jpeg' }));
-      const response6 = await f.request(upload, { method: 'POST', body: multipart ? form : image });
-      assert.equal(response6.status, 200);
-      const response = await f.app.request(download);
-      assert.equal(response.headers.get('Content-Type'), 'image/jpeg');
-      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
-    }
+  for (const multipart of [true, false]) {
+    const form = new FormData();
+    form.set('photo', new File([image], 'avatar.jpg', { type: 'image/jpeg' }));
+    const response6 = await f.request(upload, { method: 'POST', body: multipart ? form : image });
+    assert.equal(response6.status, 200);
+    const response = await f.app.request(download);
+    assert.equal(response.headers.get('Content-Type'), 'image/jpeg');
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
+  }
 
-    const response7 = await f.request(upload, {
-      method: 'POST',
-      body: 'broken',
-      headers: { 'Content-Type': 'multipart/form-data; boundary=broken' },
+  const response7 = await f.request(upload, {
+    method: 'POST',
+    body: 'broken',
+    headers: { 'Content-Type': 'multipart/form-data; boundary=broken' },
+  });
+
+  assert.equal(response7.status, 400);
+  const response8 = await f.request(upload, { method: 'POST', body: image }, f.other);
+  assert.equal(response8.status, 401);
+  const response9 = await f.request(download);
+  assert.deepEqual(new Uint8Array(await response9.arrayBuffer()), image);
+});
+
+await test('profile zero returns 400 without invalidating the token; replacement clears omitted fields', async (t) => {
+  const f = await mediumFixture(t);
+
+  for (const suffix of ['', '/in-game-fields']) {
+    const response10 = await f.request(`/api/profiles/0${suffix}`, {
+      method: 'PUT',
+      ...binary(PlayerProfileSchema, {}),
     });
 
-    assert.equal(response7.status, 400);
-    const response8 = await f.request(upload, { method: 'POST', body: image }, f.other);
-    assert.equal(response8.status, 401);
-    const response9 = await f.request(download);
-    assert.deepEqual(new Uint8Array(await response9.arrayBuffer()), image);
-  });
-}
+    assert.equal(response10.status, 400);
 
-{
-  await test('F03 profile zero returns 400 without invalidating the token; replacement clears omitted fields', async (t) => {
-    const f = await mediumFixture(t);
+    const response11 = await f.request(`/api/profiles/${f.other.player_id}${suffix}`, {
+      method: 'PUT',
+      ...binary(PlayerProfileSchema, {}),
+    });
 
-    for (const suffix of ['', '/in-game-fields']) {
-      const response10 = await f.request(`/api/profiles/0${suffix}`, {
-        method: 'PUT',
-        ...binary(PlayerProfileSchema, {}),
-      });
+    assert.equal(response11.status, 401);
 
-      assert.equal(response10.status, 400);
+    const response12 = await f.request(`/api/profiles/${f.rider.player_id}${suffix}`, {
+      method: 'PUT',
+      ...binary(PlayerProfileSchema, { totalRunDistance: 12_345 }),
+    });
 
-      const response11 = await f.request(`/api/profiles/${f.other.player_id}${suffix}`, {
-        method: 'PUT',
-        ...binary(PlayerProfileSchema, {}),
-      });
+    assert.equal(response12.status, 204);
+    assert.equal(f.profiles.get(f.rider.player_id).totalRunDistance, 12_345);
 
-      assert.equal(response11.status, 401);
+    const response13 = await f.request(`/api/profiles/${f.rider.player_id}${suffix}`, {
+      method: 'PUT',
+      ...binary(PlayerProfileSchema, {}),
+    });
 
-      const response12 = await f.request(`/api/profiles/${f.rider.player_id}${suffix}`, {
-        method: 'PUT',
-        ...binary(PlayerProfileSchema, { totalRunDistance: 12_345 }),
-      });
+    assert.equal(response13.status, 204);
+    assert.equal(f.profiles.get(f.rider.player_id).totalRunDistance, 0);
+    const response14 = await decode(await f.request('/api/profiles/me'), PlayerProfileSchema);
+    assert.equal(response14.id, BigInt(f.rider.player_id));
+  }
+});
 
-      assert.equal(response12.status, 204);
-      assert.equal(f.profiles.get(f.rider.player_id).totalRunDistance, 12_345);
+await test('portal badges appear on later loads as completions cross each threshold, without duplicates', async (t) => {
+  const f = await mediumFixture(t);
+  const profile = f.profiles.get(f.rider.player_id);
+  profile.savedGame = new Uint8Array(337);
+  profile.savedGame[264] = 2;
+  profile.savedGame[272] = 128;
+  profile.savedGame[273] = 1;
+  f.profiles.save(f.rider.player_id, profile);
 
-      const response13 = await f.request(`/api/profiles/${f.rider.player_id}${suffix}`, {
-        method: 'PUT',
-        ...binary(PlayerProfileSchema, {}),
-      });
-
-      assert.equal(response13.status, 204);
-      assert.equal(f.profiles.get(f.rider.player_id).totalRunDistance, 0);
-      const response14 = await decode(await f.request('/api/profiles/me'), PlayerProfileSchema);
-      assert.equal(response14.id, BigInt(f.rider.player_id));
-    }
-  });
-}
-
-for (const count of [0, 1, 9, 10, 24, 25]) {
-  await test(`F04 portal badges derive at threshold ${count} and persist idempotently`, async (t) => {
-    const f = await mediumFixture(t);
-    const profile = f.profiles.get(f.rider.player_id);
-    profile.savedGame = new Uint8Array(337);
-    profile.savedGame[264] = 2;
-    profile.savedGame[272] = 128;
-    profile.savedGame[273] = 1;
-    f.profiles.save(f.rider.player_id, profile);
-
-    for (let i = 0; i < count; i++) {
-      const response15 = await f.request('/api/route-results', {
-        method: 'POST',
-        ...binary(RouteResultSaveRequestSchema, { routeHash: 10_001n }),
-      });
-
-      assert.equal(response15.status, 202);
-    }
-
-    await f.request(
+  const complete = async (user = f.rider) => {
+    const response15 = await f.request(
       '/api/route-results',
       { method: 'POST', ...binary(RouteResultSaveRequestSchema, { routeHash: 10_001n }) },
-      f.other,
+      user,
     );
 
-    const expected = [7, 8, ...(count >= 1 ? [211] : []), ...(count >= 10 ? [212] : []), ...(count >= 25 ? [213] : [])];
+    assert.equal(response15.status, 202);
+  };
+
+  await complete(f.other);
+  let completed = 0;
+
+  for (const [count, badges] of [
+    [0, []],
+    [1, [211]],
+    [9, [211]],
+    [10, [211, 212]],
+    [24, [211, 212]],
+    [25, [211, 212, 213]],
+  ] as const) {
+    for (; completed < count; completed++) {
+      await complete();
+    }
 
     for (let i = 0; i < 2; i++) {
       const result = await decode(await f.request('/api/achievement/loadPlayerAchievements'), AchievementsSchema);
       assert.deepEqual(
         result.achievements.map((a) => a.id),
-        expected,
+        [7, 8, ...badges],
+        `${count} completions`,
       );
     }
 
     assert.ok(f.effects.runSync(DocumentsService.use((service) => service.has(f.rider.player_id, 'achievements.bin'))));
+  }
+});
+
+await test('an unlock before the first load keeps the saved-game badges', async (t) => {
+  const f = await mediumFixture(t);
+  const profile = f.profiles.get(f.rider.player_id);
+  profile.savedGame = new Uint8Array(337);
+  profile.savedGame[264] = 2;
+  profile.savedGame[272] = 128;
+  profile.savedGame[273] = 1;
+  f.profiles.save(f.rider.player_id, profile);
+
+  await f.request('/api/achievement/unlock', {
+    method: 'POST',
+    ...binary(AchievementsSchema, { achievements: [{ id: 42 }] }),
   });
-}
 
-{
-  await test('achievement unlock and multi-field game storage survive repeated reads without duplicates', async (t) => {
-    const f = await mediumFixture(t);
+  const loaded = await decode(await f.request('/api/achievement/loadPlayerAchievements'), AchievementsSchema);
+  assert.deepEqual(
+    loaded.achievements.map((achievement) => achievement.id),
+    [7, 8, 42],
+  );
+});
 
-    for (let i = 0; i < 2; i++) {
-      const response16 = await f.request('/api/achievement/unlock', {
-        method: 'POST',
-        ...binary(AchievementsSchema, { achievements: [{ id: 42 }] }),
-      });
+await test('achievement unlock and multi-field game storage survive repeated reads without duplicates', async (t) => {
+  const f = await mediumFixture(t);
 
-      assert.equal(response16.status, 202);
-    }
+  for (let i = 0; i < 2; i++) {
+    const response16 = await f.request('/api/achievement/unlock', {
+      method: 'POST',
+      ...binary(AchievementsSchema, { achievements: [{ id: 42 }] }),
+    });
 
-    const response17 = await decode(await f.request('/api/achievement/loadPlayerAchievements'), AchievementsSchema);
-    assert.deepEqual(
-      response17.achievements.map((a) => a.id),
-      [42],
-    );
+    assert.equal(response16.status, 202);
+  }
 
-    for (const signature of ['frame-1', 'frame-2']) {
-      const response18 = await f.request('/api/player-profile/user-game-storage/attributes', {
-        method: 'POST',
-        ...binary(UserStorageSchema, {
-          attributes: [{ bikeProgress: { signature, level: 3 }, gameSettings: { minimalLeaderboards: 1 } }],
-        }),
-      });
+  const response17 = await decode(await f.request('/api/achievement/loadPlayerAchievements'), AchievementsSchema);
+  assert.deepEqual(
+    response17.achievements.map((a) => a.id),
+    [42],
+  );
 
-      assert.equal(response18.status, 202);
-    }
+  for (const signature of ['frame-1', 'frame-2']) {
+    const response18 = await f.request('/api/player-profile/user-game-storage/attributes', {
+      method: 'POST',
+      ...binary(UserStorageSchema, {
+        attributes: [{ bikeProgress: { signature, level: 3 }, gameSettings: { minimalLeaderboards: 1 } }],
+      }),
+    });
 
-    const storage = await decode(
-      await f.request('/api/player-profile/user-game-storage/attributes?n=24&n=24&n=22'),
-      UserStorageSchema,
-    );
+    assert.equal(response18.status, 202);
+  }
 
-    assert.equal(storage.attributes.length, 2);
-    assert.deepEqual(
-      storage.attributes.map((a) => a.bikeProgress?.signature),
-      ['frame-1', 'frame-2'],
-    );
-    assert.equal(storage.attributes.filter((a) => a.gameSettings).length, 1);
+  const storage = await decode(
+    await f.request('/api/player-profile/user-game-storage/attributes?n=24&n=24&n=22'),
+    UserStorageSchema,
+  );
 
-    const outsider = await decode(
-      await f.request('/api/player-profile/user-game-storage/attributes?n=24', {}, f.other),
-      UserStorageSchema,
-    );
+  assert.equal(storage.attributes.length, 2);
+  assert.deepEqual(
+    storage.attributes.map((a) => a.bikeProgress?.signature),
+    ['frame-1', 'frame-2'],
+  );
+  assert.equal(storage.attributes.filter((a) => a.gameSettings).length, 1);
 
-    assert.equal(outsider.attributes.length, 0);
-  });
-}
+  const outsider = await decode(
+    await f.request('/api/player-profile/user-game-storage/attributes?n=24', {}, f.other),
+    UserStorageSchema,
+  );
+
+  assert.equal(outsider.attributes.length, 0);
+});
 
 await test('CDN workout endpoint serves exactly the cached XML', async (t) => {
   const f = await mediumFixture(t);
@@ -306,31 +334,7 @@ await test('CDN workout endpoint serves exactly the cached XML', async (t) => {
   assert.equal(await response.text(), readFileSync(file, 'utf8'));
 });
 
-await test('zfile uploads cannot create internal import journals through either upload format', async (t) => {
-  const f = await mediumFixture(t);
-
-  for (const folder of ['.import-review', `.ts-import-${'a'.repeat(32)}`, '.hidden']) {
-    for (const companion of [false, true]) {
-      const response = await f.request('/api/zfiles', {
-        method: 'POST',
-        ...(companion
-          ? {
-              headers: { Source: 'zwift-companion', 'Content-Type': 'application/json' },
-              body: JSON.stringify({ folder, name: 'manifest.json', content: 'e30=' }),
-            }
-          : binary(ZFileProtoSchema, { folder, filename: 'manifest.json', file: Buffer.from('{}') })),
-      });
-
-      assert.equal(response.status, 400);
-      assert.equal(existsSync(resolve(f.profiles.folder(f.rider.player_id), folder)), false);
-    }
-  }
-
-  assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile').get()?.n, 0);
-  assert.doesNotThrow(() => f.effects.runSync(ImportsService.use((service) => service.recover())));
-});
-
-await test('zfile uploads cannot write into server-managed ghost and activity folders', async (t) => {
+await test('zfile uploads cannot write into folders the server manages, such as ghosts, activities and import journals', async (t) => {
   const f = await mediumFixture(t);
   const rider = f.profiles.folder(f.rider.player_id);
 
@@ -342,6 +346,9 @@ await test('zfile uploads cannot write into server-managed ghost and activity fo
     'ghosts ',
     'ghosts::$INDEX_ALLOCATION',
     'activities',
+    '.import-review',
+    `.ts-import-${'a'.repeat(32)}`,
+    '.hidden',
   ]) {
     for (const companion of [false, true]) {
       const response = await f.request('/api/zfiles', {
@@ -355,12 +362,10 @@ await test('zfile uploads cannot write into server-managed ghost and activity fo
       });
 
       assert.equal(response.status, 400, folder);
+      assert.equal(existsSync(resolve(rider, folder)), false, folder);
     }
   }
 
-  for (const folder of ['ghosts', 'activities']) {
-    assert.equal(existsSync(resolve(rider, folder, 'planted.bin')), false);
-  }
   assert.equal(f.accounts.db.prepare('SELECT count(*) AS n FROM zfile').get()?.n, 0);
 
   const allowed = await f.request('/api/zfiles', {

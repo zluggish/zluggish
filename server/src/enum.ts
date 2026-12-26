@@ -13,34 +13,9 @@ export const ActivitySport = {
 
 export type ActivitySport = (typeof ActivitySport)[keyof typeof ActivitySport];
 
-export const BlobMode = {
-  Attack: 'attack',
-  Hammer: 'hammer',
-  Toast: 'toast',
-  Lead: 'lead',
-} as const;
+export type BlobMode = 'attack' | 'hammer' | 'toast' | 'lead';
 
-export type BlobMode = (typeof BlobMode)[keyof typeof BlobMode];
-
-export const ConnectionProvider = {
-  Zwift: 'zwift',
-  Intervals: 'intervals',
-  Garmin: 'garmin',
-  Strava: 'strava',
-  Kondis: 'kondis',
-} as const;
-
-export type ConnectionProvider = (typeof ConnectionProvider)[keyof typeof ConnectionProvider];
-
-export const DownloadFile = {
-  ProfileBin: 'profile.bin',
-  AchievementsBin: 'achievements.bin',
-  UserStorageBin: 'user_storage.bin',
-  StreaksBin: 'streaks.bin',
-  EconomyConfigTxt: 'economy_config.txt',
-} as const;
-
-export type DownloadFile = (typeof DownloadFile)[keyof typeof DownloadFile];
+export type ConnectionProvider = 'zwift' | 'intervals' | 'garmin' | 'strava' | 'kondis';
 
 export const FeatureMode = {
   Auto: 'auto',
@@ -60,12 +35,7 @@ export const FitnessGoalSetting = {
 
 export type FitnessGoalSetting = (typeof FitnessGoalSetting)[keyof typeof FitnessGoalSetting];
 
-export const GesturePhase = {
-  Approach: 'approach',
-  Pull: 'pull',
-} as const;
-
-export type GesturePhase = (typeof GesturePhase)[keyof typeof GesturePhase];
+export type GesturePhase = 'approach' | 'pull';
 
 export const HttpMethod = {
   Get: 'GET',
@@ -86,23 +56,7 @@ export const ImportFile = {
 
 export type ImportFile = (typeof ImportFile)[keyof typeof ImportFile];
 
-export const ImportState = {
-  Staged: 'staged',
-  Publishing: 'publishing',
-  Committed: 'committed',
-} as const;
-
-export type ImportState = (typeof ImportState)[keyof typeof ImportState];
-
-export const LogLevel = {
-  Verbose: 'VERBOSE',
-  Info: 'INFO',
-  Warn: 'WARN',
-  Error: 'ERROR',
-  Critical: 'CRITICAL',
-} as const;
-
-export type LogLevel = (typeof LogLevel)[keyof typeof LogLevel];
+export type LogLevel = 'VERBOSE' | 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
 
 export const LogLevelInput = {
   Verbose: 'VERBOSE',
@@ -125,27 +79,17 @@ export const MeetupInviteStatus = {
 
 export type MeetupInviteStatus = (typeof MeetupInviteStatus)[keyof typeof MeetupInviteStatus];
 
-export const ProtobufTable = {
-  Activity: 'activity',
-  Goal: 'goal',
-  SegmentResult: 'segment_result',
-  RouteResult: 'route_result',
-} as const;
+export type ProtobufTable = 'activity' | 'goal' | 'segment_result' | 'route_result';
 
-export type ProtobufTable = (typeof ProtobufTable)[keyof typeof ProtobufTable];
-
-export const RemovableCredentialFile = {
-  ZwiftCredentialsBin: 'zwift_credentials.bin',
-  IntervalsCredentialsBin: 'intervals_credentials.bin',
-  StravaApiBin: 'strava_api.bin',
-  StravaTokenTxt: 'strava_token.txt',
-  Strava4SessionTxt: 'strava4_session.txt',
-  GarminCredentialsBin: 'garmin_credentials.bin',
-  GarthOauth1TokenJson: 'garth/oauth1_token.json',
-  KondisCredentialsBin: 'kondis_credentials.bin',
-} as const;
-
-export type RemovableCredentialFile = (typeof RemovableCredentialFile)[keyof typeof RemovableCredentialFile];
+export type RemovableCredentialFile =
+  | 'zwift_credentials.bin'
+  | 'intervals_credentials.bin'
+  | 'strava_api.bin'
+  | 'strava_token.txt'
+  | 'strava4_session.txt'
+  | 'garmin_credentials.bin'
+  | 'garth/oauth1_token.json'
+  | 'kondis_credentials.bin';
 
 export const ResponseMode = {
   Json: 'json',

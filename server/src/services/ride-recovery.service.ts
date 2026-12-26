@@ -19,7 +19,7 @@ const make = Effect.gen(function* () {
 
   const recordings = new RideRecoveryRepository(context.config.storageDir, context.config.recovery.maxBytes);
 
-  function start() {
+  const start = Effect.fn('RideRecoveryService.start')(function* () {
     context.world.sessions = {
       login: (id) => {
         void resume(id);
@@ -36,7 +36,7 @@ const make = Effect.gen(function* () {
     }
     timer = setInterval(() => void checkpoint(), context.config.recovery.checkpointSeconds * 1000);
     timer.unref();
-  }
+  });
 
   let checkpoints = Promise.resolve();
 
@@ -66,9 +66,10 @@ const make = Effect.gen(function* () {
               written.set(id, newest);
             }
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             context.world.lifecycle.log.warn('ride.recovery_failed', 'Ride recovery checkpoint failed', {
               playerId: id,
+              error: error instanceof Error ? error : String(error),
             });
           }),
       );
@@ -100,9 +101,10 @@ const make = Effect.gen(function* () {
         pendingResumes.set(id, { states: found.states, generation, before });
         merge();
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         context.world.lifecycle.log.warn('ride.recovery_failed', 'Ride recovery could not be read', {
           playerId: id,
+          error: error instanceof Error ? error : String(error),
         });
       });
   }
@@ -162,18 +164,9 @@ const make = Effect.gen(function* () {
   return {
     recordings,
 
-    start: Effect.fn('RideRecoveryService.start')(function* () {
-      return start();
-    }),
+    start,
     checkpoint: Effect.fn('RideRecoveryService.checkpoint')(function* () {
       return yield* Effect.promise(() => checkpoint());
-    }),
-    resume: Effect.fn('RideRecoveryService.resume')(function* (id: bigint) {
-      return yield* Effect.promise(() => resume(id));
-    }),
-
-    discard: Effect.fn('RideRecoveryService.discard')(function* (id: bigint) {
-      return discard(id);
     }),
     close: Effect.fn('RideRecoveryService.close')(function* () {
       return yield* Effect.promise(() => close());

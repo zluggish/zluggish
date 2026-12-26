@@ -101,7 +101,8 @@ nav a:hover {
   text-decoration-color: var(--orange);
 }
 
-form {
+form,
+.panel {
   background: var(--glass);
   border-radius: 12px;
   padding: 1.25rem;
@@ -165,24 +166,65 @@ button:hover {
   background: rgb(255 255 255 / 0.12);
 }
 
-button.primary {
+button.primary,
+a.primary {
   border: 0;
   padding: 0.65rem 1.4rem;
   background: var(--orange);
   box-shadow: 0 3px 0 var(--orange-deep);
 }
 
-button.primary:hover {
+button.primary:hover,
+a.primary:hover {
   background: #f06a1e;
 }
 
-button.primary:active {
+button.primary:active,
+a.primary:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--orange-deep);
 }
 
-fieldset > button:first-child {
-  margin-top: 0;
+a.primary {
+  display: inline-block;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+button.danger {
+  border-color: rgb(255 179 166 / 0.75);
+  color: var(--alarm);
+}
+
+button.danger:hover:not(:disabled) {
+  background: rgb(255 90 70 / 0.14);
+}
+
+button.link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-transform: none;
+  letter-spacing: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+button.link:hover {
+  background: none;
+  color: var(--orange);
+}
+
+button.link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
 }
 
 form > p[aria-live]:empty {
@@ -215,10 +257,99 @@ form > .error {
   display: none !important;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.narrow {
+  max-width: 34rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 .notice {
   background: var(--glass);
   border-radius: 10px;
   padding: 0.6rem 0.9rem;
+}
+
+.notice.failed {
+  border-left: 3px solid #ff6b57;
+  color: var(--alarm);
+}
+
+.notice.warning {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 0.9rem;
+  border-left: 3px solid #ff6b57;
+  border-radius: 0 8px 8px 0;
+  background: rgb(255 90 70 / 0.12);
+  color: var(--alarm);
+}
+
+.notice.warning a {
+  color: inherit;
+}
+
+.walk {
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.walk > li {
+  counter-increment: step;
+  position: relative;
+  padding: 0 0 1.5rem 3.25rem;
+}
+
+.walk > li:last-child {
+  padding-bottom: 0;
+}
+
+.walk > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -0.2rem;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  background: var(--orange);
+  font-weight: 800;
+}
+
+.walk > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(1.05rem - 1px);
+  top: 2.2rem;
+  bottom: 0.3rem;
+  border-left: 2px solid var(--line);
+}
+
+.walk h2 {
+  margin-bottom: 0.5rem;
+  padding-top: 0.15rem;
+}
+
+.walk p,
+.walk li .hint {
+  margin: 0 0 0.4rem;
 }
 
 [data-page='login'] {
@@ -228,7 +359,7 @@ form > .error {
   align-items: start;
 }
 
-[data-page='login'] > :not(div, nav) {
+[data-page='login'] > :not(div) {
   grid-column: 1 / -1;
   margin: 0 0 0.4rem;
 }
@@ -243,8 +374,7 @@ form > .error {
   backdrop-filter: none;
 }
 
-[data-page='login'] button,
-[data-page='login'] nav a {
+[data-page='login'] button {
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -348,29 +478,6 @@ form > .error {
   clip: rect(0 0 0 0);
 }
 
-[data-page='login'] nav {
-  display: contents;
-}
-
-[data-page='login'] nav a {
-  order: 1;
-  border: 2px dashed rgb(255 255 255 / 0.45);
-  background: rgb(36 47 62 / 0.45);
-}
-
-[data-page='login'] nav a::before {
-  content: '+';
-  display: grid;
-  place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  font-size: 1.5rem;
-}
-
-[data-page='login'] nav a:hover {
-  border-color: var(--text);
-}
-
 [data-page='unlock'] form {
   max-width: 26rem;
 }
@@ -411,8 +518,9 @@ form > .error {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    scroll-behavior: auto !important;
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

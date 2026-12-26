@@ -32,13 +32,12 @@ import {
 } from '#src/protocol/generated/variants_pb';
 import type { User } from '#src/repositories/accounts.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
-import { LoggingRepository } from '#src/repositories/logging.repository';
 import { clone, create, fromJsonString, toBinary } from '@bufbuild/protobuf';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { resolve } from 'node:path';
-import { fieldErrors } from '#src/schema';
+import { fieldErrors, problemPaths } from '#src/schema';
 import { Schema } from 'effect';
 
 export interface PublicMetadata {
@@ -47,9 +46,9 @@ export interface PublicMetadata {
   variants: string;
 }
 
-export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
+export function createGameApp(metadata: PublicMetadata, runtime: Runtime) {
   const app = new Hono<RuntimeEnv>();
-  const log = runtime?.world.lifecycle.log ?? new LoggingRepository();
+  const log = runtime.world.lifecycle.log;
   app.use('*', async (c, next) => {
     const requestId = new CryptoRepository().randomUUID();
     c.set('requestId', requestId);
@@ -69,42 +68,33 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
 
   app.use('*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
 
-  if (runtime) {
-    app.use('*', async (_c, next) => {
-      const durability = runtime.effects.runSync(DurabilityService);
-      const before = runtime.effects.runSync(durability.changes());
-      await next();
+  app.use('*', async (_c, next) => {
+    const durability = runtime.effects.runSync(DurabilityService);
+    const before = runtime.effects.runSync(durability.changes());
+    await next();
 
-      if (runtime.effects.runSync(durability.changes()) !== before) {
-        await runtime.effects.runPromise(durability.flush());
-      }
-    });
-  }
+    if (runtime.effects.runSync(durability.changes()) !== before) {
+      await runtime.effects.runPromise(durability.flush());
+    }
+  });
 
-  if (runtime) {
-    rideCompletionRoutes(app, runtime);
-    accountRoutes(app, runtime);
-    profileRoutes(app, runtime);
-    relayRoutes(app, runtime);
-    activityRoutes(app, runtime);
-    storageRoutes(app, runtime);
-    goalRoutes(app, runtime);
-    recordRoutes(app, runtime);
-    fitnessRoutes(app, runtime);
-    workoutRoutes(app, runtime);
-    eventRoutes(app, runtime);
-    socialRoutes(app, runtime);
-    integrationRoutes(app, runtime);
-    assetRoutes(app, runtime);
-    staticRoutes(app, runtime);
-  }
+  rideCompletionRoutes(app, runtime);
+  accountRoutes(app, runtime);
+  profileRoutes(app, runtime);
+  relayRoutes(app, runtime);
+  activityRoutes(app, runtime);
+  storageRoutes(app, runtime);
+  goalRoutes(app, runtime);
+  recordRoutes(app, runtime);
+  fitnessRoutes(app, runtime);
+  workoutRoutes(app, runtime);
+  eventRoutes(app, runtime);
+  socialRoutes(app, runtime);
+  integrationRoutes(app, runtime);
+  assetRoutes(app, runtime);
+  staticRoutes(app, runtime);
 
   app.get('/health', (c) => c.json({ name: 'zluggish', version: packageVersion(), status: 'ok' }));
-  app.get('/', (c) =>
-    c.html(
-      '<!doctype html><title>Zluggish development server</title><h1>Zluggish</h1><p>The TypeScript server is under development. Client compatibility is awaiting manual verification.</p>',
-    ),
-  );
   app.get('/api/game_info/version', (c) => c.json({ version: metadata.gameInfoHash }));
   app.get('/api/game_info', (c) => c.body(metadata.gameInfo, 200, { 'Content-Type': 'application/json' }));
 
@@ -125,7 +115,7 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
   function variantsFor(user: User | null) {
     const known = new Map(byName);
 
-    if (runtime && user) {
+    if (user) {
       const file = resolve(
         runtime.effects.runSync(ProfilesService.use((service) => service.folder(user.player_id))),
         'variants.txt',
@@ -139,8 +129,11 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
             .variants) {
             known.set(variant.name, variant);
           }
-        } catch {
-          log.warn('config.variants_invalid', 'Ignoring invalid variants override', { playerId: user.player_id });
+        } catch (error) {
+          log.warn('config.variants_invalid', 'Ignoring invalid variants override', {
+            playerId: user.player_id,
+            error: error instanceof Error ? error : String(error),
+          });
         }
       }
     }
@@ -148,7 +141,6 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     const mochi = known.get('game_mochi');
 
     if (
-      runtime &&
       mochi &&
       runtime.effects.runSync(
         FilesService.use((files) =>
@@ -181,16 +173,26 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     c.body(variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(null)), 200, variantHeaders),
   );
 
-  if (runtime) {
-    app.post('/experimentation/v1/variant', variantBodyLimit, async (c) =>
-      c.body(
-        variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(authenticated(c))),
-        200,
-        variantHeaders,
-      ),
-    );
-  }
+  app.post('/experimentation/v1/variant', variantBodyLimit, async (c) =>
+    c.body(
+      variantResponse(new Uint8Array(await c.req.arrayBuffer()), variantsFor(authenticated(c))),
+      200,
+      variantHeaders,
+    ),
+  );
+
   app.onError((error, c) => {
+    const route = c.req.routePath === '*' ? 'unmatched' : c.req.routePath;
+
+    if (Schema.isSchemaError(error)) {
+      log.warn('http.invalid_data', 'Game request or stored data failed validation', {
+        requestId: c.get('requestId'),
+        method: c.req.method,
+        route,
+        fields: problemPaths(error),
+      });
+    }
+
     if (browserJson(c)) {
       c.header('Cache-Control', 'no-store');
 
@@ -225,7 +227,7 @@ export function createGameApp(metadata: PublicMetadata, runtime?: Runtime) {
     log.error('http.failed', 'Request failed unexpectedly', {
       requestId: c.get('requestId'),
       method: c.req.method,
-      route: c.req.routePath === '*' ? 'unmatched' : c.req.routePath,
+      route,
       error: error instanceof Error ? error : String(error),
     });
 

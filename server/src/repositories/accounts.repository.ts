@@ -1,4 +1,3 @@
-import { t } from '#src/i18n/index';
 import { normalizeLoginName } from '#src/dtos/management.dto';
 import { atomic } from '#src/db/transaction';
 import { integer } from '#src/db/values';
@@ -93,10 +92,7 @@ export class AccountsRepository {
     return this.executor.run(query.insertInto('user').values(rider));
   }
 
-  setPassword(id: number, hash: string | null, admin: boolean) {
-    if (!hash) {
-      throw new Error(t('password_required'));
-    }
+  setPassword(id: number, hash: string, admin: boolean) {
     atomic(this.db, () => {
       this.executor.run(
         query

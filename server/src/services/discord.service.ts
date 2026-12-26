@@ -45,14 +45,24 @@ const make = Effect.gen(function* () {
       receive: (channel, author, bot, content) => receiver.receive(channel, author, bot, content),
       welcome: (member) => receiver.welcome(member),
       onlineCount: () => context.world.online.size,
-      connectionFailed: () =>
-        context.world.lifecycle.log.warn('discord.connection_failed', 'Discord connection failed'),
-      loginFailed: () =>
+      connectionFailed: (error) =>
+        context.world.lifecycle.log.warn('discord.connection_failed', 'Discord connection failed', {
+          error: error instanceof Error ? error : String(error),
+        }),
+      loginFailed: (error) =>
         context.world.lifecycle.log.warn(
           'discord.login_failed',
           'Discord login failed; local riding remains available',
+          { error: error instanceof Error ? error : String(error) },
         ),
     });
+
+    if (String(settings().channel) === '0') {
+      context.world.lifecycle.log.warn(
+        'discord.channel_missing',
+        'integrations.discord.channel is not set; messages from Discord are ignored',
+      );
+    }
 
     const receiver = yield* bridge(transport);
 

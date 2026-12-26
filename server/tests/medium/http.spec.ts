@@ -12,8 +12,8 @@ const metadata = {
   variants: '{"variants":[{"name":"enabled","value":true}]}',
 };
 
-await test('public metadata routes preserve response values and content types', async () => {
-  const app = createGameApp(metadata);
+await test('public metadata routes preserve response values and content types', async (t) => {
+  const app = createGameApp(metadata, runtimeFixture(t));
   const version = await app.request('/api/game_info/version');
   assert.deepEqual(await version.json(), { version: 'abc' });
   const info = await app.request('/api/game_info');
@@ -23,7 +23,7 @@ await test('public metadata routes preserve response values and content types', 
   assert.deepEqual(await health.json(), { name: 'zluggish', version: packageVersion(), status: 'ok' });
 });
 
-await test('machine variant endpoint consumes and returns protobuf, including unknown names', async () => {
+await test('machine variant endpoint consumes and returns protobuf, including unknown names', async (t) => {
   const request = toBinary(
     FeatureRequestSchema,
     create(FeatureRequestSchema, {
@@ -31,7 +31,7 @@ await test('machine variant endpoint consumes and returns protobuf, including un
     }),
   );
 
-  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+  const response = await createGameApp(metadata, runtimeFixture(t)).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',
     body: request,
   });
@@ -45,13 +45,13 @@ await test('machine variant endpoint consumes and returns protobuf, including un
   assert.equal(decoded.variants[1]?.name, 'missing');
 });
 
-await test('variant responses that echo request names cannot run as a document in a browser', async () => {
+await test('variant responses that echo request names cannot run as a document in a browser', async (t) => {
   const request = toBinary(
     FeatureRequestSchema,
     create(FeatureRequestSchema, { params: [{ param: ['<i>markup</i>'] }] }),
   );
 
-  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+  const response = await createGameApp(metadata, runtimeFixture(t)).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain', Origin: 'https://other.invalid' },
     body: request,
@@ -67,7 +67,7 @@ await test('variant responses that echo request names cannot run as a document i
   );
 });
 
-await test('machine variant endpoint answers each repeated name once', async () => {
+await test('machine variant endpoint answers each repeated name once', async (t) => {
   const request = toBinary(
     FeatureRequestSchema,
     create(FeatureRequestSchema, {
@@ -75,7 +75,7 @@ await test('machine variant endpoint answers each repeated name once', async () 
     }),
   );
 
-  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+  const response = await createGameApp(metadata, runtimeFixture(t)).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',
     body: request,
   });
@@ -90,7 +90,7 @@ await test('machine variant endpoint answers each repeated name once', async () 
   );
 });
 
-await test('machine variant endpoint rejects oversized requests', async () => {
+await test('machine variant endpoint rejects oversized requests', async (t) => {
   const request = toBinary(
     FeatureRequestSchema,
     create(FeatureRequestSchema, {
@@ -100,7 +100,7 @@ await test('machine variant endpoint rejects oversized requests', async () => {
 
   assert.ok(request.length > 64 * 1024);
 
-  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+  const response = await createGameApp(metadata, runtimeFixture(t)).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',
     body: request,
   });
@@ -108,8 +108,8 @@ await test('machine variant endpoint rejects oversized requests', async () => {
   assert.equal(response.status, 413);
 });
 
-await test('malformed binary input fails without a stack trace', async () => {
-  const response = await createGameApp(metadata).request('/experimentation/v1/machine-id-variant', {
+await test('malformed binary input fails without a stack trace', async (t) => {
+  const response = await createGameApp(metadata, runtimeFixture(t)).request('/experimentation/v1/machine-id-variant', {
     method: 'POST',
     body: new Uint8Array([255]),
   });

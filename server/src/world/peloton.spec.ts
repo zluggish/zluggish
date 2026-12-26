@@ -59,8 +59,7 @@ const build = (onState: () => void) => {
 };
 
 await test('peloton tick output is independent of the per-tick decode cache', () => {
-  let cachedDecodes = 0;
-  const cached = build(() => cachedDecodes++);
+  const cached = build(() => {});
   const reference = build(() => {});
 
   for (let tick = 0; tick < 3; tick++) {
@@ -71,11 +70,7 @@ await test('peloton tick output is independent of the per-tick decode cache', ()
       state.x = -1;
     }
 
-    const right = reference.tick(tick, 1000n);
-
-    for (const state of right) {
-      state.x = -1;
-    }
+    reference.tick(tick, 1000n);
     assert.equal(left.length, 12);
   }
 
@@ -85,7 +80,7 @@ await test('peloton tick output is independent of the per-tick decode cache', ()
   assert.equal(left.length, right.length);
 
   for (const [i, state] of left.entries()) {
-    assert.ok(equals(PlayerStateSchema, state, right[i] ?? state));
+    assert.ok(equals(PlayerStateSchema, state, right[i]!));
   }
 });
 

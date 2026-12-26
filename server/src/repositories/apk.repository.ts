@@ -1,6 +1,9 @@
+import { hasCode } from '#src/errors';
 import { t } from '#src/i18n/index';
 import { packageRoot } from '#src/config/load';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
+import { AssetFiles } from '#src/repositories/files.repository';
+import { Schema } from 'effect';
 import { createReadStream, createWriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import {
@@ -53,7 +56,6 @@ export interface ApkSigner {
 }
 
 export interface RewriteOptions {
-  readonly drop?: (name: string) => boolean;
   readonly replace?: ReadonlyMap<string, Uint8Array>;
   readonly store?: ReadonlyMap<string, string>;
   readonly progress?: ((fraction: number) => void) | undefined;
@@ -136,15 +138,47 @@ const prefixed = (...parts: Array<Uint8Array>) => {
   return Buffer.concat([u32(body.length), body]);
 };
 
-export const isJarSignature = (name: string) =>
+const isJarSignature = (name: string) =>
   name === 'META-INF/MANIFEST.MF' || /^META-INF\/[^/]+\.(?:SF|RSA|DSA|EC)$/i.test(name);
 
-function qualifyZwiftClass(name: string) {
-  if (name.startsWith('.')) {
-    return zwiftPackage + name;
-  }
+function qualifyClasses(manifest: string, appPackage: string) {
+  const qualify = (name: string) => {
+    if (name.startsWith('.')) {
+      return appPackage + name;
+    }
 
-  return name.includes('.') ? name : `${zwiftPackage}.${name}`;
+    return name.includes('.') ? name : `${appPackage}.${name}`;
+  };
+
+  return manifest.replaceAll(
+    /<(?:application|activity(?:-alias)?|provider|receiver|service|instrumentation)\b[^>]*>/g,
+    (tag) =>
+      tag.replaceAll(
+        /\bandroid:(name|targetActivity|parentActivityName|backupAgent|appComponentFactory|manageSpaceActivity|zygotePreloadName)=(["'])([^"']+)\2/g,
+        (_, attribute: string, quote: string, name: string) => `android:${attribute}=${quote}${qualify(name)}${quote}`,
+      ),
+  );
+}
+
+const renameIdentifierAttributes = (manifest: string, rename: (name: string) => string) =>
+  manifest.replaceAll(
+    /\bandroid:(authorities|permission|readPermission|writePermission|targetPackage)=(["'])([^"']+)\2/g,
+    (_, attribute: string, quote: string, value: string) =>
+      `android:${attribute}=${quote}${value
+        .split(';')
+        .map((name) => rename(name))
+        .join(';')}${quote}`,
+  );
+
+function brandTag(tag: string, label: string) {
+  const icon = `@drawable/${androidLauncherIcon}`;
+
+  return tag
+    .replaceAll(/\s+android:(?:label|icon|roundIcon)=(["'])[^"']*\1/g, '')
+    .replace(
+      /\s*(\/?>)$/,
+      (_, end: string) => ` android:label="${label}" android:icon="${icon}" android:roundIcon="${icon}"${end}`,
+    );
 }
 
 function renameZwiftIdentifier(name: string) {
@@ -320,26 +354,29 @@ function zipEntrySizes(
   return fields;
 }
 
-async function centralDirectory(handle: FileHandle, allowZip64 = false) {
+async function endOfCentralDirectory(handle: FileHandle, commentEndsFile = false) {
   const { size } = await handle.stat();
   const tailLength = Math.min(size, 65_557);
   const tail = await readAt(handle, size - tailLength, tailLength);
-  let at = -1;
 
-  for (let index = tail.length - 22; index >= 0; index--) {
-    if (tail.readUInt32LE(index) === eocdSignature) {
-      at = index;
-      break;
+  for (let at = tail.length - 22; at >= 0; at--) {
+    if (
+      tail.readUInt32LE(at) === eocdSignature &&
+      (!commentEndsFile || at + 22 + tail.readUInt16LE(at + 20) === tail.length)
+    ) {
+      return { eocd: tail.subarray(at), eocdOffset: size - tailLength + at };
     }
   }
 
-  if (at === -1) {
-    throw new Error(t('apk_archive_invalid'));
-  }
-  let end = size - tailLength + at;
-  let count = tail.readUInt16LE(at + 10);
-  let length = tail.readUInt32LE(at + 12);
-  let offset = tail.readUInt32LE(at + 16);
+  throw new Error(t('apk_archive_invalid'));
+}
+
+async function centralDirectory(handle: FileHandle, allowZip64 = false) {
+  const { eocd, eocdOffset } = await endOfCentralDirectory(handle);
+  let end = eocdOffset;
+  let count = eocd.readUInt16LE(10);
+  let length = eocd.readUInt32LE(12);
+  let offset = eocd.readUInt32LE(16);
 
   if (count === 0xff_ff || length === 0xff_ff_ff_ff || offset === 0xff_ff_ff_ff) {
     if (!allowZip64 || end < 20) {
@@ -522,7 +559,10 @@ function readBinaryXml(buffer: Buffer) {
 }
 
 export class ApkRepository {
-  constructor(private readonly crypto = new CryptoRepository()) {}
+  constructor(
+    private readonly crypto = new CryptoRepository(),
+    private readonly files = new AssetFiles(),
+  ) {}
 
   async inspect(path: string): Promise<ApkUpload> {
     const handle = await open(path, 'r');
@@ -544,7 +584,7 @@ export class ApkRepository {
     }
   }
 
-  async extractApks(path: string, folder: string) {
+  async extractApks(path: string, folder: string, signal: AbortSignal) {
     const handle = await open(path, 'r');
 
     try {
@@ -554,19 +594,7 @@ export class ApkRepository {
         if (!entry.name.endsWith('.apk') || entry.name.includes('/')) {
           continue;
         }
-        const start = await dataOffset(handle, entry);
-        const target = resolve(folder, entry.name);
-
-        if (entry.compressedSize === 0) {
-          await writeFile(target, new Uint8Array());
-          continue;
-        }
-
-        const source = createReadStream(path, { start, end: start + entry.compressedSize - 1 });
-
-        await (entry.method === 8
-          ? pipeline(source, createInflateRaw(), createWriteStream(target))
-          : pipeline(source, createWriteStream(target)));
+        await this.extractBundleEntry(path, handle, entry, resolve(folder, entry.name), 512 * 1024 ** 2, signal);
       }
     } finally {
       await handle.close();
@@ -638,23 +666,7 @@ export class ApkRepository {
 
   async signerCertificates(path: string) {
     await using handle = await open(path, 'r');
-    const { size } = await handle.stat();
-    const tailLength = Math.min(size, 65_557);
-    const tail = await readAt(handle, size - tailLength, tailLength);
-    let at = -1;
-
-    for (let index = tail.length - 22; index >= 0; index--) {
-      if (tail.readUInt32LE(index) === eocdSignature && index + 22 + tail.readUInt16LE(index + 20) === tail.length) {
-        at = index;
-        break;
-      }
-    }
-
-    if (at === -1) {
-      throw new Error(t('apk_archive_invalid'));
-    }
-    const eocd = Buffer.from(tail.subarray(at));
-    const eocdOffset = size - tailLength + at;
+    const { eocd, eocdOffset } = await endOfCentralDirectory(handle, true);
     const directoryOffset = eocd.readUInt32LE(16);
     const directoryLength = eocd.readUInt32LE(12);
 
@@ -705,7 +717,7 @@ export class ApkRepository {
       throw new Error(t('apk_signature_missing'));
     }
 
-    const end = Buffer.from(eocd.subarray(0, 22));
+    const end = Buffer.from(eocd);
     end.writeUInt32LE(blockOffset, 16);
     const directory = await readAt(handle, directoryOffset, directoryLength);
     const contentDigests = new Map<'sha256' | 'sha512', Buffer>();
@@ -715,21 +727,7 @@ export class ApkRepository {
       if (known) {
         return known;
       }
-      const chunks: Array<Buffer> = [];
-      const chunk = (bytes: Uint8Array) => {
-        chunks.push(this.crypto.hashBytes(algorithm, Buffer.from([0xa5]), u32(bytes.length), bytes));
-      };
-
-      for (let offset = 0; offset < blockOffset; offset += chunkSize) {
-        chunk(await readAt(handle, offset, Math.min(chunkSize, blockOffset - offset)));
-      }
-
-      for (const section of [directory, end]) {
-        for (let offset = 0; offset < section.length; offset += chunkSize) {
-          chunk(section.subarray(offset, offset + chunkSize));
-        }
-      }
-      const digest = this.crypto.hashBytes(algorithm, Buffer.from([0x5a]), u32(chunks.length), ...chunks);
+      const digest = await this.digest(algorithm, handle, blockOffset, [directory, end]);
       contentDigests.set(algorithm, digest);
 
       return digest;
@@ -806,7 +804,7 @@ export class ApkRepository {
         throw new Error(t('apk_signature_invalid'));
       }
 
-      return this.crypto.sha256Bytes(certificate).toString('hex');
+      return this.crypto.sha256(certificate);
     } catch (error) {
       throw error instanceof RangeError ? new Error(t('apk_signature_invalid'), { cause: error }) : error;
     }
@@ -957,42 +955,18 @@ export class ApkRepository {
       throw new Error(t('apk_application_mismatch'));
     }
 
-    const appTag = /<application\b[^>]*>/;
-    let manifest = original
-      .replace(
-        /(<manifest\s[^>]*?\bpackage=)(["'])([^"']+)\2/,
-        (_, start: string) => `${start}"${standaloneZwiftPackage}"`,
-      )
-      .replaceAll(/<(?:application|activity(?:-alias)?|provider|receiver|service|instrumentation)\b[^>]*>/g, (tag) =>
-        tag.replaceAll(
-          /\bandroid:(name|targetActivity|parentActivityName|backupAgent|appComponentFactory|manageSpaceActivity|zygotePreloadName)=(["'])([^"']+)\2/g,
-          (_, attribute: string, quote: string, name: string) =>
-            `android:${attribute}=${quote}${qualifyZwiftClass(name)}${quote}`,
-        ),
-      )
-      .replaceAll(
-        /\bandroid:(authorities|permission|readPermission|writePermission|targetPackage)=(["'])([^"']+)\2/g,
-        (_, attribute: string, quote: string, value: string) =>
-          `android:${attribute}=${quote}${value
-            .split(';')
-            .map((part) => renameZwiftIdentifier(part))
-            .join(';')}${quote}`,
-      )
+    const renamedPackage = original.replace(
+      /(<manifest\s[^>]*?\bpackage=)(["'])([^"']+)\2/,
+      (_, start: string) => `${start}"${standaloneZwiftPackage}"`,
+    );
+    let manifest = renameIdentifierAttributes(qualifyClasses(renamedPackage, zwiftPackage), renameZwiftIdentifier)
       .replaceAll(/<(?:permission(?:-group|-tree)?|uses-permission(?:-sdk-23)?)\b[^>]*>/g, (tag) =>
         tag.replace(
           /\bandroid:name=(["'])([^"']+)\1/,
           (_, quote: string, name: string) => `android:name=${quote}${renameZwiftIdentifier(name)}${quote}`,
         ),
       )
-      .replace(appTag, (tag) => {
-        const originalBrandingRemoved = tag.replaceAll(/\s+android:(?:label|icon|roundIcon)=(["'])[^"']*\1/g, '');
-        const icon = `@drawable/${androidLauncherIcon}`;
-
-        return originalBrandingRemoved.replace(
-          '>',
-          () => ` android:label="Zwift for Zluggish" android:icon="${icon}" android:roundIcon="${icon}">`,
-        );
-      });
+      .replace(/<application\b[^>]*>/, (tag) => brandTag(tag, 'Zwift for Zluggish'));
 
     const launchers = new Set<string>();
     const launcherCategory = /<category\s+android:name=(["'])android\.intent\.category\.LAUNCHER\1\s*\/>/;
@@ -1072,7 +1046,7 @@ export class ApkRepository {
         try {
           return { path, source: await readFile(path, 'utf8') };
         } catch (error) {
-          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+          if (!hasCode(error, 'ENOENT')) {
             throw error;
           }
         }
@@ -1224,12 +1198,7 @@ export class ApkRepository {
 
     await this.writeArchive(output, signer, archiveSize, tick, async (add) => {
       for (const entry of entries) {
-        if (
-          replace.has(entry.name) ||
-          options.store?.has(entry.name) ||
-          options.drop?.(entry.name) ||
-          (signer && isJarSignature(entry.name))
-        ) {
+        if (replace.has(entry.name) || options.store?.has(entry.name) || (signer && isJarSignature(entry.name))) {
           continue;
         }
 
@@ -1421,7 +1390,7 @@ export class ApkRepository {
       }
 
       if (signer) {
-        const digest = await this.digest(target, position, [directory, eocd(position)], tick);
+        const digest = await this.digest('sha256', target, position, [directory, eocd(position)], tick);
         await write(this.signingBlock(digest, signer));
       }
 
@@ -1435,15 +1404,16 @@ export class ApkRepository {
   }
 
   private async digest(
+    algorithm: 'sha256' | 'sha512',
     handle: FileHandle,
     entriesLength: number,
     sections: ReadonlyArray<Buffer>,
-    tick: (bytes: number) => void,
+    tick: (bytes: number) => void = () => {},
   ) {
     const chunks: Array<Buffer> = [];
 
     const chunk = (bytes: Uint8Array) => {
-      chunks.push(this.crypto.sha256Bytes(Buffer.from([0xa5]), u32(bytes.length), bytes));
+      chunks.push(this.crypto.hashBytes(algorithm, Buffer.from([0xa5]), u32(bytes.length), bytes));
     };
 
     for (let offset = 0; offset < entriesLength; offset += chunkSize) {
@@ -1458,7 +1428,7 @@ export class ApkRepository {
       }
     }
 
-    return this.crypto.sha256Bytes(Buffer.from([0x5a]), u32(chunks.length), ...chunks);
+    return this.crypto.hashBytes(algorithm, Buffer.from([0x5a]), u32(chunks.length), ...chunks);
   }
 
   private signingBlock(digest: Uint8Array, signer: ApkSigner) {
@@ -1504,48 +1474,23 @@ export class ApkRepository {
       return renamed;
     };
 
-    manifest = manifest
-      .replace(manifestPackage, (_, start: string) => `${start}"${standaloneCompanionPackage}"`)
-      .replaceAll(/<(?:application|activity(?:-alias)?|provider|receiver|service|instrumentation)\b[^>]*>/g, (tag) =>
-        tag.replaceAll(
-          /\bandroid:(name|targetActivity|parentActivityName|backupAgent|appComponentFactory|manageSpaceActivity|zygotePreloadName)=(["'])([^"']+)\2/g,
-          (attribute, key: string, quote: string, name: string) => {
-            if (name.includes('.') && !name.startsWith('.')) {
-              return attribute;
-            }
-            const className = name.startsWith('.') ? name : `.${name}`;
-
-            return `android:${key}=${quote}${sourcePackage}${className}${quote}`;
-          },
-        ),
-      )
-      .replaceAll(
-        /\bandroid:(authorities|permission|readPermission|writePermission)=(["'])([^"']+)\2/g,
-        (_, key: string, quote: string, value: string) =>
-          `android:${key}=${quote}${value
-            .split(';')
-            .map((name) => renameIdentifier(name))
-            .join(';')}${quote}`,
-      )
-      .replaceAll(/<(?:permission(?:-group|-tree)?|uses-permission(?:-sdk-23)?|action)\b[^>]*>/g, (tag) =>
+    const renamedPackage = manifest.replace(
+      manifestPackage,
+      (_, start: string) => `${start}"${standaloneCompanionPackage}"`,
+    );
+    manifest = renameIdentifierAttributes(qualifyClasses(renamedPackage, sourcePackage), renameIdentifier).replaceAll(
+      /<(?:permission(?:-group|-tree)?|uses-permission(?:-sdk-23)?|action)\b[^>]*>/g,
+      (tag) =>
         tag.replace(
           /\bandroid:name=(["'])([^"']+)\1/,
           (_, quote: string, name: string) => `android:name=${quote}${renameIdentifier(name)}${quote}`,
         ),
-      );
+    );
 
-    const icon = `@drawable/${androidLauncherIcon}`;
-    const withBranding = (tag: string) =>
-      tag
-        .replaceAll(/\s+android:(?:label|icon|roundIcon)=(["'])[^"']*\1/g, '')
-        .replace(
-          /\s*(\/?>)$/,
-          (_, end: string) =>
-            ` android:label="Companion for Zluggish" android:icon="${icon}" android:roundIcon="${icon}"${end}`,
-        );
+    const label = 'Companion for Zluggish';
 
     manifest = manifest
-      .replace(/<application\b[^>]*>/, (tag) => withBranding(tag))
+      .replace(/<application\b[^>]*>/, (tag) => brandTag(tag, label))
       .replaceAll(
         /(<(activity(?:-alias)?)\b[^>]*(?<!\/)>)([\s\S]*?<\/\2\s*>)/g,
         (component, tag: string, _kind, body: string) => {
@@ -1562,7 +1507,7 @@ export class ApkRepository {
               : filter,
           );
 
-          return withBranding(tag) + filters;
+          return brandTag(tag, label) + filters;
         },
       );
 
@@ -1690,10 +1635,6 @@ export class ApkRepository {
     return mkdtemp(join(tmpdir(), 'zluggish-companion-'));
   }
 
-  async removeTree(path: string) {
-    await rm(path, { recursive: true, force: true });
-  }
-
   async receive(body: ReadableStream<Uint8Array>, path: string, limit: number) {
     let received = 0;
 
@@ -1705,7 +1646,6 @@ export class ApkRepository {
     });
 
     try {
-      // SAFETY: Hono hands over a WHATWG byte stream; Node and DOM stream declarations differ in their BYOB overloads.
       await pipeline(Readable.from(body), count, createWriteStream(path, { flags: 'wx', mode: 0o600 }));
     } catch (error) {
       await rm(path, { force: true });
@@ -1750,7 +1690,7 @@ export class ApkRepository {
     try {
       await rename(from, to);
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EXDEV')) {
+      if (!hasCode(error, 'EXDEV')) {
         throw error;
       }
       const staged = `${to}.${this.crypto.randomUUID()}.tmp`;
@@ -1762,6 +1702,24 @@ export class ApkRepository {
         await rm(staged, { force: true });
         await rm(from, { force: true });
       }
+    }
+  }
+
+  async published<S extends Schema.ConstraintDecoder<unknown>>(
+    schema: S,
+    metaPath: string,
+    appPath: string,
+  ): Promise<S['Type'] | null> {
+    const text = await this.files.readAsync(metaPath);
+
+    if (!text || (await this.size(appPath)) === null) {
+      return null;
+    }
+
+    try {
+      return Schema.decodeUnknownSync(schema)(JSON.parse(text.toString('utf8')));
+    } catch {
+      return null;
     }
   }
 

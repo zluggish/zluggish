@@ -1,4 +1,4 @@
-import { t } from './i18n/shared';
+import { t } from './i18n/index';
 import { writable } from 'svelte/store';
 import { z } from 'zod';
 

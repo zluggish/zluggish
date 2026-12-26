@@ -1,13 +1,20 @@
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { day } from '../lib/format';
+  import { errorText } from '../lib/errors';
+  import { follow } from '../lib/links';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { z } from 'zod';
   import type { Api } from '../lib/api';
   import { ignored } from '../lib/api';
   import { megabytes } from './companion';
+  import AppFacts from './AppFacts.svelte';
+  import { AppBuild } from './app-build.svelte';
   import JobProgress from './JobProgress.svelte';
   import ReleaseNotice from './ReleaseNotice.svelte';
+  import ReplaceButton from './ReplaceButton.svelte';
+  import UploadDrop from './UploadDrop.svelte';
   import type { ZwiftAndroidAdminStatus, ZwiftAndroidStep } from './zwift-android';
   import { zwiftAndroidAdminStatus, zwiftAndroidUpload } from './zwift-android';
 
@@ -25,26 +32,18 @@
 
   const endpoint = '/api/manage/zwift-android';
 
-  let admin = $state<ZwiftAndroidAdminStatus | null>(null);
-  let failure = $state('');
-  let notice = $state('');
-  let working = $state(false);
-  let dragging = $state(false);
-  let fileInput = $state<HTMLInputElement>();
+  const build = new AppBuild(() => api(zwiftAndroidAdminStatus, endpoint));
+  const admin = $derived(build.admin);
+  const upload = $derived(build.upload);
+
+  let drop = $state<UploadDrop>();
   let replacing = $state(false);
 
-  let upload = $state<{
-    name: string;
-    size: number;
-    sent: number;
-    rate: number | null;
-    startedAt: number;
-  } | null>(null);
   let uploadError = $state('');
   let transfer: AbortController | undefined;
 
   const labels: Record<Step, string> = {
-    upload: t('zwift_android_build_uploading'),
+    upload: t('companion_build_uploading'),
     download: t('release_downloading'),
     extract: t('game_files_unpack_progress'),
     certificate: t('zwift_android_build_build_adding_certificate'),
@@ -132,9 +131,7 @@
       return t('build_stopped');
     }
 
-    return upload
-      ? t('zwift_android_build_upload_progress', { value1: upload.name })
-      : t('building_zwift_for_zluggish');
+    return upload ? t('companion_build_upload_progress', { value1: upload.name }) : t('building_zwift_for_zluggish');
   });
 
   const detail = $derived.by(() => {
@@ -147,53 +144,11 @@
     }
 
     if (job.state === 'done') {
-      return t('zwift_android_build_build_ready_hint');
+      return t('companion_build_build_ready_hint');
     }
 
-    return upload ? t('zwift_android_build_upload_keep_open_hint') : `${labels[job.step]}…`;
+    return upload ? t('companion_build_upload_keep_open_hint') : `${labels[job.step]}…`;
   });
-
-  const day = (iso: string) =>
-    new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-
-  async function refresh() {
-    try {
-      admin = await api(zwiftAndroidAdminStatus, endpoint);
-    } catch (error) {
-      failure = error instanceof Error ? error.message : t('zwift_android_build_load_error');
-    }
-  }
-
-  let poll: ReturnType<typeof setInterval> | null = null;
-
-  $effect(() => {
-    const running = admin?.activity?.state === 'running';
-
-    if (running && !poll) {
-      poll = setInterval(() => void refresh(), 1000);
-    } else if (!running && poll) {
-      clearInterval(poll);
-      poll = null;
-    }
-  });
-
-  async function act(work: () => Promise<ZwiftAndroidAdminStatus>, done = '') {
-    if (working) {
-      return;
-    }
-    working = true;
-    notice = '';
-    failure = '';
-
-    try {
-      admin = await work();
-      notice = done;
-    } catch (error) {
-      failure = error instanceof Error ? error.message : t('request_error');
-    } finally {
-      working = false;
-    }
-  }
 
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -210,13 +165,13 @@
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.setRequestHeader('X-CSRF-Token', csrf());
       xhr.responseType = 'json';
-      xhr.upload.onprogress = (event) => sent(offset + event.loaded);
+      xhr.upload.onprogress = (event) => build.sent(offset + event.loaded);
       xhr.onloadend = () => signal.removeEventListener('abort', abort);
       xhr.onload = () => {
         const result = zwiftAndroidUpload.safeParse(xhr.response);
 
         if (xhr.status === 200 && result.success) {
-          sent(result.data.offset);
+          build.sent(result.data.offset);
           resolve(result.data);
         } else if (xhr.status === 409 || xhr.status >= 500) {
           reject(new TypeError(t('transfer_interrupted')));
@@ -231,29 +186,9 @@
     });
   }
 
-  let sample = { at: 0, bytes: 0 };
-
-  function sent(bytes: number) {
-    if (!upload) {
-      return;
-    }
-
-    const at = performance.now();
-    const seconds = (at - sample.at) / 1000;
-    let { rate } = upload;
-
-    if (seconds >= 0.5) {
-      const measured = (bytes - sample.bytes) / seconds;
-      rate = rate === null ? measured : rate * 0.8 + measured * 0.2;
-      sample = { at, bytes };
-    }
-
-    upload = { ...upload, sent: Math.max(upload.sent, bytes), rate };
-  }
-
   async function send(file: File) {
     uploadError = '';
-    notice = '';
+    build.notice = '';
 
     if (!/\.apkm$/i.test(file.name)) {
       uploadError = t('zwift_android_build_upload_file_required');
@@ -262,7 +197,7 @@
     }
 
     if (admin && file.size > admin.uploadLimit) {
-      uploadError = t('zwift_android_build_upload_size_error', { value1: megabytes(admin.uploadLimit) });
+      uploadError = t('companion_build_upload_size_error', { value1: megabytes(admin.uploadLimit) });
 
       return;
     }
@@ -270,8 +205,7 @@
     const chunkSize = admin?.chunkSize ?? 16 * 1024 ** 2;
     transfer = new AbortController();
     const { signal } = transfer;
-    upload = { name: file.name, size: file.size, sent: 0, rate: null, startedAt: Date.now() };
-    sample = { at: performance.now(), bytes: 0 };
+    build.startUpload(file);
     let url: string | undefined;
     let finished = false;
 
@@ -298,7 +232,7 @@
       replacing = false;
     } catch (error) {
       if (!signal.aborted) {
-        uploadError = error instanceof Error ? error.message : t('zwift_android_build_upload_failure_notice');
+        uploadError = errorText(error);
       }
     } finally {
       const cancel = url;
@@ -309,13 +243,12 @@
           await api(ignored, cancel, 'DELETE', {}).catch(() => undefined);
         });
       }
-      upload = null;
+      build.upload = null;
       transfer = undefined;
-      await refresh();
+      await build.refresh();
     }
   }
 
-  const busy = $derived(!!upload || admin?.activity?.state === 'running');
   let watched = $state(false);
 
   $effect(() => {
@@ -328,7 +261,7 @@
   async function openUpload() {
     replacing = true;
     await tick();
-    fileInput?.focus();
+    drop?.focus();
   }
 
   function closeUpload() {
@@ -336,44 +269,26 @@
     uploadError = '';
   }
 
-  function dropped(event: DragEvent) {
-    event.preventDefault();
-    dragging = false;
-    const file = event.dataTransfer?.files[0];
+  onMount(() => void build.refresh());
 
-    if (file && !busy && certificateReady) {
-      void send(file);
-    }
-  }
-
-  function go(event: MouseEvent, to: string) {
-    event.preventDefault();
-    void navigate(to);
-  }
-
-  onMount(refresh);
-
-  onDestroy(() => {
-    if (poll) {
-      clearInterval(poll);
-    }
-    transfer?.abort();
-  });
+  onDestroy(() => transfer?.abort());
 </script>
 
-{#if failure}<p class="notice failed" role="alert">{failure}</p>{/if}
+{#if build.failure}<p class="notice failed" role="alert">{build.failure}</p>
+  {#if admin === null}<button type="button" onclick={() => void build.refresh()}>{t('retry_now')}</button>{/if}
+{/if}
 
 {#if admin === null}
-  {#if !failure}<SlowLoading />{/if}
+  {#if !build.failure}<SlowLoading />{/if}
 {:else}
   <section class="panel">
     <p class="lead">
       {t('zwift_android_build_description')}
-      <a href="/apps" onclick={(event) => go(event, '/apps')}>{t('apps')}</a>.
+      <a href="/apps" onclick={(event) => follow(event, '/apps', navigate)}>{t('apps')}</a>.
     </p>
 
     {#if !certificateReady}
-      <p class="stale">
+      <p class="notice warning">
         {#if admin.tlsMode === 'legacy'}
           {t('zwift_android_build_certificate_shared_warning')}
         {:else}
@@ -381,39 +296,20 @@
         {/if}
       </p>
     {:else if admin.app && !admin.app.current && admin.activity?.state !== 'running'}
-      <p class="stale">{t('zwift_android_build_build_stale_certificate_warning')}</p>
+      <p class="notice warning">{t('zwift_android_build_build_stale_certificate_warning')}</p>
     {/if}
 
     {#if admin.app}
-      <dl class="facts">
-        <div>
-          <dt>{t('version')}</dt>
-          <dd>{admin.app.versionName}</dd>
-        </div>
-        <div>
-          <dt>{t('download')}</dt>
-          <dd>{megabytes(admin.app.bytes)}</dd>
-        </div>
-        <div>
-          <dt>{t('built')}</dt>
-          <dd>{day(admin.app.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>{t('certificate')}</dt>
-          <dd class:alarm={!admin.app.current}>
-            {admin.app.current ? t('current') : t('outdated')}
-          </dd>
-        </div>
-      </dl>
+      <AppFacts app={admin.app} sizeLabel={t('download')} dateLabel={t('built')} />
     {/if}
 
-    {#if !busy}
+    {#if !build.busy}
       <ReleaseNotice
         {api}
         app="zwift"
         installed={admin.app?.versionName ?? null}
-        disabled={working || !certificateReady}
-        ondownload={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/download`, 'POST', {}))}
+        disabled={build.working || !certificateReady}
+        ondownload={() => build.act(() => api(zwiftAndroidAdminStatus, `${endpoint}/download`, 'POST', {}))}
       />
     {/if}
 
@@ -424,8 +320,8 @@
         {:else if job.state === 'running'}
           <button
             type="button"
-            disabled={working}
-            onclick={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/stop`, 'POST', {}))}
+            disabled={build.working}
+            onclick={() => build.act(() => api(zwiftAndroidAdminStatus, `${endpoint}/stop`, 'POST', {}))}
             >{t('stop_build')}</button
           >
           <p class="hint">{t('zwift_android_build_build_background_hint')}</p>
@@ -433,12 +329,9 @@
       </JobProgress>
     {/if}
 
-    {#if !busy && !uploadOpen}
-      <button type="button" class="replace" disabled={!certificateReady} onclick={() => void openUpload()}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14" /></svg>
-        {t('upload_a_newer_zwift')}
-      </button>
-    {:else if !busy}
+    {#if !build.busy && !uploadOpen}
+      <ReplaceButton label={t('upload_a_newer_zwift')} disabled={!certificateReady} onclick={() => void openUpload()} />
+    {:else if !build.busy}
       <ol class="fetch">
         <li>
           {t('open')}
@@ -451,41 +344,21 @@
         <li>{t('drop_it_below')}</li>
       </ol>
       {#if lowSpace && admin.disk.free !== null}
-        <p class="stale" role="status">
+        <p class="notice warning" role="status">
           {t('zwift_android_build_build_disk_space_warning', {
             value1: megabytes(admin.disk.free),
             value2: megabytes(admin.disk.recommended),
           })}
         </p>
       {/if}
-      <label
-        class="drop"
-        class:dragging
-        class:disabled={!certificateReady}
-        ondragover={(event) => {
-          event.preventDefault();
-          dragging = certificateReady;
-        }}
-        ondragleave={() => (dragging = false)}
-        ondrop={dropped}
-      >
-        <input
-          bind:this={fileInput}
-          type="file"
-          accept=".apkm"
-          disabled={!certificateReady}
-          onchange={() => {
-            const file = fileInput?.files?.[0];
-
-            if (file) void send(file);
-
-            if (fileInput) fileInput.value = '';
-          }}
-        />
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14" /></svg>
-        <span class="title">{admin.app ? t('upload_a_newer_zwift') : t('upload_zwift')}</span>
-        <span class="detail">{t('zwift_android_build_upload_dropzone', { value1: megabytes(admin.uploadLimit) })}</span>
-      </label>
+      <UploadDrop
+        bind:this={drop}
+        accept=".apkm"
+        title={admin.app ? t('upload_a_newer_zwift') : t('upload_zwift')}
+        detail={t('zwift_android_build_upload_dropzone', { value1: megabytes(admin.uploadLimit) })}
+        disabled={!certificateReady}
+        onfile={(file) => void send(file)}
+      />
       {#if !admin.tools.ready && admin.tools.supported}
         <p class="hint">
           {t('zwift_android_build_toolchain_download_hint', {
@@ -494,7 +367,7 @@
         </p>
       {/if}
       {#if !admin.tools.ready && !admin.tools.supported}
-        <p class="stale">{t('zwift_android_build_toolchain_install_hint')}</p>
+        <p class="notice warning">{t('zwift_android_build_toolchain_install_hint')}</p>
       {/if}
       {#if admin.app && replacing}
         <button type="button" class="close" onclick={closeUpload}>{t('cancel')}</button>
@@ -510,13 +383,13 @@
         <p class="file">
           <span class="name">{admin.original.name}</span>
           <span class="meta"
-            >{t('zwift_android_build_uploaded', {
+            >{t('companion_build_uploaded', {
               value1: megabytes(admin.original.bytes),
               value2: day(admin.original.uploadedAt),
             })}</span
           >
         </p>
-        <p class="hint">{t('zwift_android_build_upload_retention_hint')}</p>
+        <p class="hint">{t('companion_build_upload_retention_hint')}</p>
       {:else}
         <p class="hint">{t('zwift_android_build_upload_missing_hint')}</p>
       {/if}
@@ -525,34 +398,29 @@
           <button
             type="button"
             class:primary={!!admin.app && !admin.app.current}
-            disabled={working || busy || !certificateReady}
-            onclick={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/rebuild`, 'POST', {}))}
+            disabled={build.working || build.busy || !certificateReady}
+            onclick={() => build.act(() => api(zwiftAndroidAdminStatus, `${endpoint}/rebuild`, 'POST', {}))}
             >{t('build_again')}</button
           >
         {/if}
         {#if admin.app}
           <button
             type="button"
-            disabled={working || busy}
-            onclick={() => act(() => api(zwiftAndroidAdminStatus, `${endpoint}/app`, 'DELETE', {}), 'App removed.')}
+            disabled={build.working || build.busy}
+            onclick={() =>
+              build.act(() => api(zwiftAndroidAdminStatus, `${endpoint}/app`, 'DELETE', {}), t('app_removed'))}
             >{t('app_remove_action')}</button
           >
         {/if}
       </div>
-      {#if notice}<p class="hint" role="status">{notice}</p>{/if}
+      {#if build.notice}<p class="hint" role="status">{build.notice}</p>{/if}
     </section>
   {/if}
 {/if}
 
 <style>
   .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
     max-width: 44rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
   }
   .lead {
     margin: 0 0 1.25rem;
@@ -567,55 +435,6 @@
   }
   .notice.failed {
     margin: 0.75rem 0 0;
-    color: var(--alarm);
-    border-left: 3px solid #ff6b57;
-    padding-left: 0.75rem;
-  }
-  .stale {
-    margin: 0 0 1.25rem;
-    padding: 0.75rem 0.9rem;
-    border-left: 3px solid #ff6b57;
-    border-radius: 0 8px 8px 0;
-    background: rgb(255 90 70 / 0.12);
-    color: var(--alarm);
-  }
-
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-    gap: 0.75rem 1rem;
-    margin: 0 0 1.25rem;
-  }
-  .facts dt {
-    color: var(--muted);
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-  .facts dd {
-    margin: 0.1rem 0 0;
-    font-size: 1.125rem;
-    font-weight: 800;
-  }
-  .facts dd.alarm {
-    color: var(--alarm);
-  }
-
-  button.replace {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  button.replace svg {
-    width: 1.1rem;
-    height: 1.1rem;
-    fill: none;
-    stroke: var(--orange);
-    stroke-width: 2.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  button.replace:disabled svg {
-    stroke: currentColor;
   }
   button.close {
     margin-top: 1rem;
@@ -635,60 +454,6 @@
   }
   .fetch a {
     color: inherit;
-  }
-
-  .drop {
-    position: relative;
-    display: grid;
-    justify-items: center;
-    gap: 0.3rem;
-    margin: 0;
-    padding: 1.75rem 1rem;
-    border: 2px dashed var(--line);
-    border-radius: 12px;
-    background: var(--well);
-    text-align: center;
-    cursor: pointer;
-  }
-  .drop input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .drop:hover,
-  .drop.dragging,
-  .drop:focus-within {
-    border-color: var(--orange);
-  }
-  .drop:focus-within {
-    outline: 2px solid var(--orange);
-    outline-offset: 2px;
-  }
-  .drop.disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-  .drop.disabled input {
-    cursor: not-allowed;
-  }
-  .drop svg {
-    width: 2rem;
-    height: 2rem;
-    fill: none;
-    stroke: var(--orange);
-    stroke-width: 2.25;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .drop .title {
-    color: var(--text);
-    font-weight: 800;
-    font-size: 1.0625rem;
-  }
-  .drop .detail {
-    color: var(--muted);
-    font-size: 0.875rem;
   }
 
   .file {

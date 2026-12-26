@@ -1,3 +1,4 @@
+import { hasCode } from '#src/errors';
 import type { PlayerState } from '#src/protocol/generated/udp-node-msgs_pb';
 import { PlayerStateSchema } from '#src/protocol/generated/udp-node-msgs_pb';
 import { Metric, metrics } from '#src/repositories/metrics.repository';
@@ -86,7 +87,7 @@ export class RideRecoveryRepository {
     try {
       [data, modified] = await Promise.all([readFile(path), stat(path).then((info) => info.mtimeMs)]);
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         return null;
       }
       throw error;
@@ -109,7 +110,7 @@ export class RideRecoveryRepository {
     try {
       data = await readFile(path);
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (hasCode(error, 'ENOENT')) {
         this.whole.add(player);
 
         return 0;

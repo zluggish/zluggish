@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n/game';
+  import { t } from '../../lib/i18n/index';
   import { untrack } from 'svelte';
   import { request } from '../../lib/connection';
   import Layout from '../../components/Layout.svelte';
@@ -11,6 +11,7 @@
   let locked = $state(false);
 
   let failures = $state(0);
+  let channel: BroadcastChannel | undefined;
 
   function expire() {
     locked = true;
@@ -22,7 +23,7 @@
       return;
     }
 
-    const channel = 'BroadcastChannel' in window ? new BroadcastChannel('zluggish-session-change') : undefined;
+    channel = 'BroadcastChannel' in window ? new BroadcastChannel('zluggish-session-change') : undefined;
     let controller: AbortController | undefined;
     channel?.addEventListener('message', expire);
 
@@ -60,6 +61,7 @@
     return () => {
       controller?.abort();
       channel?.close();
+      channel = undefined;
       window.removeEventListener('focus', focus);
       document.removeEventListener('visibilitychange', focus);
     };
@@ -105,6 +107,7 @@
           if (value.kind !== 'message') current = value;
         }}
         onexpire={expire}
+        onsessionchange={() => channel?.postMessage('changed')}
         onfail={model.user
           ? (message) => {
               current = { ...current, message, failed: true };
@@ -205,14 +208,6 @@
     margin: 0.4rem 0 0;
     color: var(--muted);
     font-size: 0.8125rem;
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .security {
     max-width: none;

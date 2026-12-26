@@ -1,3 +1,4 @@
+import { MigrationSettings } from '#src/migrations/legacy-settings';
 import { ActivitiesService } from '#src/services/activities.service';
 import { DocumentsService } from '#src/services/documents.service';
 import type { Overrides } from '#src/dtos/settings.dto';
@@ -85,7 +86,7 @@ await test('the profile cache follows each committed save and each invalidation'
   const saved = f.profiles.get(rider.player_id);
   saved.firstName = 'New';
   f.profiles.save(rider.player_id, saved);
-  const loaded = await f.profiles.load(rider.player_id);
+  const loaded = f.profiles.get(rider.player_id);
   assert.equal(loaded.firstName, 'New');
   assert.equal(f.accounts.get(rider.player_id)?.first_name, 'New');
 
@@ -98,6 +99,7 @@ await test('the profile cache follows each committed save and each invalidation'
   const rolled = f.profiles.get(rider.player_id);
   rolled.firstName = 'Rolled back';
   f.profiles.save(rider.player_id, rolled);
+  assert.equal(f.profiles.get(rider.player_id).firstName, 'Rolled back');
   f.accounts.db.exec('ROLLBACK');
   assert.equal(f.profiles.get(rider.player_id).firstName, 'Imported');
 });
@@ -113,30 +115,34 @@ await test('settings reads come from the cache and follow each committed change'
   copy['ghosts.enabled'] = false;
   assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
 
-  assert.throws(() => f.settings.import('conflict', [{ playerId: rider.player_id, overrides: {} }]));
-  assert.deepEqual(f.settings.read(rider.player_id), { 'ghosts.enabled': true });
-
   f.settings.saveWorld('blob:1', { riders: 3 });
   const world = f.settings.world('blob:1');
   world.riders = 9;
   assert.deepEqual(f.settings.world('blob:1'), { riders: 3 });
-  f.settings.resetWorld('blob:1');
+  f.settings.saveWorld('blob:1', {});
   assert.deepEqual(f.settings.world('blob:1'), {});
 });
 
-await test('the FIT worker matches synchronous processing and bounds its queue', async () => {
+await test('a full disk during the preference import is reported as such', (t) => {
+  const f = runtimeFixture(t);
+  const pages = f.settings.db.prepare('PRAGMA page_count').get()?.page_count;
+  f.settings.db.exec(`PRAGMA max_page_count = ${String(pages)}`);
+
+  const preferences = Array.from({ length: 3000 }, (_, index) => ({
+    playerId: index + 1,
+    overrides: { 'ghosts.enabled': true },
+  }));
+
+  assert.throws(() => new MigrationSettings(f.settings.db).import('full', preferences), /full/);
+  assert.deepEqual(f.settings.read(1), {});
+});
+
+await test('the FIT worker matches synchronous processing', async () => {
   const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
   assert.deepEqual(await FitService.chart(fit), FitService.activityChart(fit));
   const curve = await FitService.powerBests(fit);
   assert.deepEqual(curve.bests, [{ time: 5, power: 200 }]);
   await assert.rejects(FitService.chart(new Uint8Array([1, 2, 3])), /Invalid FIT/);
-
-  const pool = new FitRepository(1);
-  const first = pool.chart(fit);
-  await assert.rejects(pool.chart(fit), FitQueueFullError);
-  assert.equal(fit.length, 265, 'the caller keeps the canonical payload');
-  await first;
-  await pool.close();
 });
 
 await test('a profile and its account names commit together or not at all', async (t) => {

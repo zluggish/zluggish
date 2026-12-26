@@ -1,13 +1,13 @@
 import { t } from '#src/i18n/index';
 import { RuntimeContext } from '#src/context';
+import { blobSettings } from '#src/world/blob';
 import { resolve } from 'node:path';
 import { configSchema } from '#src/config/schema';
 import { EventsService } from '#src/services/events.service';
-import { decodeMeetup, decodeMeetupInput } from '#src/dtos/meetup.dto';
+import { decodeMeetupInput } from '#src/dtos/meetup.dto';
 import {
   eventRequest,
   worldRequest,
-  editUserRequest,
   ownProfileRequest,
   settingsRequest,
   newUser,
@@ -51,7 +51,7 @@ function outcome(status: string, result: JsonValue) {
   return {
     status,
     ok: true,
-    message: isString(result) ? result : result === false ? t('nothing_to_change') : null,
+    message: isString(result) ? result : null,
   };
 }
 
@@ -63,13 +63,7 @@ function configuration(value: JsonValue, prefix = ''): Array<[string, string]> {
   return [[prefix, isJsonArray(value) ? value.join(', ') : String(value ?? '')]];
 }
 
-function recorded(prior: { result: string | null }) {
-  if (prior.result === null) {
-    throw new ApplicationError({ status: 409, message: t('operation_changed') });
-  }
-
-  return JSON.parse(prior.result);
-}
+type ServerAction = 'reload-bots' | 'bots';
 
 interface DeletedUser {
   player_id: number;
@@ -103,6 +97,26 @@ const make = Effect.gen(function* () {
     return user;
   }
 
+  function subject(id: string, player?: number) {
+    const actor = Effect.runSync(sessions.require(id, player !== undefined));
+
+    return player === undefined ? actor : account(player);
+  }
+
+  function replay(actor: User, operation: string, action: string, fingerprint: string) {
+    const prior = store.operation(actor.player_id, operation);
+
+    if (!prior) {
+      return null;
+    }
+
+    if (prior.action !== action || prior.fingerprint !== fingerprint || prior.result === null) {
+      throw new ApplicationError({ status: 409, message: t('operation_changed') });
+    }
+
+    return { result: JSON.parse(prior.result) };
+  }
+
   function publicUser(user: User) {
     const { pass_hash, auth_version: _authVersion, password_change_required, ...safe } = user;
 
@@ -115,7 +129,7 @@ const make = Effect.gen(function* () {
     };
   }
 
-  function issueSetupKey() {
+  const issueSetupKey = Effect.fn('ManagementService.issueSetupKey')(function* () {
     if (store.complete()) {
       return null;
     }
@@ -129,7 +143,7 @@ const make = Effect.gen(function* () {
     setupDigest = Buffer.from(repositories.cryptoRepository.sha256(key), 'hex');
 
     return (key.match(/.{1,4}/g) ?? []).join('-');
-  }
+  });
 
   function keyValid(key: string) {
     const digest = Buffer.from(repositories.cryptoRepository.sha256(key.toUpperCase().replaceAll(/[-\s]/g, '')), 'hex');
@@ -168,18 +182,9 @@ const make = Effect.gen(function* () {
       throw new ApplicationError({ status: 409, message: t('login_name_already_exists') });
     }
 
-    const occupied = [
-      ...context.accounts.list().map((r) => r.player_id),
-      ...repositories.filesRepository
-        .readdirSync(context.accounts.storage)
-        .filter((v) => /^\d+$/.test(v))
-        .map(Number),
-      repositories.systemFlagsRepository.retiredPlayerId(),
-    ];
+    const id = context.accounts.nextPlayerId();
 
-    const id = Math.max(0, ...occupied) + 1;
-
-    if (!Number.isSafeInteger(id) || id > 2_147_483_647) {
+    if (id === null) {
       throw new ApplicationError({ status: 409, message: t('user_id_space_exhausted') });
     }
     repositories.accountsRepository.insert({
@@ -196,10 +201,7 @@ const make = Effect.gen(function* () {
 
   async function setup(raw: unknown, live: () => boolean = () => true) {
     const input = Schema.decodeUnknownSync(setupRequest)(raw);
-
-    if (store.complete() || !keyValid(input.key)) {
-      throw new ApplicationError({ status: 403, message: t('setup_refused') });
-    }
+    checkSetupKey(input.key);
 
     const existing =
       input.mode === 'existing'
@@ -289,20 +291,6 @@ const make = Effect.gen(function* () {
     return user;
   }
 
-  async function confirm(id: string, password: string) {
-    const user = Effect.runSync(sessions.require(id, true, false));
-    const identity = context.accounts.identityOf(user);
-
-    if (
-      !(await passwordTask(() => context.accounts.verify(user, password))) ||
-      !Effect.runSync(sessions.current(id, identity))
-    ) {
-      throw new ApplicationError({ status: 401, message: t('confirmation_refused') });
-    }
-    Effect.runSync(sessions.require(id, true, false));
-    Effect.runSync(sessions.session(id)).confirmedUntil = Date.now() + 900_000;
-  }
-
   async function changeOwnPassword(id: string, current: string | undefined, password: string) {
     const user = Effect.runSync(sessions.require(id));
     const identity = context.accounts.identityOf(user);
@@ -354,14 +342,10 @@ const make = Effect.gen(function* () {
     return store.transaction(() => {
       const actor = Effect.runSync(sessions.require(id, true));
       const fingerprint = fingerprintNow(input);
-      const prior = store.operation(actor.player_id, operation);
+      const prior = replay(actor, operation, 'create', fingerprint);
 
       if (prior) {
-        if (prior.action !== 'create' || prior.fingerprint !== fingerprint) {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       const user = insert(input, hash);
@@ -392,20 +376,12 @@ const make = Effect.gen(function* () {
           message: t('management_own_password_reset_blocked'),
         });
       }
-      const target = context.accounts.get(targetId);
-
-      if (!target) {
-        throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-      }
+      const target = account(targetId);
       const fingerprint = fingerprintNow({ action, targetId, input });
-      const prior = store.operation(actor.player_id, input.operation);
+      const prior = replay(actor, input.operation, action, fingerprint);
 
       if (prior) {
-        if (prior.fingerprint !== fingerprint) {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       if (target.revision !== input.revision) {
@@ -472,7 +448,7 @@ const make = Effect.gen(function* () {
     return committed && code ? { ...result, one_time_password: code } : result;
   }
 
-  function footprint(id: string, player: number) {
+  const footprint = Effect.fn('ManagementService.footprint')(function* (id: string, player: number) {
     Effect.runSync(sessions.require(id, true));
     const target = account(player);
     const rides = store.footprint(player);
@@ -487,23 +463,19 @@ const make = Effect.gen(function* () {
       first_ride: rides.first,
       last_ride: rides.last,
     };
-  }
+  });
 
-  function remove(id: string, targetId: number, raw: unknown) {
+  const remove = Effect.fn('ManagementService.remove')(function* (id: string, targetId: number, raw: unknown) {
     const input = Schema.decodeUnknownSync(deleteUserRequest)(raw);
     let removed = false;
 
     const result = store.transaction((): DeletedUser => {
       const actor = Effect.runSync(sessions.require(id, true));
       const fingerprint = fingerprintNow({ action: 'delete', targetId, input });
-      const prior = store.operation(actor.player_id, input.operation);
+      const prior = replay(actor, input.operation, 'delete', fingerprint);
 
       if (prior) {
-        if (prior.action !== 'delete' || prior.fingerprint !== fingerprint) {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       if (actor.player_id === targetId) {
@@ -541,64 +513,10 @@ const make = Effect.gen(function* () {
     }
 
     return result;
-  }
-
-  function edit(id: string, player: number, raw: unknown) {
-    const input = Schema.decodeUnknownSync(editUserRequest)(raw);
-
-    return store.transaction(() => {
-      const actor = Effect.runSync(sessions.require(id, true));
-      const target = context.accounts.get(player);
-
-      if (!target) {
-        throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-      }
-      const fingerprint = fingerprintNow(input);
-      const prior = store.operation(actor.player_id, input.operation);
-
-      if (prior) {
-        if (prior.fingerprint !== fingerprint || prior.action !== 'edit') {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
-      }
-
-      if (context.world.active(player)) {
-        throw new ApplicationError({
-          status: 409,
-          message: t('management_active_user_rename_blocked'),
-        });
-      }
-
-      if (target.revision !== input.revision) {
-        throw new ApplicationError({ status: 409, message: t('management_user_conflict') });
-      }
-
-      if (context.accounts.loginNameTaken(input.username, player)) {
-        throw new ApplicationError({ status: 409, message: t('login_name_already_exists') });
-      }
-
-      const profile = context.profiles.get(player);
-      profile.firstName = input.first_name;
-      profile.lastName = input.last_name;
-      profile.email = input.username;
-      context.profiles.save(player, profile);
-      store.update(player, { username: input.username }, false);
-      const result = publicUser(account(player));
-      store.record(actor.player_id, input.operation, 'edit', player, fingerprint, result);
-
-      return result;
-    });
-  }
+  });
 
   function ownProfile(id: string, player?: number) {
-    const actor = Effect.runSync(sessions.require(id, player !== undefined));
-    const user = player === undefined ? actor : context.accounts.get(player);
-
-    if (!user) {
-      throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-    }
+    const user = subject(id, player);
     const [month, day, year] = context.profiles.get(user.player_id).dob.split('/', 3);
 
     return {
@@ -620,29 +538,23 @@ const make = Effect.gen(function* () {
       : null;
   }
 
-  function saveAvatar(id: string, image: Uint8Array, player?: number) {
-    const actor = Effect.runSync(sessions.require(id, player !== undefined));
-    const user = player === undefined ? actor : context.accounts.get(player);
-
-    if (!user) {
-      throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-    }
+  const saveAvatar = Effect.fn('ManagementService.saveAvatar')(function* (
+    id: string,
+    image: Uint8Array,
+    player?: number,
+  ) {
+    const user = subject(id, player);
 
     if (image.length < 4 || image[0] !== 0xff || image[1] !== 0xd8 || image.at(-2) !== 0xff || image.at(-1) !== 0xd9) {
-      throw new ApplicationError({ status: 400, message: t('management_avatar_format_invalid') });
+      throw new ApplicationError({ status: 400, message: t('avatar_format_error') });
     }
     repositories.filesRepository.write(avatarPath(user.player_id), image);
 
     return { avatar: avatarVersion(user.player_id) };
-  }
+  });
 
-  function removeAvatar(id: string, player?: number) {
-    const actor = Effect.runSync(sessions.require(id, player !== undefined));
-    const user = player === undefined ? actor : context.accounts.get(player);
-
-    if (!user) {
-      throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-    }
+  const removeAvatar = Effect.fn('ManagementService.removeAvatar')(function* (id: string, player?: number) {
+    const user = subject(id, player);
     const path = avatarPath(user.player_id);
 
     if (repositories.filesRepository.existsSync(path)) {
@@ -650,28 +562,24 @@ const make = Effect.gen(function* () {
     }
 
     return { avatar: null };
-  }
+  });
 
-  function editOwnProfile(id: string, raw: unknown, targetPlayer?: number) {
+  const editOwnProfile = Effect.fn('ManagementService.editOwnProfile')(function* (
+    id: string,
+    raw: unknown,
+    targetPlayer?: number,
+  ) {
     const input = Schema.decodeUnknownSync(ownProfileRequest)(raw);
 
     return store.transaction(() => {
       const actor = Effect.runSync(sessions.require(id, targetPlayer !== undefined));
       const player = targetPlayer ?? actor.player_id;
-      const target = context.accounts.get(player);
-
-      if (!target) {
-        throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-      }
+      const target = account(player);
       const fingerprint = fingerprintNow({ ...input, player });
-      const prior = store.operation(actor.player_id, input.operation);
+      const prior = replay(actor, input.operation, 'profile', fingerprint);
 
       if (prior) {
-        if (prior.fingerprint !== fingerprint || prior.action !== 'profile') {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       if (context.world.active(player)) {
@@ -701,7 +609,7 @@ const make = Effect.gen(function* () {
 
       return result;
     });
-  }
+  });
 
   function settings(player: number) {
     return {
@@ -711,28 +619,26 @@ const make = Effect.gen(function* () {
     };
   }
 
-  function saveSettings(id: string, player: number, raw: unknown, manage = false) {
+  const saveSettings = Effect.fn('ManagementService.saveSettings')(function* (
+    id: string,
+    player: number,
+    raw: unknown,
+  ) {
     const input = Schema.decodeUnknownSync(settingsRequest)(raw);
 
     return store.transaction(() => {
-      const actor = Effect.runSync(sessions.require(id, manage));
+      const actor = Effect.runSync(sessions.require(id));
 
-      if ((manage && actor.player_id === player) || (!manage && actor.player_id !== player)) {
+      if (actor.player_id !== player) {
         throw new ApplicationError({ status: 403, message: t('own_settings_only') });
       }
 
-      if (!context.accounts.get(player)) {
-        throw new ApplicationError({ status: 404, message: t('user_not_found_error') });
-      }
+      account(player);
       const fingerprint = fingerprintNow({ player, input });
-      const prior = store.operation(actor.player_id, input.operation);
+      const prior = replay(actor, input.operation, 'settings', fingerprint);
 
       if (prior) {
-        if (prior.action !== 'settings' || prior.fingerprint !== fingerprint) {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       context.settings.save(player, input.overrides, input.revision);
@@ -742,19 +648,23 @@ const make = Effect.gen(function* () {
 
       return after;
     });
-  }
+  });
 
   async function serverOperation(
     id: string,
-    action: string,
+    action: ServerAction,
     raw: unknown,
     flush: () => Promise<void>,
     dispatch: { reload: () => Promise<void>; bots: (user: number, command: string) => string },
   ) {
     const input = Schema.decodeUnknownSync(serverRequest)(raw);
+    let bot: { user: number; command: string } | null = null;
 
-    if (action === 'bots' && (!input.user || !input.command)) {
-      throw new ApplicationError({ status: 400, message: t('management_bot_command_required') });
+    if (action === 'bots') {
+      if (!input.user || !input.command) {
+        throw new ApplicationError({ status: 400, message: t('management_bot_command_required') });
+      }
+      bot = { user: input.user, command: [input.command, input.argument].filter(Boolean).join(' ') };
     }
     const fingerprint = fingerprintNow({ action, input });
 
@@ -770,7 +680,7 @@ const make = Effect.gen(function* () {
         return { actor, prior };
       }
 
-      if (action === 'bots' && input.user !== undefined && !context.world.active(input.user)) {
+      if (bot && !context.world.active(bot.user)) {
         throw new ApplicationError({ status: 409, message: t('management_active_rider_required') });
       }
       store.intent(actor.player_id, input.operation, action, fingerprint);
@@ -795,29 +705,17 @@ const make = Effect.gen(function* () {
     }
 
     try {
-      switch (action) {
-        case 'reload-bots': {
-          await dispatch.reload();
-          result = true;
-          break;
-        }
-
-        case 'bots': {
-          if (input.user === undefined) {
-            throw new ApplicationError({
-              status: 400,
-              message: t('management_bot_command_required'),
-            });
-          }
-          result = dispatch.bots(input.user, [input.command, input.argument].filter(Boolean).join(' '));
-          break;
-        }
-
-        default: {
-          throw new ApplicationError({ status: 400, message: t('unknown_server_operation') });
-        }
+      if (bot) {
+        result = dispatch.bots(bot.user, bot.command);
+      } else {
+        await dispatch.reload();
+        result = true;
       }
-    } catch {
+    } catch (error) {
+      context.world.lifecycle.log.error('management.operation_failed', 'Server operation failed', {
+        action,
+        error: error instanceof Error ? error : String(error),
+      });
       result = { error: t('operation_failed') };
     }
 
@@ -826,22 +724,19 @@ const make = Effect.gen(function* () {
     return outcome('complete', result);
   }
 
-  function eventsNow() {
-    return repositories.eventsRepository.listPrivateEvent().map((row) => decodeMeetup(JSON.parse(row.json)));
-  }
-
-  function editEvent(session: string, eventId: number, action: string, raw: unknown) {
+  const editEvent = Effect.fn('ManagementService.editEvent')(function* (
+    session: string,
+    eventId: number,
+    action: string,
+    raw: unknown,
+  ) {
     const input = Schema.decodeUnknownSync(eventRequest)(raw);
     const actor = Effect.runSync(sessions.require(session, true));
     const fingerprint = fingerprintNow({ eventId, action, input });
-    const prior = store.operation(actor.player_id, input.operation);
+    const prior = replay(actor, input.operation, action, fingerprint);
 
     if (prior) {
-      if (prior.action !== action || prior.fingerprint !== fingerprint) {
-        throw new ApplicationError({ status: 409, message: t('operation_changed') });
-      }
-
-      return recorded(prior);
+      return prior.result;
     }
 
     const event = Effect.runSync(eventsService.read(String(eventId)));
@@ -863,9 +758,9 @@ const make = Effect.gen(function* () {
     );
 
     return result;
-  }
+  });
 
-  function worldSettings() {
+  const worldSettings = Effect.fn('ManagementService.worldSettings')(function* () {
     const keys = new Set([
       ...context.settings.worldIds(),
       ...context.config.pelotons.map((value) => `peloton:${value.id}`),
@@ -876,7 +771,7 @@ const make = Effect.gen(function* () {
 
       const effective = id.startsWith('peloton:')
         ? { ...context.config.pelotons.find((value) => value.id === id.slice(8)), ...overrides }
-        : { ...context.config.soloBlob, ...overrides };
+        : blobSettings(context.config.soloBlob, Number(id.slice(5)), overrides);
 
       type WorldField = { name: string; kind: 'boolean' | 'number' | 'string'; value: boolean | number | string };
 
@@ -894,34 +789,32 @@ const make = Effect.gen(function* () {
 
       return { id, revision: context.settings.worldRevision(id), overrides, fields };
     });
-  }
+  });
 
-  function saveWorld(session: string, raw: unknown) {
+  const saveWorld = Effect.fn('ManagementService.saveWorld')(function* (session: string, raw: unknown) {
     const input = Schema.decodeUnknownSync(worldRequest)(raw);
 
     return store.transaction(() => {
       const actor = Effect.runSync(sessions.require(session, true));
       const fingerprint = fingerprintNow(input);
-      const prior = store.operation(actor.player_id, input.operation);
+      const prior = replay(actor, input.operation, 'world-settings', fingerprint);
 
       if (prior) {
-        if (prior.action !== 'world-settings' || prior.fingerprint !== fingerprint) {
-          throw new ApplicationError({ status: 409, message: t('operation_changed') });
-        }
-
-        return recorded(prior);
+        return prior.result;
       }
 
       if (input.id.startsWith('peloton:')) {
         const id = input.id.slice(8);
         const base = context.config.pelotons.find((value) => value.id === id);
 
-        if (!base) {
+        if (!base && !context.settings.worldIds().includes(input.id)) {
           throw new ApplicationError({ status: 404, message: t('unknown_peloton') });
         }
         Schema.decodeUnknownSync(configSchema)({ pelotons: [{ ...base, ...input.values, id }] });
       } else if (input.id.startsWith('blob:') && context.accounts.get(Number(input.id.slice(5)))) {
-        Schema.decodeUnknownSync(configSchema)({ soloBlob: { ...context.config.soloBlob, ...input.values } });
+        Schema.decodeUnknownSync(configSchema)({
+          soloBlob: blobSettings(context.config.soloBlob, Number(input.id.slice(5)), input.values),
+        });
       } else {
         throw new ApplicationError({ status: 400, message: t('unknown_world_settings') });
       }
@@ -937,7 +830,7 @@ const make = Effect.gen(function* () {
 
       return after;
     });
-  }
+  });
 
   return {
     store,
@@ -948,15 +841,9 @@ const make = Effect.gen(function* () {
       return publicUser(user);
     }),
 
-    issueSetupKey: Effect.fn('ManagementService.issueSetupKey')(function* () {
-      return issueSetupKey();
-    }),
+    issueSetupKey,
     checkSetupKey: Effect.fn('ManagementService.checkSetupKey')(function* (key: string) {
       return checkSetupKey(key);
-    }),
-
-    passwordTask: Effect.fn('ManagementService.passwordTask')(function* <T>(work: () => Promise<T>) {
-      return yield* Effect.promise(() => passwordTask(work));
     }),
 
     setup: Effect.fn('ManagementService.setup')(function* (raw: unknown, live: () => boolean = () => true) {
@@ -967,9 +854,6 @@ const make = Effect.gen(function* () {
       return yield* Effect.promise(() => signIn(username, password));
     }),
 
-    confirm: Effect.fn('ManagementService.confirm')(function* (id: string, password: string) {
-      return yield* Effect.promise(() => confirm(id, password));
-    }),
     changeOwnPassword: Effect.fn('ManagementService.changeOwnPassword')(function* (
       id: string,
       current: string | undefined,
@@ -991,17 +875,9 @@ const make = Effect.gen(function* () {
       return yield* Effect.promise(() => mutate(id, targetId, action, raw));
     }),
 
-    footprint: Effect.fn('ManagementService.footprint')(function* (id: string, player: number) {
-      return footprint(id, player);
-    }),
+    footprint,
 
-    remove: Effect.fn('ManagementService.remove')(function* (id: string, targetId: number, raw: unknown) {
-      return remove(id, targetId, raw);
-    }),
-
-    edit: Effect.fn('ManagementService.edit')(function* (id: string, player: number, raw: unknown) {
-      return edit(id, player, raw);
-    }),
+    remove,
 
     ownProfile: Effect.fn('ManagementService.ownProfile')(function* (id: string, player?: number) {
       return ownProfile(id, player);
@@ -1009,42 +885,21 @@ const make = Effect.gen(function* () {
     avatarPath: Effect.fn('ManagementService.avatarPath')(function* (player: number) {
       return avatarPath(player);
     }),
-    avatarVersion: Effect.fn('ManagementService.avatarVersion')(function* (player: number) {
-      return avatarVersion(player);
-    }),
+    saveAvatar,
 
-    saveAvatar: Effect.fn('ManagementService.saveAvatar')(function* (id: string, image: Uint8Array, player?: number) {
-      return saveAvatar(id, image, player);
-    }),
+    removeAvatar,
 
-    removeAvatar: Effect.fn('ManagementService.removeAvatar')(function* (id: string, player?: number) {
-      return removeAvatar(id, player);
-    }),
-
-    editOwnProfile: Effect.fn('ManagementService.editOwnProfile')(function* (
-      id: string,
-      raw: unknown,
-      targetPlayer?: number,
-    ) {
-      return editOwnProfile(id, raw, targetPlayer);
-    }),
+    editOwnProfile,
 
     settings: Effect.fn('ManagementService.settings')(function* (player: number) {
       return settings(player);
     }),
 
-    saveSettings: Effect.fn('ManagementService.saveSettings')(function* (
-      id: string,
-      player: number,
-      raw: unknown,
-      manage: boolean = false,
-    ) {
-      return saveSettings(id, player, raw, manage);
-    }),
+    saveSettings,
 
     serverOperation: Effect.fn('ManagementService.serverOperation')(function* (
       id: string,
-      action: string,
+      action: ServerAction,
       raw: unknown,
       flush: () => Promise<void>,
       dispatch: { reload: () => Promise<void>; bots: (user: number, command: string) => string },
@@ -1055,26 +910,11 @@ const make = Effect.gen(function* () {
       return configuration(value, prefix);
     }),
 
-    events: Effect.fn('ManagementService.events')(function* () {
-      return eventsNow();
-    }),
+    editEvent,
 
-    editEvent: Effect.fn('ManagementService.editEvent')(function* (
-      session: string,
-      eventId: number,
-      action: string,
-      raw: unknown,
-    ) {
-      return editEvent(session, eventId, action, raw);
-    }),
+    worldSettings,
 
-    worldSettings: Effect.fn('ManagementService.worldSettings')(function* () {
-      return worldSettings();
-    }),
-
-    saveWorld: Effect.fn('ManagementService.saveWorld')(function* (session: string, raw: unknown) {
-      return saveWorld(session, raw);
-    }),
+    saveWorld,
   };
 });
 

@@ -50,8 +50,6 @@ export default defineConfig({
     api: {
       host: null,
       port: 443,
-      // Serve HTTPS with the certificate from tls below. false serves plain HTTP, for development only.
-      useCert: true,
     },
   },
 
@@ -74,11 +72,6 @@ export default defineConfig({
     mode: 'auto',
   },
 
-  accounts: {
-    // Deprecated and ignored. Only an administrator creates riders, in the web app.
-    // allowSelfRegistration: false,
-  },
-
   leaderboards: {
     // Keep all-time results instead of 60 minutes live results and 90 days personal records.
     allTime: false,
@@ -94,7 +87,8 @@ export default defineConfig({
   },
 
   ghosts: {
-    // Legacy ghost appearance file. Kept by migration but not applied yet; playback uses the rider's profile.
+    // Ghost appearance file from zwift-offline. Its appearance is applied on top of the rider's profile. Empty uses
+    // the rider's profile.
     profileFile: '',
   },
 
@@ -114,7 +108,7 @@ export default defineConfig({
     },
     discord: {
       enabled: false,
-      // Private file with the bot token and webhook. See the Discord section of the README.
+      // Private file with the bot token and webhook. See docs/usage/chat-bridges/discord.md.
       credentialsFile: '',
       // Channel ID for the chat bridge, as a string.
       channel: '0',
@@ -127,7 +121,7 @@ export default defineConfig({
     },
     matrix: {
       enabled: false,
-      // Private file with the bot password or access token. See the Matrix section of the README.
+      // Private file with the bot password or access token. See docs/usage/chat-bridges/matrix.md.
       credentialsFile: '',
       // Client-server API URL of the homeserver, such as 'https://matrix.example.org'.
       homeserver: '',
@@ -147,8 +141,6 @@ export default defineConfig({
     level: 'INFO',
     // Seconds between ride progress lines. 0 turns them off; otherwise at least 10.
     rideProgressIntervalSeconds: 60,
-    // Seconds between server metrics lines. 0 turns them off; otherwise at least 10.
-    metricsIntervalSeconds: 60,
   },
 
   recovery: {
@@ -194,8 +186,8 @@ export default defineConfig({
     workouts: { trainingpeaks: { bridgeFolder: '' } },
   },
 
-  // RoboPacers followed by a group of bots. Chat command .peloton changes these live; those changes are stored in
-  // the database and override this file.
+  // RoboPacers followed by a group of bots. The web app (Manage → Server → Bots) changes their size live; those
+  // changes are stored in the database and override this file.
   pelotons: [
     // {
     //   // Stable name for this peloton. Required.
@@ -358,7 +350,5 @@ export default defineConfig({
     // Diagnostics.
     // Write the group's positions to a log file. Chat command .blob record toggles it.
     record: false,
-    // Unused.
-    diagInterval: 0,
   },
 });

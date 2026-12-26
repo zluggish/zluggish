@@ -25,8 +25,6 @@ const config: Config = {
         docs: {
           path: '../../docs',
           routeBasePath: '/',
-          exclude: ['adr/**', '**/_*.{js,jsx,ts,tsx,md,mdx}', '**/_*/**'],
-          sidebarPath: './sidebars.ts',
           editUrl: ({ docPath }) => `${repository}/edit/main/docs/${docPath}`,
         },
         blog: false,

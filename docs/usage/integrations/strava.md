@@ -25,9 +25,9 @@ Zluggish uses an existing `storage/<local-player-id>/strava_token.txt` file.
 2. Open the developer tools of the browser.
 3. Go to **Application** or **Storage**, then **Cookies**.
 4. Copy the value of `_strava4_session`.
-5. In the web app, go to **Integrations → Strava** and paste the value into **Strava session cookie**.
-6. Select the session cookie upload method.
-7. Select **Test session**.
+5. In the web app, go to **Integrations → Strava** and set **Upload method** to **Browser session cookie**.
+6. Paste the value into **`_strava4_session`**.
+7. Select **Save session cookie**. Zluggish saves the cookie and tests the session.
 
 :::warning
 

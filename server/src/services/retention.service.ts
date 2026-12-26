@@ -15,12 +15,14 @@ import {
 import { JobsService } from '#src/services/jobs.service';
 import { RuntimeContext } from '#src/context';
 import { Context, Effect, Layer } from 'effect';
-import { dirname, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 
 const hour = 3_600_000;
 const day = 24 * hour;
 
 const reservationMs = hour;
+
+const backupDate = (name: string) => name.replace(/^storage-v\d+-/, '');
 
 export type RetentionCandidate = {
   path: string;
@@ -50,10 +52,6 @@ export type RetentionScope = {
 
 function cleanup({ repositories, retention, storage }: RetentionScope) {
   const backupsDirectory = backupDirectory(storage);
-  const previousDirectory = resolve(dirname(storage), 'backups');
-
-  const legacyBackupsDirectory =
-    previousDirectory === storage || previousDirectory === backupsDirectory ? null : previousDirectory;
 
   async function plan(now = Date.now()): Promise<RetentionPlan> {
     const files: Array<RetentionCandidate> = [];
@@ -153,27 +151,20 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
       }
     }
 
-    for (const directory of [backupsDirectory, legacyBackupsDirectory]) {
-      if (directory === null) {
-        continue;
-      }
+    const entries = await repositories.filesRepository.entriesAsync(backupsDirectory);
 
-      const entries = await repositories.filesRepository.entriesAsync(directory);
+    const backups = entries
+      .filter(
+        (entry) =>
+          (entry.isDirectory() || (entry.isFile() && entry.name.endsWith('.tar.gz'))) &&
+          entry.name.startsWith('storage-v'),
+      )
+      .map((entry) => entry.name)
+      .toSorted((a, b) => backupDate(b).localeCompare(backupDate(a)));
 
-      const backups = entries
-        .filter(
-          (entry) =>
-            (entry.isDirectory() || (entry.isFile() && entry.name.endsWith('.tar.gz'))) &&
-            entry.name.startsWith('storage-v'),
-        )
-        .map((entry) => entry.name)
-        .toSorted()
-        .toReversed();
-
-      for (const name of backups.slice(retention.migrationBackups)) {
-        const path = resolve(directory, name);
-        files.push({ path, bytes: await size(path), reason: t('old_migration_backup') });
-      }
+    for (const name of backups.slice(retention.migrationBackups)) {
+      const path = resolve(backupsDirectory, name);
+      files.push({ path, bytes: await size(path), reason: t('old_migration_backup') });
     }
 
     return {
@@ -286,7 +277,7 @@ function cleanup({ repositories, retention, storage }: RetentionScope) {
       fitExports: 0,
       charts: 0,
       ghosts: 0,
-      backups: legacyBackupsDirectory === null ? 0 : await size(legacyBackupsDirectory),
+      backups: 0,
       legacy: 0,
       other: 0,
     };
@@ -372,10 +363,11 @@ const make = Effect.gen(function* () {
     timeoutMs: 600_000,
     run: (job) =>
       Effect.gen(function* () {
+        repositories.jobsRepository.replaceQueued('retention', {}, day);
         const candidates = yield* service.plan();
         const removed = yield* service.apply(candidates);
 
-        job.commit(() => repositories.jobsRepository.enqueue('retention', {}, day));
+        job.commit();
         repositories.loggingRepository.info('storage.retention', 'Storage cleanup finished', {
           files: removed.files,
           bytes: removed.bytes,

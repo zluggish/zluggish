@@ -3,7 +3,6 @@ import { readArchivedFile, withBackupDirectory } from '#src/migrations/backup-ar
 import { JobType } from '#src/enum';
 import { backupDirectory } from '#src/migrations/backup-paths';
 import { BackupService } from '#src/services/backup.service';
-import { ManagementService } from '#src/services/management.service';
 import { ActivitiesService } from '#src/services/activities.service';
 import { makeAppRuntime } from '#src/layers';
 import { createGameApp } from '#src/http/app';
@@ -17,22 +16,30 @@ import { Schema } from 'effect';
 import { openDatabase } from '#src/db/open';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { backupStorage, backupStorageArchive, publishBackup, restoreStorage } from '#src/migrations/backup';
-import { StorageFile } from '#src/migrations/storage';
+import { backupLegacyStorage, StorageFile } from '#src/migrations/storage';
 import { AccountsService } from '#src/services/auth.service';
 import { JobsService } from '#src/services/jobs.service';
 import { UploadsService } from '#src/services/uploads.service';
-import { activityFolderOf, binary, mediumFixture, mediumWeb } from '#tests/medium/support';
+import {
+  activityFolderOf,
+  administrator,
+  binary,
+  completedActivity,
+  mediumFixture,
+  mediumWeb,
+} from '#tests/medium/support';
 import type { runtimeFixture } from '#tests/support/runtime';
-import { create } from '@bufbuild/protobuf';
 import { responseStatus } from '#tests/support/html';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-
-const fit = readFileSync(new URL('../fixtures/ride.fit', import.meta.url));
+import { setTimeout as sleep } from 'node:timers/promises';
 
 async function backedUp(t: TestContext) {
   const cleanup: Array<() => Promise<void>> = [];
@@ -44,25 +51,7 @@ async function backedUp(t: TestContext) {
   const f = await mediumFixture(t);
   f.effects.runSync(DocumentsService.use((service) => service.put(f.rider.player_id, 'runalyze_token.txt', 'token')));
 
-  const data = {
-    playerId: BigInt(f.rider.player_id),
-    courseId: 6n,
-    name: 'Backed up',
-    startDate: new Date().toISOString(),
-    distanceInMeters: 3000,
-    fitFilename: 'ride.fit',
-    fit,
-  };
-
-  const response = await f.request(`/api/profiles/${f.rider.player_id}/activities`, {
-    method: 'POST',
-    ...binary(ActivitySchema, data),
-  });
-
-  const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Finite }))(await response.json());
-  f.effects.runSync(
-    ActivitiesService.use((service) => service.finalize(create(ActivitySchema, { ...data, id: BigInt(id) }))),
-  );
+  await completedActivity(f);
   const backup = mkdtempSync(resolve(tmpdir(), 'zluggish-backup-'));
   t.after(() => rmSync(backup, { recursive: true, force: true }));
   await backupStorage(f.config.storageDir, backup, null);
@@ -234,6 +223,95 @@ await test('a changed backup file stops the restore before it changes storage', 
   assert.throws(() => restoreStorage(f.config.storageDir, backup, null), /missing or changed/);
 });
 
+for (const [damage, change] of [
+  ['an overwritten header', (data: Buffer) => data.fill('x', 0, 100)],
+  ['a truncated file', (data: Buffer) => data.subarray(0, 5000)],
+] as const) {
+  await test(`a restore replaces a database with ${damage} and keeps the damaged file`, async (t) => {
+    const { f, backup } = await backedUp(t);
+    const storage = f.config.storageDir;
+    const database = resolve(storage, StorageFile.Database);
+    f.accounts.close();
+    const damaged = change(readFileSync(database));
+    writeFileSync(database, damaged);
+
+    const kept = restoreStorage(storage, backup, null);
+    assert.ok(kept);
+    assert.ok(kept.startsWith(`${database}.damaged-`));
+    assert.deepEqual(readFileSync(kept), Buffer.from(damaged));
+    openDatabase(storage).close();
+  });
+}
+
+await test('a restore ignores the WAL of a database that was deleted by hand', async (t) => {
+  const { f, backup, cleanup } = await backedUp(t);
+  const storage = f.config.storageDir;
+  const database = resolve(storage, StorageFile.Database);
+  const writer = new DatabaseSync(database);
+  writer.exec('PRAGMA wal_autocheckpoint=0; CREATE TABLE after_backup (id INTEGER)');
+  const wal = readFileSync(`${database}-wal`);
+  writer.close();
+  f.accounts.close();
+  rmSync(database);
+  writeFileSync(`${database}-wal`, wal);
+  assert.equal(restoreStorage(storage, backup, null), null);
+  const restored = new DatabaseSync(database);
+  cleanup.push(() => Promise.try(() => restored.close()));
+  assert.equal(existsSync(`${database}-wal`), false);
+  assert.equal(restored.prepare("SELECT 1 FROM sqlite_master WHERE name='after_backup'").get(), undefined);
+});
+
+await test('a restore leaves a damaged database alone while another process has it open', async (t) => {
+  const { f, backup, cleanup } = await backedUp(t);
+  const storage = f.config.storageDir;
+  const database = resolve(storage, StorageFile.Database);
+  f.accounts.close();
+  const source =
+    "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.prepare('SELECT * FROM version').get(); console.log('open'); setInterval(() => db.isOpen, 1000);";
+  const child = spawn(process.execPath, ['-e', source, database], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const exited = once(child, 'exit');
+  cleanup.push(async () => {
+    child.kill('SIGKILL');
+    await exited;
+  });
+  await once(child.stdout, 'data');
+  const damaged = readFileSync(database).fill('x', 0, 100);
+  writeFileSync(database, damaged);
+
+  assert.throws(() => restoreStorage(storage, backup, null), /database is busy/);
+  assert.deepEqual(readFileSync(database), damaged);
+
+  child.kill('SIGKILL');
+  await exited;
+  assert.ok(restoreStorage(storage, backup, null));
+  openDatabase(storage).close();
+});
+
+await test('a new backup removes the staging folders that a killed backup left behind', async (t) => {
+  const f = await mediumFixture(t);
+  const storage = f.config.storageDir;
+  const directory = backupDirectory(storage);
+  f.accounts.close();
+
+  const abandon = () => {
+    for (const name of ['.migration-a1B2c3', '.backup-a1B2c3']) {
+      mkdirSync(resolve(directory, name, 'snapshot'), { recursive: true });
+    }
+  };
+
+  abandon();
+  const migration = basename(backupLegacyStorage(storage, 'storage-v6'));
+  assert.deepEqual(readdirSync(directory), [migration]);
+
+  abandon();
+  await backupStorageArchive(storage, resolve(directory, 'offline.tar.gz'), null);
+  assert.deepEqual(readdirSync(directory).toSorted(), ['offline.tar.gz', migration]);
+
+  abandon();
+  await publishBackup(storage, null, 'manual', new AbortController().signal, () => {});
+  assert.deepEqual(readdirSync(directory).toSorted(), ['manual.tar.gz', 'offline.tar.gz', migration]);
+});
+
 for (const step of ['marked', 'prepared', 'published', 'copied'] as const) {
   await test(`a restore stopped after the ${step} step blocks startup until it runs again`, async (t) => {
     const { f, backup, cleanup } = await backedUp(t);
@@ -262,20 +340,8 @@ for (const step of ['marked', 'prepared', 'published', 'copied'] as const) {
 
 await test('only web administrators can create a restorable manual backup', async (t) => {
   const f = await mediumFixture(t);
-  const management = f.effects.runSync(ManagementService);
-
-  const owner = await f.effects.runPromise(
-    management.setup({
-      mode: 'new',
-      key: f.effects.runSync(management.issueSetupKey())!,
-      username: 'owner',
-      first_name: 'First',
-      last_name: 'Rider',
-      password: 'test-password',
-    }),
-  );
-
-  const administrator = mediumWeb(f, owner);
+  const { owner } = await administrator(f);
+  const admin = mediumWeb(f, owner);
   const rider = mediumWeb(f, f.rider);
   const operation = crypto.randomUUID();
   const url = '/api/manage/server/backups';
@@ -283,18 +349,18 @@ await test('only web administrators can create a restorable manual backup', asyn
   const name = `manual-${operation}.tar.gz`;
   assert.equal(await responseStatus(rider.request(url, 'POST', { operation })), 403);
   assert.equal(await responseStatus(rider.request(status)), 403);
-  assert.equal(await responseStatus(administrator.request(url, 'POST', { operation }, 'invalid')), 403);
-  assert.equal(await responseStatus(administrator.request(url, 'POST', { operation: '../storage' })), 400);
-  assert.equal(await responseStatus(administrator.request(status)), 404);
+  assert.equal(await responseStatus(admin.request(url, 'POST', { operation }, 'invalid')), 403);
+  assert.equal(await responseStatus(admin.request(url, 'POST', { operation: '../storage' })), 400);
+  assert.equal(await responseStatus(admin.request(status)), 404);
 
   const directory = backupDirectory(f.config.storageDir);
-  const queued = await administrator.request(url, 'POST', { operation });
+  const queued = await admin.request(url, 'POST', { operation });
   assert.equal(queued.status, 202);
   assert.deepEqual(await queued.json(), { state: 'queued', name });
   await f.effects.runPromise(JobsService.use((service) => service.drain()));
-  const finished = await administrator.request(status);
+  const finished = await admin.request(status);
   assert.deepEqual(await finished.json(), { state: 'done', name });
-  const duplicate = await administrator.request(url, 'POST', { operation });
+  const duplicate = await admin.request(url, 'POST', { operation });
   assert.deepEqual(await duplicate.json(), { state: 'done', name });
   assert.deepEqual(readdirSync(directory), [name]);
 
@@ -350,7 +416,6 @@ await test('nightly jobs run at 02:00 UTC, keep ten complete nights and leave ma
   f.effects.runSync(service.request(manual));
   const migration = resolve(directory, 'storage-v6-prior');
   mkdirSync(migration, { recursive: true });
-  writeFileSync(resolve(directory, 'nightly-2025-12-31.tar.gz'), 'old nightly backup');
 
   for (let date = 1; date <= 12; date++) {
     now = Date.UTC(2026, 0, date, 2);
@@ -370,7 +435,10 @@ await test('nightly jobs run at 02:00 UTC, keep ten complete nights and leave ma
   assert.equal(existsSync(resolve(storage, '..', 'backups')), false);
   const manifest = readArchivedFile(resolve(directory, nights.at(-1)!), 'backup-manifest.json');
   assert.doesNotMatch(manifest, /"backups\//);
-  assert.equal(repository.pending(JobType.StorageBackup), 1);
+  assert.equal(
+    repository.list(JobType.StorageBackup).filter((job) => job.state === 'queued' || job.state === 'running').length,
+    1,
+  );
   assert.equal(repository.list(JobType.StorageBackup).at(-1)?.next_run_at, Date.UTC(2026, 0, 13, 2));
 });
 
@@ -476,9 +544,7 @@ await test('the files of an activity deleted during a backup stay until the back
   await entered.promise;
 
   f.effects.runSync(ActivitiesService.use((activities) => activities.deleteActivity(BigInt(id), f.rider.player_id)));
-  await new Promise((resolve) => {
-    setTimeout(resolve, 100);
-  });
+  await sleep(100);
   assert.ok(existsSync(folder), 'the cleanup waits for the backup');
   assert.deepEqual(
     repository.list(JobType.ArtifactCleanup).map((job) => job.state),

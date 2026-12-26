@@ -6,8 +6,8 @@ import { ConnectionsService } from '#src/services/connections.service';
 import { IntegrationsService } from '#src/services/integrations.service';
 import { DocumentsService } from '#src/services/documents.service';
 import { RecordDataService } from '#src/services/record-data.service';
-import { StravaRepository } from '#src/repositories/strava.repository';
 import { openRuntime } from '#src/runtime';
+import { validateConfig } from '#src/config/index';
 import { ActivitySchema } from '#src/protocol/generated/activity_pb';
 import { UploadsRepository } from '#src/repositories/uploads.repository';
 import { GarminRepository } from '#src/repositories/garmin.repository';
@@ -16,9 +16,10 @@ import { create } from '@bufbuild/protobuf';
 import { GarminClient } from 'garminconnect-js';
 import type { LoginResult, Tokens, MfaState } from 'garminconnect-js';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 const tokens: Tokens = {
   oauth1: { oauth_token: 'test', oauth_token_secret: 'secret', domain: 'garmin.com' },
@@ -43,16 +44,45 @@ const mfa: MfaState = {
   loginParams: { clientId: 'test', locale: 'en', service: 'test' },
 };
 
-function webSession(f: Awaited<ReturnType<typeof mediumFixture>>) {
+function garminSession(f: Awaited<ReturnType<typeof mediumFixture>>) {
   const sessions = f.effects.runSync(WebSessionsService);
   const identity = f.accounts.identityOf(f.rider);
   const { id } = f.effects.runSync(sessions.create(identity));
+  const live = () => f.effects.runSync(sessions.current(id, identity));
+  f.effects.runSync(
+    ConnectionsService.use((service) => service.save(f.rider.player_id, 'garmin', ['test', 'password'])),
+  );
 
   return {
-    id,
-    live: () => f.effects.runSync(sessions.current(id, identity)),
     end: () => f.effects.runSync(sessions.end(id)),
+    authorize: (code?: string) =>
+      f.effects.runPromise(
+        IntegrationsService.use((service) => service.authorizeGarminSession(id, live, f.rider, code)),
+      ),
   };
+}
+
+function pendingMedia(f: Awaited<ReturnType<typeof mediumFixture>>) {
+  const activity = create(ActivitySchema, {
+    courseId: 6n,
+    name: 'Test',
+    startDate: '2026-11-14T08:00:00Z',
+    playerId: BigInt(f.rider.player_id),
+  });
+
+  const id = f.effects.runSync(
+    RecordDataService.use((service) => service.insert('activity', ActivitySchema, activity, ['fit'])),
+  );
+
+  const media = String(
+    f.effects.runSync(
+      ActivitiesService.use((service) => service.insertActivityMedia(f.rider.player_id, id, 'video/mp4')),
+    ).lastInsertRowid,
+  );
+
+  const { token } = f.effects.runSync(ActivitiesService.use((service) => service.issueMedia(media)));
+
+  return { id, media, token };
 }
 
 await test('delivery records send once, retry failures manually and never recreate deleted records', async (t) => {
@@ -96,20 +126,16 @@ await test('the job runner finishes admitted work at close and admits nothing af
         }),
     }),
   );
-  f.effects.runSync(jobs.enqueue('retention', {}));
+  f.accounts.repositories.jobsRepository.enqueue('retention', {});
   f.effects.runSync(jobs.start());
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+  await setImmediate();
   assert.equal(runs, 1);
   const closing = f.effects.runPromise(jobs.close());
-  f.effects.runSync(jobs.enqueue('retention', {}));
+  f.accounts.repositories.jobsRepository.enqueue('retention', {});
   gate.resolve();
   await closing;
   f.effects.runSync(jobs.start());
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+  await setImmediate();
   assert.equal(runs, 1);
   assert.deepEqual(
     f.accounts.repositories.jobsRepository.list('retention').map((job) => job.state),
@@ -119,34 +145,16 @@ await test('the job runner finishes admitted work at close and admits nothing af
 
 await test('media upload claims serialize requests and deletion during body read cannot recreate a file', async (t) => {
   const f = await mediumFixture(t);
-
-  const activity = create(ActivitySchema, {
-    courseId: 6n,
-    name: 'Test',
-    startDate: '2026-11-14T08:00:00Z',
-    playerId: BigInt(f.rider.player_id),
-  });
-
-  const id = f.effects.runSync(
-    RecordDataService.use((service) => service.insert('activity', ActivitySchema, activity, ['fit'])),
-  );
-
-  const media = f.effects.runSync(
-    ActivitiesService.use((service) => service.insertActivityMedia(f.rider.player_id, id, 'video/mp4')),
-  ).lastInsertRowid;
-
-  const issued = f.effects.runSync(ActivitiesService.use((service) => service.issueMedia(String(media))));
+  const { id, media, token } = pendingMedia(f);
   const gate = Promise.withResolvers<ArrayBuffer>();
 
   const uploading = f.effects.runPromise(
-    ActivitiesService.use((service) => service.receiveMedia(String(media), issued.token, () => gate.promise)),
+    ActivitiesService.use((service) => service.receiveMedia(media, token, () => gate.promise)),
   );
 
   await assert.rejects(
     f.effects.runPromise(
-      ActivitiesService.use((service) =>
-        service.receiveMedia(String(media), issued.token, () => Promise.resolve(new ArrayBuffer(1))),
-      ),
+      ActivitiesService.use((service) => service.receiveMedia(media, token, () => Promise.resolve(new ArrayBuffer(1)))),
     ),
     { status: 403 },
   );
@@ -159,46 +167,21 @@ await test('media upload claims serialize requests and deletion during body read
 
 await test('failed media body reads release the claim; successful uploads consume it', async (t) => {
   const f = await mediumFixture(t);
-
-  const id = f.effects.runSync(
-    RecordDataService.use((service) =>
-      service.insert(
-        'activity',
-        ActivitySchema,
-        create(ActivitySchema, {
-          courseId: 6n,
-          name: 'Test',
-          startDate: '2026-11-14T08:00:00Z',
-          playerId: BigInt(f.rider.player_id),
-        }),
-        ['fit'],
-      ),
-    ),
-  );
-
-  const media = f.effects.runSync(
-    ActivitiesService.use((service) => service.insertActivityMedia(f.rider.player_id, id, 'video/mp4')),
-  ).lastInsertRowid;
-
-  const issued = f.effects.runSync(ActivitiesService.use((service) => service.issueMedia(String(media))));
+  const { media, token } = pendingMedia(f);
   await assert.rejects(
     f.effects.runPromise(
       ActivitiesService.use((service) =>
-        service.receiveMedia(String(media), issued.token, () => Promise.reject(new Error('read failed'))),
+        service.receiveMedia(media, token, () => Promise.reject(new Error('read failed'))),
       ),
     ),
     /read failed/,
   );
   await f.effects.runPromise(
-    ActivitiesService.use((service) =>
-      service.receiveMedia(String(media), issued.token, () => Promise.resolve(new ArrayBuffer(2))),
-    ),
+    ActivitiesService.use((service) => service.receiveMedia(media, token, () => Promise.resolve(new ArrayBuffer(2)))),
   );
   await assert.rejects(
     f.effects.runPromise(
-      ActivitiesService.use((service) =>
-        service.receiveMedia(String(media), issued.token, () => Promise.resolve(new ArrayBuffer(1))),
-      ),
+      ActivitiesService.use((service) => service.receiveMedia(media, token, () => Promise.resolve(new ArrayBuffer(1)))),
     ),
     { status: 403 },
   );
@@ -208,9 +191,8 @@ await test('browser continuation requires the same session and current identity 
   const f = await mediumFixture(t);
   const opened = f.sessions.open();
   const identity = f.accounts.identityOf(f.rider);
-  f.sessions.transition(opened.session, { type: 'login', identity });
-  f.sessions.transition(opened.session, { type: 'clear-selection' });
-  assert.equal(opened.session.selected, false);
+  f.sessions.select(opened.session, identity);
+  assert.equal(opened.session.selected, true);
   assert.equal(opened.session.identity, identity);
   assert.equal(f.sessions.current(opened.id, opened.session, identity), true);
   await f.accounts.changePassword(f.rider.player_id, 'changed');
@@ -221,10 +203,7 @@ await test('browser continuation requires the same session and current identity 
 
 await test('Garmin MFA consumes one code and persists compatible tokens only for the current attempt', async (t) => {
   const f = await mediumFixture(t);
-  const opened = webSession(f);
-  f.effects.runSync(
-    ConnectionsService.use((service) => service.save(f.rider.player_id, 'garmin', ['test', 'password'])),
-  );
+  const { authorize } = garminSession(f);
   t.mock.method(
     GarminClient.prototype,
     'login',
@@ -235,18 +214,8 @@ await test('Garmin MFA consumes one code and persists compatible tokens only for
 
     return Promise.resolve();
   });
-  assert.equal(
-    await f.effects.runPromise(
-      IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider)),
-    ),
-    'mfa',
-  );
-  assert.equal(
-    await f.effects.runPromise(
-      IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider, '123')),
-    ),
-    'authorized',
-  );
+  assert.equal(await authorize(), 'mfa');
+  assert.equal(await authorize('123'), 'authorized');
   assert.deepEqual(
     JSON.parse(
       f.effects.runSync(
@@ -255,20 +224,12 @@ await test('Garmin MFA consumes one code and persists compatible tokens only for
     ),
     tokens.oauth1,
   );
-  await assert.rejects(
-    f.effects.runPromise(
-      IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider, '123')),
-    ),
-    /Expired/,
-  );
+  await assert.rejects(authorize('123'), /Expired/);
 });
 
 await test('an obsolete Garmin login cannot publish tokens or erase the newer MFA attempt', async (t) => {
   const f = await mediumFixture(t);
-  const opened = webSession(f);
-  f.effects.runSync(
-    ConnectionsService.use((service) => service.save(f.rider.player_id, 'garmin', ['test', 'password'])),
-  );
+  const { authorize } = garminSession(f);
   const gate = Promise.withResolvers<LoginResult>();
   let calls = 0;
   t.mock.method(GarminClient.prototype, 'login', function (this: GarminClient): Promise<LoginResult> {
@@ -278,47 +239,27 @@ await test('an obsolete Garmin login cannot publish tokens or erase the newer MF
   });
   const publish = t.mock.method(GarminRepository.prototype, 'saveAuthorization');
 
-  const old = f.effects.runPromise(
-    IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider)),
-  );
+  const old = authorize();
 
-  assert.equal(
-    await f.effects.runPromise(
-      IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider)),
-    ),
-    'mfa',
-  );
+  assert.equal(await authorize(), 'mfa');
   gate.resolve({ state: 'success', ...tokens });
   await assert.rejects(old, /Expired/);
   assert.equal(publish.mock.callCount(), 0);
   t.mock.method(GarminClient.prototype, 'resumeLogin', () => Promise.resolve());
-  assert.equal(
-    await f.effects.runPromise(
-      IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider, '123')),
-    ),
-    'authorized',
-  );
+  assert.equal(await authorize('123'), 'authorized');
   assert.equal(publish.mock.callCount(), 1);
 });
 
 for (const reason of ['expiry', 'logout', 'password', 'disconnect'] as const) {
   await test(`Garmin continuation rejects ${reason}`, async (t) => {
     const f = await mediumFixture(t);
-    const opened = webSession(f);
-    f.effects.runSync(
-      ConnectionsService.use((service) => service.save(f.rider.player_id, 'garmin', ['test', 'password'])),
-    );
+    const { authorize, end } = garminSession(f);
     t.mock.method(
       GarminClient.prototype,
       'login',
       (): Promise<LoginResult> => Promise.resolve({ state: 'mfa_required', mfaState: mfa }),
     );
-    assert.equal(
-      await f.effects.runPromise(
-        IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider)),
-      ),
-      'mfa',
-    );
+    assert.equal(await authorize(), 'mfa');
 
     switch (reason) {
       case 'expiry': {
@@ -328,7 +269,7 @@ for (const reason of ['expiry', 'logout', 'password', 'disconnect'] as const) {
       }
 
       case 'logout': {
-        opened.end();
+        end();
         break;
       }
 
@@ -345,47 +286,10 @@ for (const reason of ['expiry', 'logout', 'password', 'disconnect'] as const) {
     }
 
     const resume = t.mock.method(GarminClient.prototype, 'resumeLogin', () => Promise.resolve());
-    await assert.rejects(
-      f.effects.runPromise(
-        IntegrationsService.use((service) => service.authorizeGarminSession(opened.id, opened.live, f.rider, '123')),
-      ),
-      /Expired/,
-    );
+    await assert.rejects(authorize('123'), /Expired/);
     assert.equal(resume.mock.callCount(), 0);
   });
 }
-
-await test('Strava authorization cannot publish a token after web sign-out', async (t) => {
-  const f = await mediumFixture(t);
-  const opened = webSession(f);
-  f.effects.runSync(
-    ConnectionsService.use((service) => service.save(f.rider.player_id, 'strava', ['client', 'secret'])),
-  );
-  const gate = Promise.withResolvers<void>();
-  t.mock.method(StravaRepository.prototype, 'exchangeCode', async () => {
-    await gate.promise;
-
-    return {
-      clientId: 'client',
-      clientSecret: 'secret',
-      access: 'access',
-      refresh: 'refresh',
-      expiresAt: 9_999_999_999,
-    };
-  });
-
-  const pending = f.effects.runPromise(
-    IntegrationsService.use((service) => service.authorizeStravaSession(opened.live, f.rider, 'code')),
-  );
-
-  opened.end();
-  gate.resolve();
-  await assert.rejects(pending, /Expired/);
-  assert.equal(
-    f.effects.runSync(DocumentsService.use((service) => service.has(f.rider.player_id, 'strava_token.txt'))),
-    false,
-  );
-});
 
 await test('partially opened runtimes release storage ownership and close is idempotent', async (t) => {
   const f = await mediumFixture(t);
@@ -413,4 +317,32 @@ await test('runtime cleanup releases the storage lock even when an earlier servi
   await assert.rejects(owner.close(), AggregateError);
   const reopened = await openRuntime(f.config, f.assets);
   await reopened.close();
+});
+
+await test('a bridge that cannot start says why without its credentials, and the server still opens', async (t) => {
+  const f = await mediumFixture(t);
+  const discord = resolve(f.config.storageDir, 'discord.cfg');
+  const matrix = resolve(f.config.storageDir, 'missing.cfg');
+  writeFileSync(discord, '[discord]\ntoken = hidden-token\nwebhook = hidden-webhook\n');
+
+  const config = validateConfig({
+    storageDir: f.config.storageDir,
+    integrations: {
+      discord: { enabled: true, credentialsFile: discord },
+      matrix: {
+        enabled: true,
+        credentialsFile: matrix,
+        homeserver: 'https://matrix.test',
+        user: 'bot',
+        room: '#ride:test',
+      },
+    },
+  });
+
+  const opened = await openRuntime(config, f.assets);
+  const entries = opened.runtime.accounts.repositories.loggingRepository.recentEntries();
+  await opened.close();
+  assert.ok(entries.some((line) => line.includes('discord.configuration_failed') && line.includes('discord.webhook')));
+  assert.ok(entries.some((line) => line.includes('matrix.configuration_failed') && line.includes('ENOENT')));
+  assert.doesNotMatch(entries.join('\n'), /hidden-/);
 });

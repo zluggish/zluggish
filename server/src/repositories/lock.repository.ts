@@ -1,10 +1,25 @@
 import { t } from '#src/i18n/index';
 import { ConfigError } from '#src/config/index';
-import { constants, flockSync, lockFileExSync, unlockFileExSync } from 'fs-ext-extra-prebuilt';
+import { constants, fcntlSync, flockSync, lockFileExSync, unlockFileExSync } from 'fs-ext-extra-prebuilt';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export class LockRepository {
+  assertDatabaseUnused(path: string) {
+    if (process.platform === 'win32') {
+      return;
+    }
+    const descriptor = openSync(path, 'r+');
+
+    try {
+      fcntlSync(descriptor, 'setlk', constants.F_WRLCK);
+    } catch {
+      throw new ConfigError(t('backup_database_busy'));
+    } finally {
+      closeSync(descriptor);
+    }
+  }
+
   acquireStorageLock(storage: string): Promise<() => Promise<void>> {
     return Promise.try(() => {
       mkdirSync(storage, { recursive: true });

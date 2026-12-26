@@ -1,18 +1,23 @@
 <script lang="ts" module>
-  export type Chart = {
-    powerInWatts: Array<number>;
-    cadencePerMin: Array<number>;
-    heartRate: Array<number>;
-    distanceInCm: Array<number>;
-    speedInCmPerSec: Array<number>;
-    timeInSec: Array<number>;
-    altitudeInCm: Array<number>;
-    latlng: Array<[number, number]>;
-  };
+  import { z } from 'zod';
+
+  const series = z.array(z.number());
+
+  export const chartSchema = z.object({
+    powerInWatts: series,
+    heartRate: series,
+    distanceInCm: series,
+    timeInSec: series,
+    altitudeInCm: series,
+    latlng: z.array(z.tuple([z.number(), z.number()])),
+  });
+
+  type Chart = z.infer<typeof chartSchema>;
 </script>
 
 <script lang="ts">
   import { t } from '../lib/i18n/index';
+  import { hms, km } from '../lib/format';
   let { chart, running }: { chart: Chart; running: boolean } = $props();
 
   const width = 600;
@@ -117,14 +122,6 @@
     active = Math.min(Math.max(next, 0), count - 1);
   }
 
-  const km = (cm: number) =>
-    t('km', {
-      value1: (cm / 100_000).toLocaleString([], { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    });
-
-  const clock = (s: number) =>
-    `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-
   const moment = $derived.by(() => {
     if (active === null) {
       return null;
@@ -133,9 +130,9 @@
     const rows: Array<[string, string]> = [];
 
     if (chart.distanceInCm.some((d) => d > 0)) {
-      rows.push([t('distance'), km(chart.distanceInCm[i] ?? 0)]);
+      rows.push([t('distance'), km((chart.distanceInCm[i] ?? 0) / 100)]);
     }
-    rows.push([t('time'), clock(chart.timeInSec[i] ?? 0)]);
+    rows.push([t('time'), hms((chart.timeInSec[i] ?? 0) * 1000)]);
     rows.push([t('elevation'), t('m', { value1: Math.round(metres[i] ?? 0) })]);
 
     if (!running && chart.powerInWatts.some((v) => v > 0)) {
@@ -194,7 +191,7 @@
     aria-valuemin={0}
     aria-valuemax={count - 1}
     aria-valuenow={active ?? 0}
-    aria-valuetext={moment ? moment.map(([label, value]) => `${label} ${value}`).join(', ') : 'Start'}
+    aria-valuetext={moment ? moment.map(([label, value]) => `${label} ${value}`).join(', ') : t('start')}
     onpointermove={point}
     onpointerdown={point}
     onpointerleave={(e) => {
@@ -220,7 +217,7 @@
         value1: chart.distanceInCm.some((d) => d > 0) ? 'distance' : 'time',
       })}</span
     >
-    <span>{chart.distanceInCm.some((d) => d > 0) ? km(end) : clock(end)}</span>
+    <span>{chart.distanceInCm.some((d) => d > 0) ? km(end / 100) : hms(end * 1000)}</span>
   </figcaption>
 </figure>
 

@@ -13,21 +13,14 @@ export function readCatalog(file) {
     return { catalog: undefined, errors: [`${file}: ${error.message}`] };
   }
   const ast = ts.parseJsonText(file, source);
-  function read(node, prefix = '') {
-    if (ts.isObjectLiteralExpression(node)) {
-      const seen = new Set();
-      for (const property of node.properties) {
-        const key = property.name.text;
-        const path = prefix ? `${prefix}.${key}` : key;
-        if (seen.has(key)) errors.push(`${file}: duplicate key ${path}`);
-        seen.add(key);
-        read(property.initializer, path);
-      }
-    }
-  }
-  read(ast.statements[0].expression);
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
-    return { catalog: undefined, errors: [...errors, `${file}: expected a catalog object`] };
+    return { catalog: undefined, errors: [`${file}: expected a catalog object`] };
+  }
+  const seen = new Set();
+  for (const property of ast.statements[0].expression.properties) {
+    const key = property.name.text;
+    if (seen.has(key)) errors.push(`${file}: duplicate key ${key}`);
+    seen.add(key);
   }
   for (const [key, value] of Object.entries(catalog)) {
     if (!/^[a-z][a-z0-9_]*$/.test(key)) errors.push(`${file}: ${key} must be a flat snake_case key`);

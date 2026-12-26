@@ -13,6 +13,6 @@ To regroup the ghosts, type `.regroup` in the chat.
 
 ## Legacy ghost appearance
 
-zwift-offline used `storage/ghost_profile.txt` for the ghost appearance. The migration keeps this path as `ghosts.profileFile`. Zluggish does not use this file yet. Ghosts use the profile of the local user.
+zwift-offline used `storage/ghost_profile.txt` for the ghost appearance. The migration keeps this path as `ghosts.profileFile`. Ghosts start from the rider's own profile, and the appearance in this file replaces the matching parts.
 
 The old `find_equip.py` helper is not included.

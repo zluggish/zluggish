@@ -9,16 +9,8 @@ import { AchievementService } from '#src/services/achievement.service';
 import { clone, create, fromBinary, isFieldSet, toBinary } from '@bufbuild/protobuf';
 import { reflect } from '@bufbuild/protobuf/reflect';
 import { resolve } from 'node:path';
-import { Context, Effect, Layer, Option, Schema } from 'effect';
+import { Context, Effect, Layer, Schema } from 'effect';
 import { withDefault } from '#src/schema';
-
-const fileRow = Schema.Struct({
-  id: Schema.Finite,
-  player_id: Schema.Finite,
-  folder: Schema.String,
-  filename: Schema.String,
-  timestamp: Schema.Finite,
-});
 
 function safeName(value: string) {
   if (!value || value === '.' || value === '..' || /[\\/\0]/.test(value)) {
@@ -52,8 +44,7 @@ const make = Effect.gen(function* () {
   });
 
   const unlock = Effect.fn('StorageService.unlock')(function* (id: number, incoming: Achievements) {
-    const stored = repositories.riderDocuments.get(id, 'achievements.bin');
-    const achievements = stored ? fromBinary(AchievementsSchema, stored) : create(AchievementsSchema);
+    const achievements = yield* achievementService.loadAchievements(id);
 
     for (const achievement of incoming.achievements) {
       if (achievements.achievements.every((item) => item.id !== achievement.id)) {
@@ -162,28 +153,27 @@ const make = Effect.gen(function* () {
     const timestamp = Math.floor(Date.now() / 1000);
 
     if (existing) {
-      repositories.storageRepository.updateZfileTimestamp(timestamp, Schema.decodeUnknownSync(fileRow)(existing).id);
+      repositories.storageRepository.updateZfileTimestamp(timestamp, existing.id);
     }
 
-    const fileId = existing
-      ? Schema.decodeUnknownSync(fileRow)(existing).id
-      : Number(repositories.storageRepository.insertZfile(id, folder, name, timestamp).lastInsertRowid);
+    const fileId =
+      existing?.id ?? Number(repositories.storageRepository.insertZfile(id, folder, name, timestamp).lastInsertRowid);
 
     return { id: fileId, folder, name, timestamp };
   });
 
   const list = Effect.fn('StorageService.list')(function* (id: number, folder: string) {
-    return repositories.storageRepository.listZfile(id, folder).map((row) => Schema.decodeUnknownSync(fileRow)(row));
+    return repositories.storageRepository.listZfile(id, folder);
   });
 
   function owned(id: number, fileId: string) {
-    const parsed = Schema.decodeUnknownOption(fileRow)(repositories.storageRepository.findZfileRow(fileId, id));
+    const row = repositories.storageRepository.findZfileRow(fileId, id);
 
-    if (Option.isNone(parsed)) {
+    if (!row) {
       throw new ApplicationError({ status: 404 });
     }
 
-    return parsed.value;
+    return row;
   }
 
   const deleteEntry = Effect.fn('StorageService.delete')(function* (id: number, fileId: string) {

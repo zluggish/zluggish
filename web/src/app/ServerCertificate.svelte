@@ -1,20 +1,15 @@
 <script lang="ts">
   import { randomUUID } from '../lib/uuid';
   import { t } from '../lib/i18n/index';
+  import { day } from '../lib/format';
+  import { errorText } from '../lib/errors';
   import SlowLoading from '../components/SlowLoading.svelte';
   import { onMount } from 'svelte';
   import Fingerprint from '../components/Fingerprint.svelte';
   import { tlsStatus } from './tls';
   import type { TlsStatus } from './tls';
   import type { Api } from '../lib/api';
-
-  type Confirmation = {
-    title: string;
-    detail: string;
-    label: string;
-    destructive: boolean;
-    confirm: () => Promise<void>;
-  };
+  import type { Confirmation } from './schemas';
 
   let {
     api,
@@ -33,12 +28,9 @@
   let status = $state<TlsStatus | null>(null);
   let failure = $state('');
 
-  const day = (iso: string) =>
-    new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-
   function relative(iso: string) {
     const days = Math.round((Date.parse(iso) - Date.now()) / 86_400_000);
-    const format = new Intl.RelativeTimeFormat([], { numeric: 'auto' });
+    const format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
     if (Math.abs(days) >= 365) {
       return format.format(Math.trunc(days / 365), 'year');
@@ -60,7 +52,7 @@
       status = await api(tlsStatus, '/api/tls');
       onstatus?.(status);
     } catch (error) {
-      failure = error instanceof Error ? error.message : t('server_certificate_load_error');
+      failure = errorText(error);
     }
   });
 
@@ -120,17 +112,6 @@
 </section>
 
 <style>
-  .panel {
-    background: var(--glass);
-    border-radius: 12px;
-    padding: 1.25rem;
-    margin: 0 0 1rem;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
-  .muted {
-    color: var(--muted);
-  }
   .failed {
     color: var(--alarm);
   }
@@ -146,12 +127,5 @@
   }
   dd {
     margin: 0.1rem 0 0;
-  }
-  button.danger {
-    border-color: rgb(255 179 166 / 0.75);
-    color: var(--alarm);
-  }
-  button.danger:hover {
-    background: rgb(255 90 70 / 0.14);
   }
 </style>

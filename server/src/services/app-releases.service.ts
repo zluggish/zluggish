@@ -133,15 +133,15 @@ const make = Effect.gen(function* () {
     return checking;
   }
 
+  const untilDue = (current: State) =>
+    Math.max(0, (current.checkedAt ? Date.parse(current.checkedAt) : 0) + day - repository.now());
+
   async function schedule() {
     const current = await load();
 
-    if (!current.enabled) {
-      return;
+    if (current.enabled) {
+      repository.replaceQueued(type, {}, untilDue(current));
     }
-    const now = repository.now();
-    const checkAt = Math.max(now, (current.checkedAt ? Date.parse(current.checkedAt) : 0) + day);
-    repository.enqueueOnce(type, { checkAt }, checkAt - now);
   }
 
   async function status(): Promise<AppReleasesStatus> {
@@ -156,7 +156,7 @@ const make = Effect.gen(function* () {
       Effect.promise(async () => {
         const current = await load();
 
-        if (current.enabled) {
+        if (current.enabled && untilDue(current) === 0) {
           await check(job.signal);
         }
         await schedule();

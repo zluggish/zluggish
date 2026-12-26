@@ -1,11 +1,10 @@
-import { AccountsService } from '#src/services/auth.service';
 import { RideCompletionService } from '#src/services/ride-completion.service';
 import { ActivitiesService } from '#src/services/activities.service';
 import { FilesService } from '#src/services/files.service';
 import { effectRoutes } from '#src/http/effect';
 import { RecordDataService } from '#src/services/record-data.service';
-import { parseProtobuf } from '#src/http/protobuf';
-import { authenticated } from '#src/http/routes/accounts';
+import { parseProtobuf, protobufBody } from '#src/http/protobuf';
+import { authenticated, ownRider, requireCurrent } from '#src/http/routes/accounts';
 import type { HttpRuntime as Runtime, RuntimeEnv } from '#src/http/runtime';
 import {
   ActivityImageSchema,
@@ -18,7 +17,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { Effect, Schema } from 'effect';
-import { NumberFromInput } from '#src/schema';
+import { decodeId, PageLimit } from '#src/schema';
 
 export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
   const appRoutes = effectRoutes(app, runtime);
@@ -38,16 +37,8 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           throw new HTTPException(401);
         }
 
-        const activity = parseProtobuf(
-          ActivitySchema,
-          new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-        );
+        const activity = yield* protobufBody(c, ActivitySchema);
 
-        if (
-          !runtime.effects.runSync(AccountsService).identity(runtime.effects.runSync(AccountsService).identityOf(user))
-        ) {
-          throw new HTTPException(401);
-        }
         activity.playerId = id;
 
         if (!activity.date) {
@@ -84,12 +75,8 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       const rideCompletionService = yield* RideCompletionService;
 
-      const user = authenticated(c);
+      const user = ownRider(c);
       const id = BigInt(c.req.param('activityId'));
-
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
 
       if (c.req.header('Source') === 'zwift-companion') {
         throw new HTTPException(400);
@@ -107,7 +94,7 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         return c.text('true');
       }
 
-      const bytes = new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer()));
+      const bytes = yield* Effect.promise(() => c.req.bytes());
       const activity = parseProtobuf(ActivitySchema, bytes);
       activity.playerId = BigInt(user.player_id);
       activity.id = id;
@@ -115,11 +102,7 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
       const finish = c.req.query('upload-to-strava') === 'true';
 
       const outcome = yield* activitiesService.saveInTurn(activity, finish, () => {
-        if (
-          !runtime.effects.runSync(AccountsService).identity(runtime.effects.runSync(AccountsService).identityOf(user))
-        ) {
-          throw new HTTPException(401);
-        }
+        requireCurrent(runtime, user);
       });
 
       if (finish) {
@@ -150,15 +133,12 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
         throw new HTTPException(404);
       }
 
-      const activity = yield* activitiesService.forViewer(
+      const activity = ActivitiesService.forViewer(
         yield* recordDataService.decode(ActivitySchema, row),
         user.player_id,
       );
 
-      if (!(yield* activitiesService.visible(activity, user.player_id))) {
-        throw new HTTPException(404);
-      }
-      const fitness = yield* activitiesService.fitnessVisible(activity, user.player_id);
+      const fitness = ActivitiesService.fitnessVisible(activity, user.player_id);
       const data = yield* activitiesService.companion(activity, fitness);
 
       const fileId = fitness ? yield* activitiesService.chartFile(activity.id) : null;
@@ -196,9 +176,7 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
         const type = c.req.param('feedType') ?? c.req.query('feedType')?.toLowerCase().replaceAll('_', '-');
 
-        const limit = Schema.decodeUnknownSync(
-          NumberFromInput.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1000)),
-        )(c.req.query('limit') ?? 50);
+        const limit = Schema.decodeUnknownSync(PageLimit)(c.req.query('limit') ?? 50);
 
         const id =
           type === 'just-me' ? user.player_id : Number(c.req.param('profileId') ?? c.req.query('profile_id')) || null;
@@ -229,17 +207,12 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
 
       if (
         !activity ||
-        !(yield* activitiesService.fitnessVisible(
-          yield* recordDataService.decode(ActivitySchema, activity),
-          user.player_id,
-        ))
+        !ActivitiesService.fitnessVisible(yield* recordDataService.decode(ActivitySchema, activity), user.player_id)
       ) {
         throw new HTTPException(404);
       }
 
-      const id = Schema.decodeUnknownSync(NumberFromInput.check(Schema.isInt(), Schema.isGreaterThan(0)))(
-        c.req.param('fileId'),
-      );
+      const id = decodeId(c.req.param('fileId'));
 
       if (!(yield* activitiesService.findOwnedActivityFile(id, c.req.param('activityId')))) {
         throw new HTTPException(404);
@@ -259,16 +232,9 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const activitiesService = yield* ActivitiesService;
 
-      const user = authenticated(c);
+      const user = ownRider(c);
 
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
-
-      const image = parseProtobuf(
-        ActivityImageSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const image = yield* protobufBody(c, ActivityImageSchema);
 
       if (!(yield* activitiesService.findActivity(c.req.param('activityId'), user.player_id))) {
         throw new HTTPException(404);
@@ -282,16 +248,9 @@ export function activityRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
     Effect.gen(function* () {
       const activitiesService = yield* ActivitiesService;
 
-      const user = authenticated(c);
+      const user = ownRider(c);
 
-      if (String(user.player_id) !== c.req.param('id')) {
-        throw new HTTPException(401);
-      }
-
-      const body = parseProtobuf(
-        ActivityMediaSaveRequestSchema,
-        new Uint8Array(yield* Effect.promise(() => c.req.arrayBuffer())),
-      );
+      const body = yield* protobufBody(c, ActivityMediaSaveRequestSchema);
 
       if (!(yield* activitiesService.findActivity(c.req.param('activityId'), user.player_id))) {
         throw new HTTPException(404);

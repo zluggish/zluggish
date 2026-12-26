@@ -1,7 +1,8 @@
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { WorkoutsService } from '#src/services/workout.service';
 import { ConnectionsService } from '#src/services/connections.service';
 import { mediumBrowser, mediumFixture } from '#tests/medium/support';
+import { inputValue, launcherProps } from '#tests/support/html';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -17,11 +18,7 @@ await test('Svelte SSR dashboard keeps identity, CSRF and static asset boundarie
   assert.match(html, /Start Zwift/);
   assert.match(html, /name="csrf_token"/);
 
-  const props = Schema.decodeUnknownSync(Schema.Struct({ csrf: Schema.String }))(
-    JSON.parse(/id="launcher-props">([^<]+)<\/script>/.exec(html)![1]!),
-  );
-
-  assert.ok(props.csrf);
+  assert.ok(launcherProps(html).csrf);
   const asset = /src="(\/static\/launcher-ui\/[^"]+\.js)"/.exec(html)![1]!;
   const script = await f.app.request(asset);
   assert.equal(script.status, 200);
@@ -31,6 +28,7 @@ await test('Svelte SSR dashboard keeps identity, CSRF and static asset boundarie
 
   for (const path of [
     '/static/launcher-ui/missing.js',
+    '/missing',
     '/static/launcher-ui/.vite/manifest.json',
     '/static/launcher-ui/assets/%2e%2e%2f.vite%2fmanifest.json',
   ]) {
@@ -60,43 +58,8 @@ await test('the launcher links to the web app only when enabled with a public UR
         assert.match(html, /<a class="web-app[^"]*" href="https:\/\/zwift\.example\.org:8443"/);
       }
 
-      const props = Schema.decodeUnknownSync(Schema.Struct({ webApp: Schema.NullOr(Schema.String) }))(
-        JSON.parse(/id="launcher-props">([^<]+)<\/script>/.exec(html)![1]!),
-      );
-
-      assert.equal(props.webApp, expected);
+      assert.equal(launcherProps(html).webApp, expected);
     }
-  }
-});
-
-await test('the launcher no longer serves the pages that moved to the web app', async (t) => {
-  const f = await mediumFixture(t);
-  const browser = await mediumBrowser(f);
-  const { username } = f.rider;
-
-  for (const path of [
-    `/settings/${username}/`,
-    `/reset/${username}/`,
-    `/zwift/${username}/`,
-    `/strava/${username}/`,
-    `/garmin/${username}/`,
-    `/intervals/${username}/`,
-    `/trainingpeaks/${username}/`,
-    `/power_curves/${username}/`,
-    `/profile/${username}/`,
-    `/profile/${username}/confirm/`,
-    '/strava_auth',
-    '/authorization',
-    '/garmin_auth',
-    '/ui/status/uploads',
-  ]) {
-    const response = await browser.request(path);
-    assert.equal(response.status, 404, path);
-  }
-
-  for (const path of ['/download', '/delete/strava_token.txt', `/intervals/${username}/sync`]) {
-    const response = await browser.form(path);
-    assert.equal(response.status, 404, path);
   }
 });
 
@@ -130,10 +93,7 @@ await test('JSON form posts return redirects and reject expired tokens and stale
   const f = await mediumFixture(t);
   const browser = await mediumBrowser(f);
   const page = await browser.request(`/user/${f.rider.username}/`);
-
-  const props = Schema.decodeUnknownSync(Schema.Struct({ csrf: Schema.String }))(
-    JSON.parse(/id="launcher-props">([^<]+)<\/script>/.exec(await page.text())![1]!),
-  );
+  const props = launcherProps(await page.text());
 
   const post = (csrf: string, context = props.csrf) =>
     browser.request('/riders/switch/', {
@@ -184,5 +144,30 @@ await test('browser JSON errors do not change game API responses and never seria
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.ok(!html.includes('never-send-'));
+  }
+});
+
+await test('riders whose login name contains path characters can sign in to the launcher', async (t) => {
+  const f = await mediumFixture(t);
+
+  for (const username of ['team/medium', String.raw`team\medium`, '..']) {
+    f.accounts.db.prepare('UPDATE user SET username = ? WHERE player_id = ?').run(username, f.rider.player_id);
+    const browser = await mediumBrowser(f);
+    const picker = await browser.request('/login/');
+
+    const response = await browser.request('/login/', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: new URLSearchParams({
+        csrf_token: inputValue(await picker.text(), 'csrf_token') ?? '',
+        player_id: String(f.rider.player_id),
+        step: 'password',
+        password: 'test-password',
+      }),
+    });
+
+    assert.equal(response.status, 200);
+    const { redirectTo } = await response.json();
+    assert.equal(redirectTo, `/user/${f.rider.player_id}/`);
   }
 });

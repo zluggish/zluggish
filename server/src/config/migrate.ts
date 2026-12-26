@@ -6,7 +6,7 @@ import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { LockRepository } from '#src/repositories/lock.repository';
 import type { Preference } from '#src/dtos/settings.dto';
-import { SettingsStore } from '#src/repositories/settings.repository';
+import { mergeImported, MigrationSettings } from '#src/migrations/legacy-settings';
 import { preferenceSchema } from '#src/dtos/settings.dto';
 import { PositiveInt, strict, withDefault } from '#src/schema';
 import { parse as parseIni } from 'ini';
@@ -49,7 +49,7 @@ export interface MigrationOptions {
   storage: string;
   output: string;
   dryRun?: boolean;
-  soloPlayer?: number;
+  soloPlayer?: number | undefined;
 }
 
 function camelCase(key: string) {
@@ -90,9 +90,13 @@ function legacySection(file: string, ...input: Parameters<typeof decodeConfigInp
   }
 }
 
-export function renderConfig(config: ConfigInput) {
-  validateConfig(config);
+function escapeMessageComments(source: string) {
+  return source.replaceAll(/^[ \t]*(?:welcome|help)_message[ \t]*=.*$/gm, (line) =>
+    /=[ \t]*(["']).*\1[ \t]*$/.test(line) ? line : line.replaceAll(/(?<!\\)[#;]/g, String.raw`\$&`),
+  );
+}
 
+function renderConfig(config: ConfigInput) {
   const serialized = JSON.stringify(config, null, 2)
     .replaceAll('\u{2028}', String.raw`\u2028`)
     .replaceAll('\u{2029}', String.raw`\u2029`);
@@ -134,7 +138,7 @@ export function migrationCandidate(options: MigrationOptions) {
   let discord = decodeConfigInput({}).integrations.discord;
 
   if (discordFile) {
-    const parsed = decodeDiscord(parseIni(text('discord.cfg')));
+    const parsed = decodeDiscord(parseIni(escapeMessageComments(text('discord.cfg'))));
 
     if (Exit.isFailure(parsed)) {
       throw new ConfigError(t('migrate_discord_config_invalid'));
@@ -211,6 +215,7 @@ export function migrationCandidate(options: MigrationOptions) {
   });
 
   const riders = [];
+  let convertedGhosts = false;
   const currentDatabase = resolve(storage, 'zluggish.db');
   const database = existsSync(currentDatabase) ? currentDatabase : resolve(storage, 'zwift-offline.db');
 
@@ -223,6 +228,8 @@ export function migrationCandidate(options: MigrationOptions) {
           .prepare('PRAGMA table_info(user)')
           .all()
           .some((row) => row.name === 'enable_ghosts');
+
+        convertedGhosts = !hasGhosts;
 
         const rows = db
           .prepare(
@@ -264,7 +271,7 @@ export function migrationCandidate(options: MigrationOptions) {
     throw new ConfigError(t('migrate_solo_player_inapplicable'));
   }
 
-  const preferences: Array<Preference> = riders.map((rider) => {
+  const legacyPreferences: Array<Preference> = riders.map((rider) => {
     const folder = String(rider.player_id);
     const method = `${folder}/strava_upload_method.txt`;
     const bridge = `${folder}/trainingpeaks_bridge_folder.txt`;
@@ -290,23 +297,21 @@ export function migrationCandidate(options: MigrationOptions) {
     return parsed.value;
   });
 
-  const store = SettingsStore.openReadOnly(storage);
+  const store = MigrationSettings.openReadOnly(storage);
 
-  if (store) {
-    try {
-      for (const preference of preferences) {
-        const exists = store.has(preference.playerId);
+  try {
+    const preferences = legacyPreferences.map(({ playerId, overrides }) => {
+      const stored = store?.read(playerId) ?? {};
+      const ghosts = convertedGhosts ? stored['ghosts.enabled'] : undefined;
+      const imported = ghosts === undefined ? overrides : { ...overrides, 'ghosts.enabled': ghosts };
 
-        if (exists && JSON.stringify(store.read(preference.playerId)) !== JSON.stringify(preference.overrides)) {
-          throw new ConfigError(t('migrate_preferences_conflict', { value1: preference.playerId }));
-        }
-      }
-    } finally {
-      store.close();
-    }
+      return { playerId, overrides: mergeImported(stored, imported, playerId) };
+    });
+
+    return { config, preferences, output, source: renderConfig(config) };
+  } finally {
+    store?.close();
   }
-
-  return { config, preferences, output, source: renderConfig(config) };
 }
 
 export async function migrateConfig(options: MigrationOptions) {
@@ -352,7 +357,7 @@ export async function migrateConfig(options: MigrationOptions) {
       throw new ConfigError(t('migrate_output_changed'));
     }
 
-    const settings = SettingsStore.open(options.storage);
+    const settings = MigrationSettings.open(options.storage);
 
     try {
       settings.import(journal.id, journal.preferences);

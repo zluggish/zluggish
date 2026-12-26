@@ -1,4 +1,4 @@
-import { launcherAssetRoutes } from '#src/http/routes/assets';
+import { contentType, inside, launcherAssetRoutes } from '#src/http/routes/assets';
 import type { Runtime } from '#src/http/runtime';
 import { startHttp } from '#src/node/network/http';
 import { fetchCdn } from '#src/node/network/proxy';
@@ -7,20 +7,10 @@ import { WorkoutsService } from '#src/services/workout.service';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono } from 'hono';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 
 const updateRoot = '/gameassets/Zwift_Updates_Root/';
 const updateVersionFile = /^(Zwift(?:Mac)?|Launcher(?:Mac)?)_ver_cur(?:\.(\d+))?\.xml$/;
-
-const contentTypes = new Map([
-  ['.xml', 'text/xml'],
-  ['.json', 'application/json'],
-  ['.css', 'text/css'],
-  ['.html', 'text/html'],
-  ['.jpg', 'image/jpeg'],
-  ['.png', 'image/png'],
-  ['.zwo', 'application/xml'],
-]);
 
 export function createCdn(runtime: Runtime) {
   const app = new Hono();
@@ -38,6 +28,7 @@ export function createCdn(runtime: Runtime) {
   });
   app.get('*', async (c) => {
     const path = c.req.path;
+    const head = c.req.method === 'HEAD';
 
     const overrides =
       path === '/gameassets/MapSchedule_v2.xml'
@@ -61,14 +52,13 @@ export function createCdn(runtime: Runtime) {
       return c.body(xml, 200, { 'Content-Type': 'text/xml' });
     }
 
-    const file = resolve(root, `.${decodeURIComponent(path)}`);
-    const localPath = relative(root, file);
+    const file = inside(root, path);
 
-    if (localPath.startsWith('..')) {
+    if (!file) {
       return c.notFound();
     }
 
-    const normalized = `/${localPath.replaceAll(sep, '/')}`;
+    const normalized = `/${relative(root, file).replaceAll(sep, '/')}`;
     const updatePath = normalized.toLowerCase();
 
     const isUpdate =
@@ -84,7 +74,7 @@ export function createCdn(runtime: Runtime) {
         runtime.effects.runSync(ZwiftUpdatesService.use((updates) => updates.allowed()))
       ) {
         try {
-          const response = await fetchCdn(`${path}${new URL(c.req.url).search}`, c.req.header('Range'));
+          const response = await fetchCdn(`${path}${new URL(c.req.url).search}`, head, c.req.header('Range'));
           response.headers.set('Cache-Control', 'no-store');
 
           return response;
@@ -120,13 +110,13 @@ export function createCdn(runtime: Runtime) {
 
     if (existsSync(file) && statSync(file).isFile()) {
       return c.body(readFileSync(file), 200, {
-        'Content-Type': contentTypes.get(extname(file)) ?? 'application/octet-stream',
+        'Content-Type': contentType(file),
       });
     }
 
     if (runtime.config.proxy.mode !== 'disabled' && path.startsWith('/gameassets/') && !path.endsWith('_ver_cur.xml')) {
       try {
-        return await fetchCdn(path);
+        return await fetchCdn(path, head);
       } catch (error) {
         if (runtime.config.proxy.mode === 'enabled') {
           throw error;
