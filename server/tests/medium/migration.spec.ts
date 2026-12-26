@@ -385,7 +385,7 @@ await test('an account migration creates the only rider of a storage without use
   );
   migrateAccounts(f.storage);
   const db = openDatabase(f.storage);
-  t.after(() => db.close());
+  f.onCleanup(() => db.close());
   assert.deepEqual(
     { ...db.prepare('SELECT player_id, first_name, last_name, pass_hash FROM user').get() },
     { player_id: 7, first_name: 'Ada', last_name: 'Rider', pass_hash: null },

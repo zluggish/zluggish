@@ -244,7 +244,7 @@ for (const [damage, change] of [
 }
 
 await test('a restore ignores the WAL of a database that was deleted by hand', async (t) => {
-  const { f, backup } = await backedUp(t);
+  const { f, backup, cleanup } = await backedUp(t);
   const storage = f.config.storageDir;
   const database = resolve(storage, StorageFile.Database);
   const writer = new DatabaseSync(database);
@@ -256,20 +256,24 @@ await test('a restore ignores the WAL of a database that was deleted by hand', a
   writeFileSync(`${database}-wal`, wal);
   assert.equal(restoreStorage(storage, backup, null), null);
   const restored = new DatabaseSync(database);
-  t.after(() => restored.close());
+  cleanup.push(() => Promise.try(() => restored.close()));
   assert.equal(existsSync(`${database}-wal`), false);
   assert.equal(restored.prepare("SELECT 1 FROM sqlite_master WHERE name='after_backup'").get(), undefined);
 });
 
 await test('a restore leaves a damaged database alone while another process has it open', async (t) => {
-  const { f, backup } = await backedUp(t);
+  const { f, backup, cleanup } = await backedUp(t);
   const storage = f.config.storageDir;
   const database = resolve(storage, StorageFile.Database);
   f.accounts.close();
   const source =
     "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.prepare('SELECT * FROM version').get(); console.log('open'); setInterval(() => db.isOpen, 1000);";
   const child = spawn(process.execPath, ['-e', source, database], { stdio: ['ignore', 'pipe', 'ignore'] });
-  t.after(() => child.kill('SIGKILL'));
+  const exited = once(child, 'exit');
+  cleanup.push(async () => {
+    child.kill('SIGKILL');
+    await exited;
+  });
   await once(child.stdout, 'data');
   const damaged = readFileSync(database).fill('x', 0, 100);
   writeFileSync(database, damaged);
@@ -278,7 +282,7 @@ await test('a restore leaves a damaged database alone while another process has 
   assert.deepEqual(readFileSync(database), damaged);
 
   child.kill('SIGKILL');
-  await once(child, 'exit');
+  await exited;
   assert.ok(restoreStorage(storage, backup, null));
   openDatabase(storage).close();
 });

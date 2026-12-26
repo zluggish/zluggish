@@ -11,6 +11,7 @@ import {
 } from '#src/migrations/backup-paths';
 import { BackupSnapshotWorker } from '#src/migrations/backup-snapshot-worker';
 import { ConfigError } from '#src/config/index';
+import { hasCode } from '#src/errors';
 import { configureConnection, SCHEMA_VERSION } from '#src/db/open';
 import { removeAbandonedStages, removeDatabase, StorageFile, syncFile } from '#src/migrations/storage';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
@@ -365,10 +366,14 @@ function isDamaged(error: unknown) {
 function setAside(path: string) {
   const aside = `${path}.damaged-${new Date().toISOString().replaceAll(/[:.]/g, '-')}`;
 
-  for (const suffix of ['-wal', '-shm', '-journal', '']) {
-    if (existsSync(`${path}${suffix}`)) {
-      renameSync(`${path}${suffix}`, `${aside}${suffix}`);
+  try {
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
+      if (existsSync(`${path}${suffix}`)) {
+        renameSync(`${path}${suffix}`, `${aside}${suffix}`);
+      }
     }
+  } catch (error) {
+    throw hasCode(error, 'EBUSY') ? new ConfigError(t('backup_database_busy')) : error;
   }
   files.syncDirectory(dirname(path));
 

@@ -17,9 +17,15 @@ const name = 'intervals_icu_workout.json';
 function fixture(t: TestContext) {
   const root = mkdtempSync(resolve(tmpdir(), 'zluggish-rider-data-'));
   const storage = resolve(root, 'storage');
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const opened: Array<{ close: () => void }> = [];
+  t.after(() => {
+    for (const database of opened) {
+      database.close();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
 
-  return { root, storage };
+  return { storage, opened };
 }
 
 function write(path: string, data: string | Uint8Array) {
@@ -40,7 +46,7 @@ const profile = (firstName: string) =>
   toBinary(PlayerProfileSchema, create(PlayerProfileSchema, { id: 1n, firstName }));
 
 await test('version 18 rewrites tokens, workouts, jobs and chart rows to the current format', (t) => {
-  const { storage } = fixture(t);
+  const { storage, opened } = fixture(t);
   const id = '3f2504e0-4f89-41d3-9a0c-1746aabcdef0';
 
   atVersion17(storage, (db) => {
@@ -78,7 +84,7 @@ await test('version 18 rewrites tokens, workouts, jobs and chart rows to the cur
   );
 
   const db = openDatabase(storage);
-  t.after(() => db.close());
+  opened.push(db);
   const documents = new RiderDocuments(db, storage);
 
   assert.deepEqual(JSON.parse(documents.text(7, 'garth/oauth1_token.json') ?? ''), {
@@ -120,7 +126,7 @@ await test('version 18 rewrites tokens, workouts, jobs and chart rows to the cur
 });
 
 await test('version 18 undoes an interrupted workout publication before it converts the files', (t) => {
-  const { storage } = fixture(t);
+  const { storage, opened } = fixture(t);
   const file = resolve(storage, '7', name);
   const previous = JSON.stringify({ event_id: 1, workout_id: 'old' });
   atVersion17(storage, () => {});
@@ -131,13 +137,13 @@ await test('version 18 undoes an interrupted workout publication before it conve
   );
 
   const accounts = AccountsService.open(storage);
-  t.after(() => accounts.close());
+  opened.push(accounts);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { workouts: [{ event_id: 1, workout_id: 'old' }] });
 });
 
 for (const state of ['staged', 'publishing', 'committed']) {
   await test(`the storage merge settles a ${state} import of the Python server`, (t) => {
-    const { storage } = fixture(t);
+    const { storage, opened } = fixture(t);
     const db = legacyDatabase(storage);
     db.exec(`INSERT INTO user (player_id, username, first_name, last_name, official_player_id)
       VALUES (7, 'anna', 'New', 'Name', 99)`);
@@ -159,16 +165,16 @@ for (const state of ['staged', 'publishing', 'committed']) {
       }),
     );
 
-    const opened = openDatabase(storage);
-    t.after(() => opened.close());
+    const migrated = openDatabase(storage);
+    opened.push(migrated);
     const expected = state === 'publishing' ? 'Anna' : 'New';
-    const documents = new RiderDocuments(opened, storage);
+    const documents = new RiderDocuments(migrated, storage);
     assert.equal(
       fromBinary(PlayerProfileSchema, documents.get(7, 'profile.bin') ?? new Uint8Array()).firstName,
       expected,
     );
     assert.equal(documents.has(7, 'streaks.bin'), false);
-    assert.equal(opened.prepare('SELECT first_name FROM user').get()?.first_name, expected);
+    assert.equal(migrated.prepare('SELECT first_name FROM user').get()?.first_name, expected);
     assert.equal(existsSync(stage), false);
   });
 }
@@ -188,9 +194,9 @@ function interruptedImport(storage: string) {
   return stage;
 }
 
-function assertRestored(t: TestContext, storage: string, stage: string) {
+function assertRestored(opened: Array<{ close: () => void }>, storage: string, stage: string) {
   const db = openDatabase(storage);
-  t.after(() => db.close());
+  opened.push(db);
   const documents = new RiderDocuments(db, storage);
   assert.equal(fromBinary(PlayerProfileSchema, documents.get(7, 'profile.bin') ?? new Uint8Array()).firstName, 'Anna');
   assert.equal(documents.has(7, 'streaks.bin'), false);
@@ -202,18 +208,18 @@ function assertRestored(t: TestContext, storage: string, stage: string) {
 }
 
 await test('an interrupted Python import is undone in storage that was merged without it', (t) => {
-  const { storage } = fixture(t);
+  const { storage, opened } = fixture(t);
   atVersion17(storage, (db) => {
     const documents = new RiderDocuments(db, storage);
     documents.put(7, 'profile.bin', profile('New'));
     documents.put(7, 'streaks.bin', 'half written');
     db.exec("UPDATE user SET first_name='New', official_player_id=99 WHERE player_id=7");
   });
-  assertRestored(t, storage, interruptedImport(storage));
+  assertRestored(opened, storage, interruptedImport(storage));
 });
 
 await test('an interrupted Python import is undone completely when the storage merge stops', (t) => {
-  const { storage } = fixture(t);
+  const { storage, opened } = fixture(t);
   const db = legacyDatabase(storage);
   db.exec(`INSERT INTO user (player_id, username, first_name, last_name, official_player_id)
     VALUES (7, 'anna', 'New', 'Name', 99)`);
@@ -229,5 +235,5 @@ await test('an interrupted Python import is undone completely when the storage m
       }),
     /stopped/,
   );
-  assertRestored(t, storage, stage);
+  assertRestored(opened, storage, stage);
 });
