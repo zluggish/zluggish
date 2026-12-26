@@ -40,6 +40,7 @@
     outcomeResponse,
     profileResponse,
     savedWorldSettingResponse,
+    segmentJerseysResponse,
     serverLogsResponse,
     serverSettingsResponse,
     setupKeyResponse,
@@ -152,6 +153,7 @@
   let backupOperation = randomUUID();
   let serverConfig = $state<{ rows: Array<[string, string]> } | null>(null);
   let zwiftUpdates = $state<ZwiftUpdates | null>(null);
+  let segmentJerseys = $state<boolean | null>(null);
   let worldSettings = $state<Array<WorldSetting>>([]);
   let worldSetting = $state<WorldSetting | null>(null);
   let worldValues = $state<Record<string, string | number | boolean>>({});
@@ -498,16 +500,33 @@
 
   async function loadServer() {
     zwiftUpdates = null;
+    segmentJerseys = null;
     const body = await api(serverSettingsResponse, '/api/manage/settings');
     worldSettings = body.worldSettings;
     serverConfig = { rows: body.configuration };
     zwiftUpdates = body.zwiftUpdates;
+    segmentJerseys = body.segmentJerseys.enabled;
     events = (await api(eventsResponse, '/api/manage/events')).events;
   }
 
   async function saveZwiftUpdates(allowed: boolean) {
     zwiftUpdates = await api(zwiftUpdatesResponse, '/api/manage/server/zwift-updates', 'PATCH', { allowed });
     done(allowed ? t('zwift_updates_allowed') : t('zwift_updates_held'));
+  }
+
+  function saveSegmentJerseys() {
+    const enabled = segmentJerseys === true;
+
+    void run(async () => {
+      try {
+        await api(segmentJerseysResponse, '/api/manage/server/segment-jerseys', 'PATCH', { enabled });
+      } catch (error) {
+        segmentJerseys = !enabled;
+        throw error;
+      }
+
+      done(enabled ? t('segment_jerseys_turned_on') : t('segment_jerseys_turned_off'));
+    });
   }
 
   async function createBackup() {
@@ -1507,6 +1526,23 @@
                   }}>{t('allow_updates')}</button
                 >
               {/if}
+            </section>
+          {/if}
+
+          {#if segmentJerseys !== null}
+            <section class="panel jerseys" aria-labelledby="jerseys-title">
+              <h2 id="jerseys-title">{t('segment_jerseys')}</h2>
+              <label class="check"
+                ><input
+                  type="checkbox"
+                  aria-describedby="jerseys-hint"
+                  bind:checked={segmentJerseys}
+                  disabled={busy}
+                  onchange={saveSegmentJerseys}
+                />
+                {t('award_segment_jerseys')}</label
+              >
+              <p id="jerseys-hint" class="muted">{t('segment_jerseys_hint')}</p>
             </section>
           {/if}
 
@@ -2758,10 +2794,12 @@
     gap: 0.55rem;
     color: var(--text);
   }
-  .ghosts label.check {
+  .ghosts label.check,
+  .jerseys label.check {
     margin-top: 0;
   }
-  .ghosts p {
+  .ghosts p,
+  .jerseys p {
     margin-bottom: 0;
   }
   .curves p {

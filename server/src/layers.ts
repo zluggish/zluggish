@@ -42,6 +42,7 @@ import { MatrixService } from '#src/services/matrix.service';
 import { AccountsService } from '#src/services/auth.service';
 import { SessionsService } from '#src/services/browser-session.service';
 import { ZwiftUpdatesService } from '#src/services/zwift-updates.service';
+import { SegmentJerseysService } from '#src/services/segment-jerseys.service';
 import { AccessGroupsService } from '#src/services/access-groups.service';
 import { Layer, ManagedRuntime } from 'effect';
 
@@ -61,6 +62,7 @@ const foundationLayer = Layer.mergeAll(
   DocumentsService.layer,
   TlsService.layer,
   ZwiftUpdatesService.layer,
+  SegmentJerseysService.layer,
   AccessGroupsService.layer,
 );
 
@@ -136,6 +138,7 @@ export type AppServices =
   | GoalService
   | SettingsService
   | ZwiftUpdatesService
+  | SegmentJerseysService
   | AccessGroupsService
   | RecordsService;
 

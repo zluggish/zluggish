@@ -8,6 +8,7 @@ import { legacyPlan, removeLegacy } from '#src/migrations/legacy';
 import { migrateStorage, MigrationStep, StorageFile } from '#src/migrations/storage';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { RiderDocuments } from '#src/repositories/rider-document.repository';
+import { SystemFlag, SystemFlagsRepository } from '#src/repositories/system-flag.repository';
 import { SettingsStore } from '#src/repositories/settings.repository';
 import { StreakService } from '#src/services/streak.service';
 import { legacyDatabase } from '#tests/support/legacy';
@@ -237,6 +238,15 @@ await test('the storage merge imports every legacy store once and keeps the lega
   for (const name of ['settings.db', '1/profile.bin', '1/strava_token.txt', '1/bookmarks/6/0/Home.bin']) {
     assert.ok(existsSync(resolve(storage, name)), `legacy ${name} is kept`);
   }
+});
+
+await test('the storage migration turns segment jerseys off for a legacy disable_jerseys.txt', (t) => {
+  const kept = legacy(t);
+  assert.equal(new SystemFlagsRepository(kept.open()).get(SystemFlag.SegmentJerseysDisabled), null);
+
+  const disabled = legacy(t);
+  write(disabled.storage, 'disable_jerseys.txt', '');
+  assert.equal(new SystemFlagsRepository(disabled.open()).get(SystemFlag.SegmentJerseysDisabled), 'true');
 });
 
 await test('legacy credentials written with another key are reported and left in place', (t) => {
