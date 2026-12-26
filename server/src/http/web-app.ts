@@ -17,6 +17,7 @@ import { ZwiftAndroidService, zwiftAndroidChunkSize } from '#src/services/zwift-
 import { fileResponse } from '#src/http/file-response';
 import { RecordsService } from '#src/services/records.service';
 import { ZwiftUpdatesService } from '#src/services/zwift-updates.service';
+import { SegmentJerseysService } from '#src/services/segment-jerseys.service';
 import { AccessGroupsService } from '#src/services/access-groups.service';
 import { accessEmail, accessGroupInput } from '#src/dtos/access.dto';
 import { webConnectionRoutes } from '#src/http/web-connections';
@@ -883,6 +884,7 @@ export function createWebApp(runtime: HttpRuntime) {
           allowed: yield* (yield* ZwiftUpdatesService).allowed(),
           available: runtime.config.proxy.mode !== 'disabled',
         },
+        segmentJerseys: { enabled: yield* (yield* SegmentJerseysService).enabled() },
       });
     }),
   );
@@ -903,6 +905,19 @@ export function createWebApp(runtime: HttpRuntime) {
       yield* zwiftUpdates.setAllowed(allowed);
 
       return c.json({ allowed, available });
+    }),
+  );
+
+  appRoutes.patch('/api/manage/server/segment-jerseys', (c) =>
+    Effect.gen(function* () {
+      const { enabled } = Schema.decodeUnknownSync(Strict({ enabled: Schema.Boolean }))(
+        yield* Effect.promise(() => c.req.json()),
+      );
+
+      const segmentJerseys = yield* SegmentJerseysService;
+      yield* segmentJerseys.setEnabled(enabled);
+
+      return c.json({ enabled });
     }),
   );
 

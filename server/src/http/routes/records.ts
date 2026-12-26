@@ -6,6 +6,7 @@ import { RecordDataService } from '#src/services/record-data.service';
 import { effectRoutes } from '#src/http/effect';
 import { AchievementService } from '#src/services/achievement.service';
 import { EventsService } from '#src/services/events.service';
+import { SegmentJerseysService } from '#src/services/segment-jerseys.service';
 import { RecordsService } from '#src/services/records.service';
 import { routeCompletionStatsSchema, meetupAccessSchema } from '#src/dtos/records.dto';
 import { meetupVisibleTo } from '#src/dtos/meetup.dto';
@@ -58,6 +59,16 @@ const personalRecordOmittedFields = [
   segmentField.f22,
   segmentField.f23,
 ];
+
+const unbeatableJerseyHolder = (segmentId: bigint) =>
+  create(SegmentResultSchema, {
+    playerId: 100_000n,
+    segmentId,
+    firstName: '',
+    lastName: '👕',
+    worldTime: worldTime(),
+    elapsedMs: 1000n,
+  });
 
 const fastest = (results: Array<SegmentResult>) => [...results].sort((a, b) => Number(a.elapsedMs - b.elapsedMs));
 
@@ -335,13 +346,20 @@ export function recordRoutes(app: Hono<RuntimeEnv>, runtime: Runtime) {
           best.set(key, result);
         }
 
+        const segmentResults = best.values().take(100).toArray();
+        const segmentJerseys = yield* SegmentJerseysService;
+
+        if (segment && !(yield* segmentJerseys.enabled())) {
+          segmentResults.push(unbeatableJerseyHolder(BigInt(segment)));
+        }
+
         return c.body(
           toBinary(
             SegmentResultsSchema,
             create(SegmentResultsSchema, {
               serverRealm: 0n,
               segmentId: BigInt(segment || 0),
-              segmentResults: best.values().take(100).toArray(),
+              segmentResults,
             }),
           ),
         );

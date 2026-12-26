@@ -182,6 +182,12 @@ for (const existing of [false, true]) {
         .waitFor();
       await page.getByRole('heading', { name: 'Access', exact: true }).waitFor();
       await page.goto(`${origin}/manage/server`);
+      const jerseys = page.getByLabel('Award segment jerseys', { exact: true });
+      assert.equal(await jerseys.isChecked(), true);
+      await jerseys.uncheck();
+      await page.getByText('Segment jerseys turned off.', { exact: true }).waitFor();
+      await page.reload();
+      assert.equal(await jerseys.isChecked(), false);
       const logOutput = page.getByRole('region', { name: 'Server log entries' });
       f.world.lifecycle.log.info('server.test', 'Browser test log entry');
       assert.equal(await logOutput.count(), 0);

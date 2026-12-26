@@ -73,10 +73,13 @@ export type WorldSetting = z.infer<typeof worldSettingSchema>;
 export const zwiftUpdatesResponse = z.object({ allowed: z.boolean(), available: z.boolean() });
 export type ZwiftUpdates = z.infer<typeof zwiftUpdatesResponse>;
 
+export const segmentJerseysResponse = z.object({ enabled: z.boolean() });
+
 export const serverSettingsResponse = z.object({
   worldSettings: z.array(worldSettingSchema),
   configuration: z.array(z.tuple([z.string(), z.string()])),
   zwiftUpdates: zwiftUpdatesResponse,
+  segmentJerseys: segmentJerseysResponse,
 });
 
 export const savedWorldSettingResponse = worldSettingSchema.pick({ id: true, revision: true, overrides: true });

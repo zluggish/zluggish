@@ -11,6 +11,7 @@ import { connectionDocuments } from '#src/repositories/connections.repository';
 import { CryptoRepository } from '#src/repositories/crypto.repository';
 import { AssetFiles } from '#src/repositories/files.repository';
 import { ProtobufRows } from '#src/repositories/protobuf.repository';
+import { SystemFlag, SystemFlagsRepository } from '#src/repositories/system-flag.repository';
 import { StreakService } from '#src/services/streak.service';
 import { clearField, fromBinary, toBinary } from '@bufbuild/protobuf';
 import {
@@ -827,6 +828,11 @@ export function migrateStorage(storage: string, reached: (step: MigrationStep) =
     db.exec(completionSchemaSQL);
     db.exec(storageSchemaSQL);
     report.settings = importSettings(storage, db);
+
+    if (existsSync(resolve(storage, 'disable_jerseys.txt'))) {
+      new SystemFlagsRepository(db).set(SystemFlag.SegmentJerseysDisabled, 'true');
+    }
+
     rollbackLegacyImports(storage, db, report);
     importRiderFiles(storage, db, credentialsKey(storage), report);
     canonicalizeFit(storage, db, report, checksums);

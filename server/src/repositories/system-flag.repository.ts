@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 export const SystemFlag = {
   UploadPause: 'uploads.paused',
   ZwiftUpdatesAllowed: 'zwift.updates_allowed',
+  SegmentJerseysDisabled: 'leaderboards.segment_jerseys_disabled',
   RetiredPlayerId: 'accounts.retired_player_id',
   InstanceId: 'instance.id',
 } as const;
