@@ -58,6 +58,7 @@ const bodies = {
     worldSettings: [world('a', 0), world('b', 4)],
     configuration: [],
     zwiftUpdates: { allowed: true, available: true },
+    segmentJerseys: { enabled: true },
   },
   '/api/manage/server/zwift-updates': { allowed: false, available: true },
   '/api/manage/server/logs': {
